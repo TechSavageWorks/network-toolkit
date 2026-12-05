@@ -241,3 +241,30 @@ test('captured bracket-like first and last response lines remain when they are n
  assert.equal(h.api.output(null,item,false).text,'[operation completed] status\nstatus\n[OK]');
  assert.equal(h.api.output(null,item,true).text,'status\n[operation completed] status\nstatus\n[OK]');
 });
+
+// Owner report on v1.21.114 (ProCurve 8212 Discovery macro): copied output kept
+// "-- MORE --, next page: Space, next line: Enter, quit: Control-C" with the
+// next line glued to it. The engine now ends the prompt with a carriage return
+// where the switch moved to column 1; captures from before still hold the glue.
+test('ProCurve pager prompts never reach copied macro output, and the next line keeps its indentation',async()=>{
+ const h=harness(),e=h.entry('procurve');try{
+  await h.write(e,'Barnstable-Core-8212# ');
+  const block=h.api.notePaste(e,'sh run\nsh lld inf rem\n');block.pacedRunId='run-procurve';
+  const pager='-- MORE --, next page: Space, next line: Enter, quit: Control-C';
+  const want='Running configuration:\n\nip default-gateway 172.16.1.1\nip directed-broadcast\nvlan 15\n   no ip address\n   exit\nvlan 16\n LLDP Remote Devices Information\n\n  K8        | 843497-bc6a00             45     B21       SAB';
+  for(const [name,sep] of [['line start from the engine','\r'],['glued capture','']]){
+   const b=name==='glued capture'?h.api.notePaste(e,'sh run\nsh lld inf rem\n'):block;b.pacedRunId='run-procurve-'+name;
+   assert(h.api.completePacedPaste(e,b,{runId:b.pacedRunId,sessionId:'procurve',state:'completed',steps:[
+    {index:1,command:'sh run',output:'sh run\r\nRunning configuration:\r\n\r\nip default-gateway 172.16.1.1\r\n'+pager+sep+'ip directed-broadcast\r\nvlan 15\r\n   no ip address\r\n'+pager+sep+'   exit\r\nvlan 16\r\nBarnstable-Core-8212# '},
+    {index:2,command:'sh lld inf rem',output:'sh lld inf rem\r\n LLDP Remote Devices Information\r\n\r\n  K8        | 843497-bc6a00             45     B21       SAB\r\n \r\n\r\n'+pager+sep+'Barnstable-Core-8212# '}
+   ]}),name);
+   const text=h.api.output(e,h.api.current(e,'last-paste'),false).text;
+   assert.equal(text,want,name);assert(!/MORE/.test(h.api.output(e,h.api.current(e,'last-paste'),true).text),name+' with commands');
+  }
+  // Cisco IOS backspaces over its prompt; the engine turns that into line starts.
+  const cisco=h.api.notePaste(e,'show run\n');cisco.pacedRunId='run-cisco';
+  assert(h.api.completePacedPaste(e,cisco,{runId:'run-cisco',sessionId:'procurve',state:'completed',steps:[
+   {index:1,command:'show run',output:'show run\r\ninterface Gi0/1\r\n --More-- \r          \r description uplink\r\nswitch# '}]}));
+  assert.equal(h.api.output(e,h.api.current(e,'last-paste'),false).text,'interface Gi0/1\n description uplink');
+ }finally{e.xterm.dispose();}
+});

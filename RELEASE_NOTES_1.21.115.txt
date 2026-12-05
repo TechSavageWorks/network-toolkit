@@ -1,0 +1,12 @@
+Network Toolkit 1.21.115
+
+## What's New
+
+- Copied macro output no longer includes the switch's "-- MORE --" page prompts, and the line after each one starts on its own line with its indentation kept.
+- After Clear scrollback, the next command, typed or run by a macro, now appears right after the prompt instead of near the bottom of the screen.
+
+## Additional Details
+
+- This affects Copy output, Select output, Last batch and Send to Text Editor on HP/Aruba ProCurve switches, which redraw their pager line in place, and Cisco devices, which erase " --More-- " with backspaces.
+- Clear scrollback now removes the scrollback but keeps the visible screen where the device expects it, so the device's own cursor positions still land in the right place.
+- Saved targets, connection profiles, credential vault, macros, unsaved documents, sessions and settings are kept.

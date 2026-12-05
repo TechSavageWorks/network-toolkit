@@ -75,6 +75,14 @@ function discardPacedPaste(entry,item){
  if(entry._ntOutputChoice==='last-paste'&&!list.some(i=>i.kind==='paste'))entry._ntOutputChoice='last-command';
  touch(entry);sync();return true;
 }
+// A capture can hold a pager prompt with the next line glued to its end
+// ("-- MORE --, next page: Space, next line: Enter, quit: Control-Cip
+// directed-broadcast"): captures made before the engine kept the line start a
+// ProCurve cursor position gives, or a device that sends no line break at all.
+// Only the forms whose help text has a known end are split, and the text after
+// the prompt keeps its leading spaces (owner report on v1.21.114).
+const GLUED_PAGER=/^\s*(?:-{2,}\s*More\s*-{2,}|<-{2,}\s*More\s*-{2,}>),?\s*next\s+page:\s*(?:Space|<space>)(?:\s+key)?,\s*next\s+line:\s*(?:Enter|Return|<cr>)(?:\s+key)?,\s*quit:\s*(?:Control-C|Ctrl-C|Ctrl\+C|\^C|Esc)/i;
+function splitGluedPager(line){const m=GLUED_PAGER.exec(line);return m&&line.length>m[0].length?[m[0],line.slice(m[0].length)]:[line];}
 // A paced step has one known command and a separate device-output stream.
 // Always use the submitted text for Include commands; device echoes may be
 // prompt-prefixed or bare (for example, Aruba CX indented config commands).
@@ -85,7 +93,7 @@ function pacedOutput(item,includeCommands){
  const parts=[];
  for(const step of capture.steps){
   const command=String(step.command??''),cmd=command.trim();
-  const lines=String(step.output??'').replace(/\r\n?/g,'\n').split('\n');
+  const lines=String(step.output??'').replace(/\r\n?/g,'\n').split('\n').flatMap(splitGluedPager);
   const shown=[];let outputStarted=false,afterPager=false;
   for(const line of lines){
    // A device prints its pager prompt after a line break and erases it with a
@@ -331,6 +339,26 @@ function observeOutput(entry,bytes){
 function beforeOutput(entry){if(!entry?.xterm)return null;nativeFollow(entry,prefs(entry).autoScroll);return {epoch:entry._ntScrollEpoch||0};}
 function afterOutput(entry,position){if(!entry?.xterm||!position)return;const follow=prefs(entry).autoScroll;nativeFollow(entry,follow);if(follow&&position.epoch===(entry._ntScrollEpoch||0))entry.xterm.scrollToBottom();scheduleOutputSync(entry);}
 function clear(entry){if(!entry)return;cancelPagerTimer(entry);entry._ntPagerState?.reset();root.NetworkToolkitTerminalInput?.clear(entry);for(const item of history(entry)){root.NetworkToolkitTerminalOutputArchive?.dispose(entry,item);disposeItem(item);}entry._ntOutputHistory=[];entry._ntInputDraft?.start?.dispose();entry._ntInputDraft=null;entry._ntPendingPaste=null;touch(entry);sync();}
+// Clear scrollback keeps every row of the screen where it is. Devices such as
+// ArubaOS-Switch/ProCurve draw with absolute cursor positions (the prompt on
+// the bottom row); xterm's clear() moved the prompt row to the top, so the
+// next command echo landed on the bottom row, far below the prompt (owner
+// report on v1.21.114). Erase Saved Lines (ED 3) drops the scrollback, and the
+// rows above the cursor are blanked in place; the cursor row and its column
+// stay. Nothing is sent to the device.
+function clearScrollback(entry){
+ const t=entry?.xterm;if(!t)return false;
+ clear(entry);
+ let data='\x1b[3J';
+ const b=t.buffer?.active,y=b?.cursorY,x=b?.cursorX;
+ // Origin mode moves positions into the scroll region, and a cursor past the
+ // last column has a wrap pending that a position would lose: keep those rows.
+ if(b?.type==='normal'&&!t.modes?.originMode&&Number.isSafeInteger(y)&&y>0&&Number.isSafeInteger(x)&&x<t.cols)
+  data+='\x1b['+y+';1H\x1b[2K\x1b[1J\x1b['+(y+1)+';'+(x+1)+'H';
+ t.write(data);
+ entry.outputRevision=(entry.outputRevision||0)+1;
+ return true;
+}
 function snapshot(entry){
  const list=history(entry);for(const item of list)rows(entry,item);let budget=4*1024*1024;const saved=new Map(),pacedSaved=new Map();
  for(const item of [...list].reverse()){const value=root.NetworkToolkitTerminalOutputArchive?.snapshot(entry,item);if(!value)continue;const bytes=new TextEncoder().encode(value.screen).length;if(bytes<=budget){saved.set(item,value);budget-=bytes;}}
@@ -471,5 +499,5 @@ function bind(entry){if(!entry?.xterm||bindings.has(entry))return;bindings.add(e
  const scrolled=entry.xterm.onScroll?.(()=>{if(!prefs(entry).autoScroll)nativeFollow(entry,false);});const parsed=entry.xterm.onWriteParsed?.(()=>scheduleOutputSync(entry));
  entry.disposables.push({dispose(){entry.element?.removeEventListener('wheel',wheel,true);entry.element?.removeEventListener('pointerdown',pointer,true);entry.element?.removeEventListener('keydown',key,true);scrolled?.dispose();parsed?.dispose();clear(entry);}});
 }
-root.NetworkToolkitTerminalExtras=Object.freeze({openSettings,selectSettingsTab,settingsTab:()=>settingsTab,capture,notePaste,discardPacedPaste,completePacedPaste,noteManualInput,observeOutput,beforeOutput,afterOutput,beforeFit,afterFit,followCurrent,scrollTop,scrollBottom,jump,step,select,copy,sync,finalize,prefs,clear,snapshot,restore,current,output,rows,lineText,promptBoundary,screenOutput,followInput,pauseFollow,flush:entry=>root.NetworkToolkitTerminalOutputArchive?.flush(entry),pagerPrompt,matchPagerLine,idlePrompt,echoMatches,createPagerRecognizer,pagerInput,pasteChoice});
+root.NetworkToolkitTerminalExtras=Object.freeze({openSettings,clearScrollback,selectSettingsTab,settingsTab:()=>settingsTab,capture,notePaste,discardPacedPaste,completePacedPaste,noteManualInput,observeOutput,beforeOutput,afterOutput,beforeFit,afterFit,followCurrent,scrollTop,scrollBottom,jump,step,select,copy,sync,finalize,prefs,clear,snapshot,restore,current,output,rows,lineText,promptBoundary,screenOutput,followInput,pauseFollow,flush:entry=>root.NetworkToolkitTerminalOutputArchive?.flush(entry),pagerPrompt,matchPagerLine,idlePrompt,echoMatches,createPagerRecognizer,pagerInput,pasteChoice});
 })(window);

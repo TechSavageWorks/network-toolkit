@@ -1,3 +1,11 @@
+# v1.21.115 Beta 1 - Clean copied macro output and Clear scrollback on switches
+
+Owner report on v1.21.114 (ProCurve 8212 Discovery macro): copied output kept the "-- MORE --" prompts with the next line glued on, and the first command echoed far below the prompt. The macro capture now treats a cursor move to column 1, and a backspace back to it, as a new line, so pager prompts are recognised and left out and the next line keeps its indentation. Clear scrollback keeps the visible screen in place instead of moving the prompt row to the top, so the switch's absolute cursor positions land after the prompt again. Details in CHANGELOG.md.
+
+Release channel: `beta` (unchanged).
+
+Known limits: checked with synthetic ProCurve and Cisco sequences, not on the owner's switch. The echo fix assumes the owner had used Clear scrollback before the run; a switch that redraws its screen at a different size than the terminal can still place text oddly.
+
 # v1.21.114 Beta 1 - Speed test for the Internet and the local network
 
 Owner request: a Speed test tool with LAN and Internet tests. **Diagnose → Speed test** measures download, upload, latency, jitter and latency under load. Internet uses Cloudflare's public speed test service; LAN runs between two copies of Network Toolkit, one of which starts a server protected by a six digit access code. Pure Go, no helper program. Details in CHANGELOG.md and docs/guide/diagnostics.md.

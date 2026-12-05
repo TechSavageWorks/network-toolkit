@@ -533,7 +533,7 @@
       case 'copy-paste-all': void root.NetworkToolkitTerminalExtras?.copy?.(entry,true,root.NetworkToolkitTerminalExtras.pasteChoice(entry)); break;
       case 'select-all': entry.xterm.selectAll(); if (preferences().copyOnSelect) void copyValue(entry.xterm.getSelection(),{entry,silent:true}); break;
       case 'search': showTerminalSearch(); return;
-      case 'clear': root.NetworkToolkitTerminalExtras.clear(entry); entry.xterm.clear(); entry.outputRevision = (entry.outputRevision || 0) + 1; break;
+      case 'clear': root.NetworkToolkitTerminalExtras.clearScrollback(entry); break;
       case 'export': exportTerminalTranscript(entry); break;
       case 'zoom-in': zoom(1); break;
       case 'zoom-out': zoom(-1); break;
