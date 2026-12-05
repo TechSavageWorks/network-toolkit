@@ -14,7 +14,25 @@ import (
 	"time"
 )
 
-const updateRepository = "TechSavage1989/network-toolkit"
+const updateRepository = "TechSavageWorks/network-toolkit"
+
+// updateRepositoryNames are the repository's names, current first. The
+// repository moved from TechSavage1989 to TechSavageWorks on 2026-12-05 and
+// GitHub now gives every asset, old ones too, a download link under the new
+// owner, while the old name still redirects. Accepting both keeps updates
+// working whichever name GitHub reports; nothing else is ever trusted.
+var updateRepositoryNames = []string{updateRepository, "TechSavage1989/network-toolkit"}
+
+// updateTrustedAssetURL reports whether raw is exactly the download link of
+// the named asset of tag in this repository, under either of its names.
+func updateTrustedAssetURL(raw, tag, name string) bool {
+	for _, repo := range updateRepositoryNames {
+		if raw == "https://github.com/"+repo+"/releases/download/"+tag+"/"+name {
+			return true
+		}
+	}
+	return false
+}
 const updateAPIURL = "https://api.github.com/repos/" + updateRepository + "/releases/latest"
 const updateBetaAPIURL = "https://api.github.com/repos/" + updateRepository + "/releases?per_page=30"
 
@@ -311,12 +329,11 @@ func updateParseReleaseCandidate(data []byte, acceptBeta bool) (*updateRelease, 
 	if len(result.Notes) > 16000 {
 		result.Notes = result.Notes[:16000]
 	}
-	base := "https://github.com/" + updateRepository + "/releases/download/" + item.Tag + "/"
 	for _, asset := range item.Assets {
 		if asset.Name != result.packageName && asset.Name != "SHA256SUMS" {
 			continue
 		}
-		if asset.URL != base+asset.Name || asset.Size <= 0 {
+		if !updateTrustedAssetURL(asset.URL, item.Tag, asset.Name) || asset.Size <= 0 {
 			return nil, errors.New("Release asset URL or size does not match the trusted update repository")
 		}
 		if asset.Name == result.packageName {

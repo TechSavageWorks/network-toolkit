@@ -21,7 +21,7 @@ func TestUpdateReleaseMetadata(t *testing.T) {
 	}
 	for _, change := range []func(string) string{
 		func(s string) string {
-			return strings.ReplaceAll(s, "github.com/TechSavage1989", "evil.example/TechSavage1989")
+			return strings.ReplaceAll(s, "github.com/TechSavageWorks", "evil.example/TechSavageWorks")
 		},
 		func(s string) string { return strings.ReplaceAll(s, "_Update.zip", "_Portable.zip") },
 		func(s string) string { return strings.ReplaceAll(s, `"tag_name":`, `"draft":true,"tag_name":`) },
@@ -70,7 +70,7 @@ func TestUpdateFetchLimit(t *testing.T) {
 }
 
 func TestUpdateFeedUsesMainRepositoryOnly(t *testing.T) {
-	if updateRepository != "TechSavage1989/network-toolkit" || updateAPIURL != "https://api.github.com/repos/TechSavage1989/network-toolkit/releases/latest" || updateReleasesURL != "https://github.com/TechSavage1989/network-toolkit/releases/latest" {
+	if updateRepository != "TechSavageWorks/network-toolkit" || updateAPIURL != "https://api.github.com/repos/TechSavageWorks/network-toolkit/releases/latest" || updateReleasesURL != "https://github.com/TechSavageWorks/network-toolkit/releases/latest" {
 		t.Fatal("updater must use the main repository exclusively")
 	}
 	old := strings.ReplaceAll(string(feedFixture("1.17.65")), "network-toolkit/", "network-toolkit-releases/")
@@ -88,5 +88,30 @@ func TestUpdateFetchRequestsFreshMetadata(t *testing.T) {
 	})}
 	if _, err := updateFetch(context.Background(), c, updateAPIURL, 100); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The repository moved to TechSavageWorks: GitHub reports every asset under
+// the new owner, and the old owner may still appear in cached answers. Both
+// are trusted; any other owner, repository, tag or name is not.
+func TestUpdateFeedTrustsBothRepositoryNames(t *testing.T) {
+	fixture := string(feedFixture("1.17.65"))
+	for _, owner := range []string{"TechSavageWorks", "TechSavage1989"} {
+		feed := strings.ReplaceAll(fixture, "github.com/"+updateRepository+"/", "github.com/"+owner+"/network-toolkit/")
+		if _, err := updateParseRelease([]byte(feed)); err != nil {
+			t.Fatalf("%s assets refused: %v", owner, err)
+		}
+	}
+	for _, bad := range []string{
+		"https://github.com/TechSavageWorks/network-toolkit-releases/releases/download/v1.0.0/SHA256SUMS",
+		"https://github.com/techsavageworks/other/releases/download/v1.0.0/SHA256SUMS",
+		"https://github.com/someone/network-toolkit/releases/download/v1.0.0/SHA256SUMS",
+		"https://github.com/TechSavageWorks/network-toolkit/releases/download/v1.0.1/SHA256SUMS",
+		"https://github.com/TechSavageWorks/network-toolkit/releases/download/v1.0.0/other",
+		"http://github.com/TechSavageWorks/network-toolkit/releases/download/v1.0.0/SHA256SUMS",
+	} {
+		if updateTrustedAssetURL(bad, "v1.0.0", "SHA256SUMS") {
+			t.Fatalf("untrusted asset link accepted: %s", bad)
+		}
 	}
 }

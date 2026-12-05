@@ -40,7 +40,7 @@ func TestBeta136FeedSelectsOfficialPrereleaseWithoutAffectingStableParser(t *tes
 }
 func TestBeta136FeedRejectsUnsafeAndMalformedPublishedCandidates(t *testing.T){
  for name,body:=range map[string][]byte{
- "tampered repository":[]byte(strings.ReplaceAll(string(betaFixture(t,"1.17.136","1.17.137")),"github.com/TechSavage1989/network-toolkit/","github.com/other/repo/")),
+ "tampered repository":[]byte(strings.ReplaceAll(string(betaFixture(t,"1.17.136","1.17.137")),"github.com/TechSavageWorks/network-toolkit/","github.com/other/repo/")),
  "truncated":[]byte(`[{"tag_name":"v1.17.137","prerelease":true,"assets":[]}`),
  "missing checksums":[]byte(`[{"tag_name":"v1.17.137","prerelease":true,"assets":[]}]`),
  "not list":feedFixture("1.17.136"),

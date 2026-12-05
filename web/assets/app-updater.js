@@ -1,6 +1,6 @@
 (function(root){
   'use strict';
-  const RELEASES='https://github.com/TechSavage1989/network-toolkit/releases/latest';
+  const RELEASES='https://github.com/TechSavageWorks/network-toolkit/releases/latest';
   const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const notesView=typeof module==='object'&&module.exports?require('./app-update-notes.js'):root.NetworkToolkitUpdateNotes;
   function releaseNotes(data,version){return notesView.html({version,currentVersion:data?.currentVersion,notes:data?.latest?.version===version?data.latest.notes:''});}
