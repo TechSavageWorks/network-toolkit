@@ -1,6 +1,6 @@
-# v1.21.115 Beta 1 - Clean copied macro output and Clear scrollback on switches
+# v1.21.115 Beta 1 - Clean copied macro output, Select output in the terminal and Clear scrollback on switches
 
-Owner report on v1.21.114 (ProCurve 8212 Discovery macro): copied output kept the "-- MORE --" prompts with the next line glued on, and the first command echoed far below the prompt. The macro capture now treats a cursor move to column 1, and a backspace back to it, as a new line, so pager prompts are recognised and left out and the next line keeps its indentation. Clear scrollback keeps the visible screen in place instead of moving the prompt row to the top, so the switch's absolute cursor positions land after the prompt again. Details in CHANGELOG.md.
+Owner report on v1.21.114 (ProCurve 8212 Discovery macro): copied output kept the "-- MORE --" prompts with the next line glued on, and the first command echoed far below the prompt. The macro capture now treats a cursor move to column 1, and a backspace back to it, as a new line, so pager prompts are recognised and left out and the next line keeps its indentation. Clear scrollback keeps the visible screen in place instead of moving the prompt row to the top, so the switch's absolute cursor positions land after the prompt again. Select output no longer opens a window after a macro run: it selects in the terminal whenever the output is still there (a batch's selection includes the command lines between outputs; Copy output still leaves them out). Details in CHANGELOG.md.
 
 Release channel: `beta` (unchanged).
 

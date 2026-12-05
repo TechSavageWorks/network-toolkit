@@ -268,3 +268,41 @@ test('ProCurve pager prompts never reach copied macro output, and the next line 
   assert.equal(h.api.output(e,h.api.current(e,'last-paste'),false).text,'interface Gi0/1\n description uplink');
  }finally{e.xterm.dispose();}
 });
+
+// Owner report on v1.21.114 ("I don't want to have to have this popup all the
+// time when i select output"): after a ProCurve macro run, Last batch and Last
+// command are selected in the console, not shown in a window. The switch
+// erases its pager row in place, so the console never shows the prompt, and
+// the capture differs from the console only by blank lines and padding.
+test('Select output selects a ProCurve macro run in the console without a window',async()=>{
+ const modals=[];const window={NetworkToolkitTerminalInteraction:{preferences:()=>({pasteIncludeCommands:false})}};
+ const ctx={window,document:{querySelector:s=>s==='#terminalSelectedOutput'?{value:'',focus(){},select(){}}:null},TextDecoder,TextEncoder,Date,Math,setTimeout,clearTimeout,toast(){},
+  terminalEntryAcceptsInput:()=>true,currentTerminal:()=>null,openModal:(...args)=>modals.push(args),icon:()=>'',console};
+ vm.runInNewContext(extras,ctx);const api=window.NetworkToolkitTerminalExtras;
+ const ROWS=12,prompt='Barnstable-Core-8212# ',pager='-- MORE --, next page: Space, next line: Enter, quit: Control-C';
+ const e={info:{id:'one',state:'connected'},disposables:[],xterm:new Terminal({cols:100,rows:ROWS,allowProposedApi:true}),inputBytes:0};
+ let selected=null;e.xterm.selectLines=(start,end)=>{selected={start,end};};e.xterm.focus=()=>{};
+ const write=text=>new Promise(resolve=>{api.observeOutput(e,text);e.xterm.write(text,resolve);});
+ const row=y=>e.xterm.buffer.normal.getLine(y).translateToString(true);
+ try{
+  await write('\r\n'.repeat(ROWS-1)+prompt);
+  const block=api.notePaste(e,'sh ip\nsh int brie\n');block.pacedRunId='procurve-select';
+  const ports=Array.from({length:20},(_,i)=>`  L${i+1}       | No   Yes  Down   off 0`);
+  const ip=' Internet (IP) Service\r\n\r\n  IP Routing : Enabled\r\n\r\n';
+  await write(`\x1b[${ROWS};23Hsh ip\r\n\r\n`+ip+prompt);
+  const head='\r\n Status and Counters - Port Status\r\n\r\n'+ports.slice(0,8).join('\r\n')+'\r\n';
+  await write(`\x1b[${ROWS};23Hsh int brie\r\n`+head+`\x1b[${ROWS};1H\x1b[2K`+pager+`\x1b[${ROWS};1H`);
+  await write(`\x1b[${ROWS};1H\x1b[2K`+ports.slice(8).join('\r\n')+'\r\n'+`\x1b[${ROWS};1H\x1b[2K`+prompt);
+  // The engine's capture of the same bytes: a move to column 1 is a carriage return.
+  assert(api.completePacedPaste(e,block,{runId:'procurve-select',sessionId:'one',state:'completed',steps:[
+   {index:1,command:'sh ip',output:'sh ip\r\n\r\n'+ip+prompt},
+   {index:2,command:'sh int brie',output:'sh int brie\r\n'+head+pager+'\r'+ports.slice(8).join('\r\n')+'\r\n'+prompt}]}));
+  assert(!api.output(e,api.current(e,'last-paste'),false).text.includes('MORE'));
+  api.select(e,false,'last-paste');
+  assert.equal(modals.length,0);assert.equal(row(selected.start).trim(),'Internet (IP) Service');assert.equal(row(selected.end).trimEnd(),ports.at(-1));
+  selected=null;api.select(e,false,'last-command');
+  assert.equal(modals.length,0);assert.equal(row(selected.start).trim(),'Status and Counters - Port Status');assert.equal(row(selected.end).trimEnd(),ports.at(-1));
+  selected=null;api.select(e,true,'last-command');
+  assert.equal(modals.length,0);assert.equal(row(selected.start).trimEnd(),prompt+'sh int brie');
+ }finally{e.xterm.dispose();}
+});

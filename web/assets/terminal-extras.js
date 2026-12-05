@@ -141,11 +141,27 @@ function completePacedPaste(entry,item,capture){
   const commandItem={id:'block-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,7),
    kind:'command',start:null,end:null,closed:true,at:Date.now(),echo:[],expected:[],
    pacedCapture:{steps:[last],state:item.pacedCapture.state,truncated:item.pacedCapture.truncated}};
+  anchorLastCommand(entry,item,commandItem);
   // Insert beside the paste, not after later manually executed commands.
   list.splice(list.indexOf(item)+1,0,commandItem);
   while(list.length>MAX_HISTORY){const old=list.shift();root.NetworkToolkitTerminalOutputArchive?.dispose(entry,old);disposeItem(old);}
  }
  touch(entry);sync();return true;
+}
+// A run's Last command is anchored at the echo of the run's last command in
+// the console, so Select output can select it there (owner report on
+// v1.21.114: Select output opened a window on every macro run). Only an echo
+// recognized in order, for every command of the run, is used.
+function anchorLastCommand(entry,item,commandItem){
+ if(!normal(entry)||!live(item.end))return false;
+ const commands=item.pacedCapture.steps.filter(s=>s.command.trim()).length;
+ rows(entry,item);
+ const echo=item.echo.filter(e=>live(e.start)&&live(e.end));
+ if(!commands||echo.length!==commands)return false;
+ const at=echo.at(-1),start=marker(entry,at.start.line),end=marker(entry,item.end.line),echoStart=marker(entry,at.start.line),echoEnd=marker(entry,at.end.line);
+ if(!start||!end||!echoStart||!echoEnd){for(const m of [start,end,echoStart,echoEnd])try{m?.dispose()}catch{}return false;}
+ Object.assign(commandItem,{start,end,echo:[{start:echoStart,end:echoEnd,text:at.text,prefix:at.prefix}]});
+ return true;
 }
 function current(entry,choice=entry?._ntOutputChoice||'last-command'){
  const list=history(entry);if(choice==='last-command')return [...list].reverse().find(i=>i.kind==='command')||null;
@@ -219,16 +235,27 @@ function step(entry,delta){const list=history(entry).filter(i=>i.kind==='paste')
 function select(entry,includeCommands=prefs(entry).pasteIncludeCommands===true,choice){
  const item=current(entry,choice);return afterCapture(entry,item,()=>selectReady(entry,item,includeCommands));
 }
+// Output text compared line by line, without blank lines and trailing spaces:
+// a device's blank lines around a prompt and the padding of a row are not
+// output the user would miss in a selection.
+function comparable(text){return String(text||'').split('\n').map(l=>l.trimEnd()).filter(Boolean).join('\n');}
 function selectReady(entry,item,includeCommands){
  if(!rows(entry,item)&&available(entry,item))return preview(entry,item,'select',includeCommands);
  const result=output(entry,item,includeCommands);
  if(!result?.text){toast('No retained output is available for this block yet.');return false;}
- pauseFollow(entry);const displayed=screenOutput(entry,item,includeCommands),contiguous=displayed?.text===result.text&&displayed.lines.every((line,i)=>!i||line.start===displayed.lines[i-1].end+1);
- if(contiguous){withoutInput(entry,()=>{entry.xterm.selectLines(displayed.lines[0].start,displayed.lines.at(-1).end);entry.xterm.scrollToLine(displayed.lines[0].start);entry.xterm.focus();});return true;}
- // xterm supports one continuous selection. A plain-text selection preserves
- // output without reintroducing interleaved command echoes.
+ pauseFollow(entry);
+ // Select in the console whenever the output is still there (owner report on
+ // v1.21.114: "I don't want to have to have this popup all the time when i
+ // select output"). xterm has one continuous selection, so command lines
+ // between the outputs of a batch are inside it; Copy output and Send to Text
+ // Editor still leave them out. The window is only for output the console no
+ // longer shows as captured.
+ const plain=includeCommands?output(entry,item,false):result;
+ const shown=screenOutput(entry,item,false),displayed=screenOutput(entry,item,includeCommands);
+ const lines=displayed?.lines.filter(line=>line.text.trim())||[];
+ if(!result.truncated&&lines.length&&comparable(shown?.text)===comparable(plain?.text)){withoutInput(entry,()=>{entry.xterm.selectLines(lines[0].start,lines.at(-1).end);entry.xterm.scrollToLine(lines[0].start);entry.xterm.focus();});return true;}
  const label=outputLabel(includeCommands);
- const reason=displayed?.text===result.text?'The output is separated by other terminal lines. Select it here without including those lines.':'The captured output differs from the text still in the terminal. Select or copy it here.';
+ const reason='The captured output differs from the text still in the terminal. Select or copy it here.';
  withoutInput(entry,()=>{openModal('Select output','<p class="hint">'+(result.truncated?'This window received a shortened output archive. The retained portion is shown. ':'')+reason+'</p><div class="field"><label for="terminalSelectedOutput">'+label+'</label><textarea id="terminalSelectedOutput" class="mono terminal-selected-output" readonly spellcheck="false"></textarea></div>','<button class="btn ghost" data-action="close-modal">Close</button><button class="btn primary" type="button" data-terminal-extra="copy-selection-preview">'+icon('copy')+'Copy output</button>',true);
  const field=document.querySelector('#terminalSelectedOutput');field.value=result.text;field.focus();field.select();});return true;
 }
