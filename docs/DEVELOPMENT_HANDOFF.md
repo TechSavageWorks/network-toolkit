@@ -1,3 +1,11 @@
+# v1.21.117 Beta 1 - Native interface
+
+The Windows main window now opens the native interface (`internal/nativeui`, docs/NATIVE_UI.md) by default; App settings → Appearance → Interface → Classic (or `NETWORK_TOOLKIT_WINDOW=webview2`) brings back the web interface at the next start, and a native window that fails to open falls back to it. Four parallel threads rebuilt Terminal, Text Editor, packet capture and the remaining tools into the integration branch.
+
+Release channel: `beta` (unchanged).
+
+Known limits: first release of the native interface; hosted Windows checks only start it (`TestNativeMainWindow`) and run its unit tests on Windows, and it is not yet confirmed on the owner's machines or servers. The separate Terminal and Text Editor programs open natively, with peer send between them. README screenshots still show the Classic interface.
+
 # v1.21.116 Beta 1 - Clean copied macro output, Select output in the terminal and Clear scrollback on switches
 
 Owner report on v1.21.114 (ProCurve 8212 Discovery macro): copied output kept the "-- MORE --" prompts with the next line glued on, and the first command echoed far below the prompt. The macro capture now treats a cursor move to column 1, and a backspace back to it, as a new line, so pager prompts are recognised and left out and the next line keeps its indentation. Clear scrollback keeps the visible screen in place instead of moving the prompt row to the top, so the switch's absolute cursor positions land after the prompt again. Select output no longer opens a window after a macro run: it selects in the terminal whenever the output is still there (a batch's selection includes the command lines between outputs; Copy output still leaves them out). Details in CHANGELOG.md.
