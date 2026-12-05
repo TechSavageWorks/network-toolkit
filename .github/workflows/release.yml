@@ -175,9 +175,33 @@ jobs:
           ref: ${{ needs.build.outputs.commit }}
           fetch-depth: 0
           persist-credentials: false
+      # setup-python installs Python with Windows' installer, which needs an
+      # administrator, so on the self-hosted server (low-privilege service) it
+      # fails as soon as a new 3.13 patch is out and its tool cache is empty.
+      # There the job unpacks Python's NuGet package into RUNNER_TEMP instead:
+      # plain files, nothing installed, gone when the runner empties the folder.
       - uses: actions/setup-python@v7
+        if: runner.environment == 'github-hosted'
         with:
           python-version: '3.13'
+      - name: Unpack Python into the job's temporary folder
+        if: runner.environment != 'github-hosted'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $versions = (Invoke-RestMethod 'https://api.nuget.org/v3-flatcontainer/python/index.json').versions |
+            Where-Object { $_ -match '^3\.13\.\d+$' } |
+            Sort-Object { [version]$_ }
+          $version = $versions[-1]
+          if (-not $version) { throw 'No Python 3.13 package found on nuget.org' }
+          $package = Join-Path $env:RUNNER_TEMP "python.$version.zip"
+          Invoke-WebRequest "https://api.nuget.org/v3-flatcontainer/python/$version/python.$version.nupkg" -OutFile $package
+          $root = Join-Path $env:RUNNER_TEMP "python-$version"
+          Expand-Archive -LiteralPath $package -DestinationPath $root -Force
+          $tools = Join-Path $root 'tools'
+          & (Join-Path $tools 'python.exe') --version
+          if ($LASTEXITCODE -ne 0) { throw "Python $version from nuget.org does not start" }
+          $tools | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
       - name: Install the Windows setup compiler
         shell: pwsh
         run: |
