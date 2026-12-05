@@ -288,15 +288,24 @@ test('Disconnect split group sits immediately beside Reconnect and exposes a sep
  h.dispose();
 });
 
-test('ESXi output selection keeps native continuous rows and explains excluded gaps or captured text differences',async()=>{
+// Owner report on v1.21.114: "I don't want to have to have this popup all the
+// time when i select output". Output still in the console is selected there,
+// across the command lines between a batch's outputs; the window is only for
+// output the console no longer shows as captured.
+test('ESXi output selection selects in the console across a batch and keeps the window for different text',async()=>{
  const h=harness(),prompt='[root@esxi-lab:~] ';
  try{
   await h.write(prompt);const block=h.api.notePaste(h.entry,'first\nsecond\n');await h.write('first\r\nFIRST\r\n'+prompt+'second\r\nSECOND\r\n'+prompt);
-  await h.api.select(h.entry,false,'last-paste');assert.equal(h.document.querySelector('#terminalSelectedOutput').value,'FIRST\nSECOND');assert.equal(h.document.querySelector('label[for="terminalSelectedOutput"]').textContent,'Output with recognized command echoes excluded');assert.equal(h.document.querySelector('#fixtureModal .hint').textContent,'The output is separated by other terminal lines. Select it here without including those lines.');
-  h.document.querySelector('#fixtureModal').remove();await h.api.select(h.entry,true,'last-paste');assert.equal(h.document.querySelector('#fixtureModal'),null);const displayed=h.api.screenOutput(h.entry,block,true);assert.deepEqual(h.selection,{start:displayed.lines[0].start,end:displayed.lines.at(-1).end});
+  const rowsOf=include=>{const lines=h.api.screenOutput(h.entry,block,include).lines;return {start:lines[0].start,end:lines.at(-1).end};};
+  for(const include of [false,true]){await h.api.select(h.entry,include,'last-paste');assert.equal(h.document.querySelector('#fixtureModal'),null);assert.deepEqual(h.selection,rowsOf(include));}
+  assert.equal(rowsOf(false).end-rowsOf(false).start,2,'the second echo row is inside the selection');
   block.pacedRunId='esxi-selection';assert(h.api.completePacedPaste(h.entry,block,{runId:'esxi-selection',sessionId:'one',state:'completed',steps:[{index:1,command:'first',output:prompt+'first\r\nFIRST\r\n'+prompt},{index:2,command:'second',output:prompt+'second\r\nSECOND\r\n'+prompt}]}));
-  await h.api.select(h.entry,true,'last-paste');assert.equal(h.document.querySelector('#terminalSelectedOutput').value,'first\nFIRST\nsecond\nSECOND');assert.equal(h.document.querySelector('label[for="terminalSelectedOutput"]').textContent,'Output with command lines included');assert.equal(h.document.querySelector('#fixtureModal .hint').textContent,'The captured output differs from the text still in the terminal. Select or copy it here.');
-  for(const include of [false,true]){await h.api.select(h.entry,include,'last-command');assert.equal(h.document.querySelector('#terminalSelectedOutput').value,include?'second\nSECOND':'SECOND');assert.equal(h.document.querySelector('label[for="terminalSelectedOutput"]').textContent,include?'Output with command lines included':'Output with recognized command echoes excluded');assert.equal(h.document.querySelector('#fixtureModal .hint').textContent,'This output is retained separately from the console scrollback.');}
+  for(const include of [false,true]){await h.api.select(h.entry,include,'last-paste');assert.equal(h.document.querySelector('#fixtureModal'),null);assert.deepEqual(h.selection,rowsOf(include));}
+  const last=h.api.current(h.entry,'last-command');assert.equal(h.api.rows(h.entry,last).start,rowsOf(true).end-1,'Last command starts at the echo of the run\'s last command');
+  for(const include of [false,true]){await h.api.select(h.entry,include,'last-command');assert.equal(h.document.querySelector('#fixtureModal'),null);const lines=h.api.screenOutput(h.entry,last,include).lines;assert.deepEqual(h.selection,{start:lines[0].start,end:lines.at(-1).end});assert.equal(lines.at(-1).text.trim(),'SECOND');assert.equal(lines.length,include?2:1);}
+  const other=h.api.notePaste(h.entry,'third\n');await h.write('third\r\nTHIRD\r\n'+prompt);other.pacedRunId='esxi-differs';
+  assert(h.api.completePacedPaste(h.entry,other,{runId:'esxi-differs',sessionId:'one',state:'completed',steps:[{index:1,command:'third',output:prompt+'third\r\nTHIRD (captured)\r\n'+prompt}]}));
+  const before=h.selection;await h.api.select(h.entry,false,'last-paste');assert.equal(h.selection,before);assert.equal(h.document.querySelector('#terminalSelectedOutput').value,'THIRD (captured)');assert.equal(h.document.querySelector('label[for="terminalSelectedOutput"]').textContent,'Output with recognized command echoes excluded');assert.equal(h.document.querySelector('#fixtureModal .hint').textContent,'The captured output differs from the text still in the terminal. Select or copy it here.');
   assert.equal(h.entry.inputBytes,0);
  }finally{h.dispose();}
 });
