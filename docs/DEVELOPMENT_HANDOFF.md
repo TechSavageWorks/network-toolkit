@@ -1,10 +1,18 @@
-# v1.21.115 Beta 1 - Clean copied macro output, Select output in the terminal and Clear scrollback on switches
+# v1.21.116 Beta 1 - Clean copied macro output, Select output in the terminal and Clear scrollback on switches
 
 Owner report on v1.21.114 (ProCurve 8212 Discovery macro): copied output kept the "-- MORE --" prompts with the next line glued on, and the first command echoed far below the prompt. The macro capture now treats a cursor move to column 1, and a backspace back to it, as a new line, so pager prompts are recognised and left out and the next line keeps its indentation. Clear scrollback keeps the visible screen in place instead of moving the prompt row to the top, so the switch's absolute cursor positions land after the prompt again. Select output no longer opens a window after a macro run: it selects in the terminal whenever the output is still there (a batch's selection includes the command lines between outputs; Copy output still leaves them out). Details in CHANGELOG.md.
 
 Release channel: `beta` (unchanged).
 
 Known limits: checked with synthetic ProCurve and Cisco sequences, not on the owner's switch. The echo fix assumes the owner had used Clear scrollback before the run; a switch that redraws its screen at a different size than the terminal can still place text oddly.
+
+# v1.21.115 Beta 1 - Updates keep working after the move to the TechSavageWorks organization
+
+Bridge release for the repository's move from TechSavage1989 to the TechSavageWorks organization. The updater, Install the full version and the release scripts accept release assets under either owner of this repository (exact URLs; any other owner is refused). Feed and release URLs stay on TechSavage1989 until the move is done and redirect afterwards; switch the constants (`updateRepository`, `updateReleasesURL`, `RELEASES` in app-updater.js, `scripts/setup_github.py`) to TechSavageWorks in a later release, keeping the old owner accepted.
+
+Release channel: `beta` (unchanged).
+
+Known limits: copies older than 1.21.115 refuse releases after the move; they need this release (or a manual download) first. After the move the owner's self-hosted runner and `NTK_SERVER2025_JOBS` must still be available to the repository under the organization.
 
 # v1.21.114 Beta 1 - Speed test for the Internet and the local network
 
