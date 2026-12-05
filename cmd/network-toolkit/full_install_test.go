@@ -314,7 +314,7 @@ func TestFullInstallParseRejectsUntrustedAssets(t *testing.T) {
 		t.Fatal(r, err)
 	}
 	for _, bad := range []string{
-		strings.ReplaceAll(good, "github.com/TechSavage1989", "evil.example/TechSavage1989"),
+		strings.ReplaceAll(good, "github.com/TechSavageWorks", "evil.example/TechSavageWorks"),
 		strings.ReplaceAll(good, `"size":100`, `"size":0`),
 		strings.ReplaceAll(good, `"tag_name":`, `"draft":true,"tag_name":`),
 		strings.ReplaceAll(good, `"prerelease":false`, `"prerelease":true`),

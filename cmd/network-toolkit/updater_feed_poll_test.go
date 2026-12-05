@@ -55,7 +55,7 @@ func TestUpdateFeedConditionalRoundTrip(t *testing.T) {
 }
 
 func TestUpdateFeedRejects304WithoutValidCache(t *testing.T) {
-	unsafe := strings.ReplaceAll(string(feedFixture("1.17.66")), "github.com/TechSavage1989", "evil.example/TechSavage1989")
+	unsafe := strings.ReplaceAll(string(feedFixture("1.17.66")), "github.com/TechSavageWorks", "evil.example/TechSavageWorks")
 	for name, cache := range map[string]updateFeedCache{
 		"empty":            {},
 		"missing payload":  {etag: `"valid"`},
