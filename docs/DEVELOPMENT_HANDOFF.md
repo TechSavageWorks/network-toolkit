@@ -1,10 +1,18 @@
-# v1.21.115 Beta 1 - Native interface
+# v1.21.116 Beta 1 - Native interface
 
 The Windows main window now opens the native interface (`internal/nativeui`, docs/NATIVE_UI.md) by default; App settings → Appearance → Interface → Classic (or `NETWORK_TOOLKIT_WINDOW=webview2`) brings back the web interface at the next start, and a native window that fails to open falls back to it. Four parallel threads rebuilt Terminal, Text Editor, packet capture and the remaining tools into the integration branch.
 
 Release channel: `beta` (unchanged).
 
 Known limits: first release of the native interface; hosted Windows checks only start it (`TestNativeMainWindow`) and run its unit tests on Windows, and it is not yet confirmed on the owner's machines or servers. The separate Terminal and Text Editor programs open natively, with peer send between them. README screenshots still show the Classic interface.
+
+# v1.21.115 Beta 1 - Updates keep working after the move to the TechSavageWorks organization
+
+Bridge release for the repository's move from TechSavage1989 to the TechSavageWorks organization. The updater, Install the full version and the release scripts accept release assets under either owner of this repository (exact URLs; any other owner is refused). Feed and release URLs stay on TechSavage1989 until the move is done and redirect afterwards; switch the constants (`updateRepository`, `updateReleasesURL`, `RELEASES` in app-updater.js, `scripts/setup_github.py`) to TechSavageWorks in a later release, keeping the old owner accepted.
+
+Release channel: `beta` (unchanged).
+
+Known limits: copies older than 1.21.115 refuse releases after the move; they need this release (or a manual download) first. After the move the owner's self-hosted runner and `NTK_SERVER2025_JOBS` must still be available to the repository under the organization.
 
 # v1.21.114 Beta 1 - Speed test for the Internet and the local network
 
