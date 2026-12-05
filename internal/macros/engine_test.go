@@ -689,3 +689,41 @@ func TestEngineOwnsPagerUntilTargetFinishes(t *testing.T) {
 		t.Fatal("finished target retained pager ownership")
 	}
 }
+
+// Owner report on v1.21.114: a ProCurve 8212 macro capture read
+// "-- MORE --, next page: Space, next line: Enter, quit: Control-Cip
+// directed-broadcast". The pager prompt and the text after it must be lines
+// of their own, the next line keeping its leading spaces, and nothing adds
+// blank lines where the device was already at the start of a line.
+func TestAnsiDecoderKeepsLineStartsOfPagerErasure(t *testing.T) {
+	procurve := "-- MORE --, next page: Space, next line: Enter, quit: Control-C"
+	cases := []struct{ name, in, want string }{
+		{"procurve position", "ip default-gateway 172.16.1.1\r\n\x1b[37;1H" + procurve + "\x1b[37;1H\x1b[2Kip directed-broadcast\r\n",
+			"ip default-gateway 172.16.1.1\r\n" + procurve + "\rip directed-broadcast\r\n"},
+		{"procurve indented", procurve + "\x1b[37;1H\x1b[2K   exit\r\n", procurve + "\r   exit\r\n"},
+		{"procurve prompt", procurve + "\x1b[37;1H\x1b[2KBarnstable-Core-8212# ", procurve + "\rBarnstable-Core-8212# "},
+		{"row then column", procurve + "\x1b[40d\x1b[1G\x1b[2K  B7       100/1000T\r\n", procurve + "\r  B7       100/1000T\r\n"},
+		{"bare home", "abc\x1b[Hdef", "abc\rdef"},
+		{"no blank lines", "line one\r\n\x1b[37;1H\x1b[2Kline two\r\n\x1b[37;1H", "line one\r\nline two\r\n"},
+		{"other column dropped", "switch# \x1b[37;23Hsh run", "switch# sh run"},
+		{"private ignored", "text\x1b[?25htext", "texttext"},
+		{"cisco backspaces", " --More-- \b\b\b\b\b\b\b\b\b\b          \b\b\b\b\b\b\b\b\b\binterface Gi0/2\r\n",
+			" --More-- \r          \rinterface Gi0/2\r\n"},
+		{"backspace mid line", "sh rn\b\bun", "sh rnun"},
+		{"unicode columns", "红色\b\bnext", "红色\rnext"},
+	}
+	for _, c := range cases {
+		var d ansiDecoder
+		got := ""
+		for i := 0; i < len(c.in); i++ { // byte by byte: sequences split anywhere
+			got += d.decode([]byte{c.in[i]})
+		}
+		if got != c.want {
+			t.Errorf("%s: decode %q, want %q", c.name, got, c.want)
+		}
+		var whole ansiDecoder
+		if got := whole.decode([]byte(c.in)); got != c.want {
+			t.Errorf("%s (one read): decode %q, want %q", c.name, got, c.want)
+		}
+	}
+}

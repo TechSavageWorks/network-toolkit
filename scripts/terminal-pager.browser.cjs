@@ -138,10 +138,12 @@ async function shot(name,fullPage=false){if(!out)return;const file=path.join(out
  const capturedWithCommands=esxiCommands[0]+'\n'+esxiResponses[0]+'\n'+esxiCommands[1]+'\n'+esxiResponses[1];
  const esxiTranscript=esxiCommands[0]+'\r\n'+esxiResponses[0].replaceAll('\n','\r\n')+'\r\n'+esxiStore+esxiCommands[1]+'\r\n'+esxiResponses[1]+'\r\n'+esxiHome;
  const labels={off:'Output with recognized command echoes excluded',on:'Output with command lines included'};
- const gapHint='The output is separated by other terminal lines. Select it here without including those lines.';
+ // Owner report on v1.21.114: Select output selects in the terminal; its one
+ // continuous selection holds the command line between the two outputs.
+ const spanned=esxiResponses[0]+'\n'+esxiStore+esxiCommands[1]+'\n'+esxiResponses[1];
  const captureHint='The captured output differs from the text still in the terminal. Select or copy it here.';
  const clipboardText=text=>text.replace(/\n/g,process.platform==='win32'?'\r\n':'\n');
- async function selectAndCopyESXi({include=false,choice='last-paste',expected,modal,label,hint,name}){
+ async function selectAndCopyESXi({include=false,choice='last-paste',expected,selection=expected,modal,label,hint,name}){
   const before=await page.evaluate(()=>sent.length);
   assert.equal(await page.evaluate(({include,choice,name})=>{
    closeModal();entry.xterm.clearSelection();entry._ntSessionPrefs.pasteIncludeCommands=include;entry._ntOutputChoice=choice;
@@ -159,7 +161,7 @@ async function shot(name,fullPage=false){if(!out)return;const file=path.join(out
    await page.waitForFunction(()=>entry.xterm.hasSelection());
    // Native complete-line selection may include its last newline. All other
    // characters, command echoes and output boundaries must match exactly.
-   assert.equal((await page.evaluate(()=>entry.xterm.getSelection())).replace(/\r\n?/g,'\n').replace(/\n$/,''),expected);
+   assert.equal((await page.evaluate(()=>entry.xterm.getSelection())).replace(/\r\n?/g,'\n').replace(/\n$/,''),selection);
   }
   assert.equal(await page.evaluate(()=>NetworkToolkitTerminalExtras.copy(entry)),true);
   assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),clipboardText(expected));
@@ -174,9 +176,9 @@ async function shot(name,fullPage=false){if(!out)return;const file=path.join(out
  await receive(esxiTranscript);
  assert.equal(await capture('last-paste'),outputOnly);
  assert.equal(await capture('last-paste',true),rawWithCommands);
- await selectAndCopyESXi({expected:outputOnly,modal:true,label:labels.off,hint:gapHint,name:'esxi-raw-output-only'});
+ await selectAndCopyESXi({expected:outputOnly,selection:spanned,modal:false,name:'esxi-raw-output-only'});
  await selectAndCopyESXi({include:true,expected:rawWithCommands,modal:false,name:'esxi-raw-include-commands'});
- pass('ESXi raw two-command paste excludes both bracketed echoes and final prompt; Include commands restores displayed echoes, unrelated bracketed output remains, and matching output selects directly when contiguous');
+ pass('ESXi raw two-command paste excludes both bracketed echoes and final prompt; Include commands restores displayed echoes, unrelated bracketed output remains, and matching output selects directly in the terminal, across the echo between outputs');
 
  for(const source of ['paced','macro']){
   await fresh({autoPager:false},esxiHome);
@@ -198,12 +200,14 @@ async function shot(name,fullPage=false){if(!out)return;const file=path.join(out
   assert.equal(await capture('last-paste',true),capturedWithCommands);
   assert.equal(await capture('last-command'),esxiResponses[1]);
   assert.equal(await capture('last-command',true),esxiCommands[1]+'\n'+esxiResponses[1]);
-  await selectAndCopyESXi({expected:outputOnly,modal:true,label:labels.off,hint:gapHint,name:'esxi-'+source+'-output-only'});
-  await selectAndCopyESXi({include:true,expected:capturedWithCommands,modal:true,label:labels.on,hint:captureHint,name:'esxi-'+source+'-include-commands'});
-  await selectAndCopyESXi({choice:'last-command',expected:esxiResponses[1],modal:true,label:labels.off,hint:'This output is retained separately from the console scrollback.',name:'esxi-'+source+'-last-command'});
-  await selectAndCopyESXi({include:true,choice:'last-command',expected:esxiCommands[1]+'\n'+esxiResponses[1],modal:true,label:labels.on,hint:'This output is retained separately from the console scrollback.',name:'esxi-'+source+'-last-command-included'});
+  await selectAndCopyESXi({expected:outputOnly,selection:spanned,modal:false,name:'esxi-'+source+'-output-only'});
+  await selectAndCopyESXi({include:true,expected:capturedWithCommands,selection:rawWithCommands,modal:false,name:'esxi-'+source+'-include-commands'});
+  await selectAndCopyESXi({choice:'last-command',expected:esxiResponses[1],modal:false,name:'esxi-'+source+'-last-command'});
+  await selectAndCopyESXi({include:true,choice:'last-command',expected:esxiCommands[1]+'\n'+esxiResponses[1],selection:esxiStore+esxiCommands[1]+'\n'+esxiResponses[1],modal:false,name:'esxi-'+source+'-last-command-included'});
+  await page.evaluate(()=>{const step=fixtureBatch.pacedCapture.steps[1];step.output=step.output.replace('72516 72516','72516 99999');});
+  await selectAndCopyESXi({expected:esxiResponses[0]+'\n72516 99999 vmx LabVM',modal:true,label:labels.off,hint:captureHint,name:'esxi-'+source+'-differs'});
  }
- pass('Verified paced and saved-macro ESXi captures preserve every output block, include each submitted command once, copy the selected preference, and explain noncontiguous or captured-text selection without falsely labeling included commands as excluded');
+ pass('Verified paced and saved-macro ESXi captures preserve every output block, include each submitted command once, copy the selected preference, select Last batch and Last command in the terminal, and open the window only for captured text the terminal does not show');
 
  await fresh({autoPager:false},esxiHome);await command(esxiCommands[0]);
  await receive('\r\n'+esxiResponses[0].replaceAll('\n','\r\n')+'\r\n'+esxiHome);

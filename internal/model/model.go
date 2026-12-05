@@ -2,7 +2,7 @@ package model
 
 import "time"
 
-const Version = "1.21.115"
+const Version = "1.21.116"
 
 type Request struct {
 	Tool    string         `json:"tool"`

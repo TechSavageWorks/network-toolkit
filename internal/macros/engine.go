@@ -1190,7 +1190,53 @@ func matchOutput(re *regexp.Regexp, pattern, text string) bool {
 
 // ansiDecoder strips streaming CSI/OSC/DCS sequences without losing text when
 // an escape sequence straddles read boundaries. It never changes terminal UI.
-type ansiDecoder struct{ state uint8 }
+//
+// Two ways a device returns to the start of a line without a carriage return
+// are kept as one (owner report on v1.21.114: copied macro output read
+// "-- MORE --, next page: Space, next line: Enter, quit: Control-Cip
+// directed-broadcast"): ArubaOS-Switch/ProCurve erases its pager row and
+// continues with a cursor position to column 1 (ESC[<row>;1H, or ESC[<n>d
+// followed by ESC[1G), and Cisco IOS backspaces over " --More-- " and the
+// spaces that blank it. Mid-line, either becomes a "\r", so the pager prompt
+// and the text after it end up on lines of their own; at the start of a line
+// it adds nothing (no blank lines). A position to any other column is still
+// dropped as before.
+type ansiDecoder struct {
+	state  uint8
+	column int    // characters since the last line start, capped
+	params []byte // parameters of the CSI being read, capped
+}
+
+const ansiDecoderMaxColumn = 1 << 16
+
+func (d *ansiDecoder) lineStart(out *strings.Builder) {
+	if d.column > 0 {
+		out.WriteByte('\r')
+		d.column = 0
+	}
+}
+
+// csi handles the final byte of a control sequence. Only cursor positions to
+// column 1 are kept, as a line start.
+func (d *ansiDecoder) csi(final byte, out *strings.Builder) {
+	params := string(d.params)
+	d.params = d.params[:0]
+	if params != "" && (params[0] < '0' || params[0] > ';') {
+		return // private (?, >, =, <) sequences never move the cursor here
+	}
+	fields := strings.Split(params, ";")
+	columnOne := func(value string) bool { return value == "" || value == "0" || value == "1" }
+	switch final {
+	case 'H', 'f':
+		if len(fields) < 2 || columnOne(fields[1]) {
+			d.lineStart(out)
+		}
+	case 'G', '`':
+		if columnOne(fields[0]) {
+			d.lineStart(out)
+		}
+	}
+}
 
 func (d *ansiDecoder) decode(data []byte) string {
 	var out strings.Builder
@@ -1200,13 +1246,30 @@ func (d *ansiDecoder) decode(data []byte) string {
 			switch {
 			case c == 0x1b:
 				d.state = 1
-			case c == '\n' || c == '\r' || c == '\t' || c >= 0x20 && c != 0x7f:
+			case c == '\n' || c == '\r':
 				out.WriteByte(c)
+				d.column = 0
+			case c == '\b':
+				// Backspacing to the start of the line overwrites it from the
+				// start, which is what a carriage return does.
+				if d.column > 0 {
+					d.column--
+					if d.column == 0 {
+						out.WriteByte('\r')
+					}
+				}
+			case c == '\t' || c >= 0x20 && c != 0x7f:
+				out.WriteByte(c)
+				// UTF-8 continuation bytes belong to the character before.
+				if (c < 0x80 || c >= 0xc0) && d.column < ansiDecoderMaxColumn {
+					d.column++
+				}
 			}
 		case 1:
 			switch c {
 			case '[':
 				d.state = 2
+				d.params = d.params[:0]
 			case ']', 'P', '^', '_':
 				d.state = 3
 			default:
@@ -1219,6 +1282,11 @@ func (d *ansiDecoder) decode(data []byte) string {
 		case 2:
 			if c >= 0x40 && c <= 0x7e {
 				d.state = 0
+				d.csi(c, &out)
+			} else if len(d.params) < 32 {
+				d.params = append(d.params, c)
+			} else {
+				d.params = append(d.params[:0], 'x') // too long: never a position
 			}
 		case 3:
 			if c == 7 {
