@@ -14,25 +14,24 @@ import (
 	"time"
 )
 
-const updateRepository = "TechSavageWorks/network-toolkit"
+const updateRepository = "TechSavage1989/network-toolkit"
 
-// updateRepositoryNames are the repository's names, current first. The
-// repository moved from TechSavage1989 to TechSavageWorks on 2026-12-05 and
-// GitHub now gives every asset, old ones too, a download link under the new
-// owner, while the old name still redirects. Accepting both keeps updates
-// working whichever name GitHub reports; nothing else is ever trusted.
-var updateRepositoryNames = []string{updateRepository, "TechSavage1989/network-toolkit"}
+// The repository moves to the TechSavageWorks organization. GitHub then
+// redirects the feed URLs above (kept on the old owner until the move is done)
+// and its release metadata names the new owner in browser_download_url, so a
+// release asset may sit under either owner of this same repository. Nothing
+// else is accepted: the host, owner, name, tag and file must all match exactly.
+const updateRepositoryMoved = "TechSavageWorks/network-toolkit"
 
-// updateTrustedAssetURL reports whether raw is exactly the download link of
-// the named asset of tag in this repository, under either of its names.
 func updateTrustedAssetURL(raw, tag, name string) bool {
-	for _, repo := range updateRepositoryNames {
-		if raw == "https://github.com/"+repo+"/releases/download/"+tag+"/"+name {
+	for _, repository := range []string{updateRepository, updateRepositoryMoved} {
+		if raw == "https://github.com/"+repository+"/releases/download/"+tag+"/"+name {
 			return true
 		}
 	}
 	return false
 }
+
 const updateAPIURL = "https://api.github.com/repos/" + updateRepository + "/releases/latest"
 const updateBetaAPIURL = "https://api.github.com/repos/" + updateRepository + "/releases?per_page=30"
 
