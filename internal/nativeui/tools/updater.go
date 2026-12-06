@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"mime/multipart"
 	"os"
 	"path/filepath"
@@ -109,6 +110,13 @@ type updater struct {
 	downloadDlg, installDlg *ui.Dialog
 	dlgResult               *ui.Label
 	importPkg, importSums   string
+	// The indeterminate bar's clock and repaint timer belong to the updater,
+	// not to one drawing of the bar: the notice, the dialogs and App settings
+	// rebuild their bar several times a second, and a clock per drawing sent
+	// the sliding segment back to the start each time.
+	animStart time.Time
+	animPhase string
+	ticking   bool
 }
 
 var updaters = map[*env]*updater{}
@@ -801,8 +809,11 @@ func (u *updater) renderNotice() {
 		u.setPrefs(func(p *updatePrefs) { p.Dismissed, p.Until = it.key, nowMS()+24*60*60*1000 })
 		u.render()
 	})
+	// .notice.row: the message takes the free width (flex:1) and the
+	// buttons sit at the far right. A wrapping row ignores Grow, so this
+	// row does not wrap; the message wraps inside it instead.
 	row := ui.HBox(6, msgBox, main, later)
-	row.Wrap = true
+	row.Align = ui.AlignCenter
 	body := stack(6, row)
 	if u.err != "" {
 		body.Children = append(body.Children, &ui.Label{Text: u.err, Size: 12, Tone: ui.ToneText, Wrap: true})
@@ -861,45 +872,63 @@ func (u *updater) progressWidget() ui.Widget {
 	} else if known {
 		frac = received / total
 	}
-	head := ui.HBox(6, &ui.Label{Text: label, Size: 12, Tone: ui.ToneText})
+	head := ui.HBox(6, &ui.Label{Text: label, Size: 11, Tone: ui.ToneText})
 	head.Justify = ui.AlignBetween
 	if detail != "" {
-		head.Children = append(head.Children, &ui.Label{Text: detail, Size: 12, Tone: ui.ToneText})
+		head.Children = append(head.Children, &ui.Label{Text: detail, Size: 11, Tone: ui.ToneText})
 	}
-	start := time.Now()
-	animating := false
-	bar := &ui.Fixed{Node: ui.Node{FixedH: 8}}
+	if frac < 0 && (u.animStart.IsZero() || u.animPhase != p.Phase) {
+		u.animStart, u.animPhase = time.Now(), p.Phase
+	}
+	// .app-update-progress progress: 9 px high, 6 px under its label.
+	bar := &ui.Fixed{Node: ui.Node{FixedH: 9}}
 	bar.PaintFn = func(x *ui.Ctx, c ui.Canvas, r ui.Rect) {
-		c.FillRoundRect(r, 4, x.Theme.Panel2)
-		c.StrokeRoundRect(r, 4, 1, x.Theme.Border)
+		rad := r.H / 2
+		c.FillRoundRect(r, rad, x.Theme.Panel2)
+		c.StrokeRoundRect(r, rad, 1, x.Theme.Border)
 		if frac >= 0 {
-			w := r.W * frac
-			if w > 0 {
-				c.FillRoundRect(ui.Rect{X: r.X, Y: r.Y, W: w, H: r.H}, 4, x.Theme.Accent)
+			if w := r.W * math.Min(1, frac); w > 0 {
+				c.FillRoundRect(ui.Rect{X: r.X, Y: r.Y, W: math.Max(w, r.H), H: r.H}, rad, x.Theme.Accent)
 			}
 			return
 		}
-		// Indeterminate: a sliding segment, like <progress> without a value.
-		t := float64(time.Since(start).Milliseconds()%1500) / 1500
+		// Indeterminate: a segment that slides across the track and stays
+		// inside it, like <progress> without a value.
+		t := float64(time.Since(u.animStart).Milliseconds()%1600) / 1600
 		seg := r.W * 0.3
-		c.FillRoundRect(ui.Rect{X: r.X + (r.W+seg)*t - seg, Y: r.Y, W: seg, H: r.H}, 4, x.Theme.Accent)
-		if !animating {
-			animating = true
-			time.AfterFunc(50*time.Millisecond, func() {
-				u.e.shell.Post(func() {
-					animating = false
-					if lastCtx != nil && u.busy {
-						lastCtx.Invalidate()
-					}
-				})
-			})
+		x0 := r.X - seg + (r.W+seg)*t
+		x1 := math.Min(r.X+r.W, x0+seg)
+		x0 = math.Max(r.X, x0)
+		if x1-x0 > 1 {
+			c.FillRoundRect(ui.Rect{X: x0, Y: r.Y, W: x1 - x0, H: r.H}, math.Min(rad, (x1-x0)/2), x.Theme.Accent)
 		}
+		u.tick()
 	}
 	kids := []ui.Widget{head, bar}
 	if p.Phase == "restarting" {
 		kids = append(kids, ui.Text("The installer keeps a progress window open until the updated app starts.", 11, ui.WeightNormal, ui.ToneMuted))
 	}
-	return marginTop(stack(5, kids...), 8)
+	out := stack(6, kids...)
+	out.Style.Padding = ui.Insets{Top: 10, Bottom: 10}
+	return out
+}
+
+// tick repaints the window about 30 times a second while an indeterminate
+// bar is drawn. One timer serves every drawing of the bar; it stops by
+// itself once no bar was painted (the dialog closed or the phase ended).
+func (u *updater) tick() {
+	if u.ticking {
+		return
+	}
+	u.ticking = true
+	time.AfterFunc(33*time.Millisecond, func() {
+		u.e.shell.Post(func() {
+			u.ticking = false
+			if lastCtx != nil {
+				lastCtx.Invalidate()
+			}
+		})
+	})
 }
 
 // ---- release notes (app-update-notes.js) ----
