@@ -123,7 +123,16 @@ function outputLine(line,rows,i,state){
  const pair=outputPair.exec(line);if(pair)return escape(pair[1])+span('property',pair[2])+escape(pair[3])+outputValues(pair[4]);
  return outputValues(line);
 }
-function cliHighlight(text){let out='';const state={quote:'',banner:'',output:false,table:false},rows=[];lines(text,(line,eol)=>rows.push([line,eol]));rows.forEach(([line,eol],i)=>{charge(eol.length);
+// A view that colours only the lines it shows (the native editor, a disk-backed
+// document) starts from the last line that sets the session state (a prompt, a
+// show command or a configuration header), so a table row far below its heading
+// is coloured as output wherever the view starts. `context` lines are read for
+// state only. Owner report on v1.21.124: colours changed with the scroll position.
+const resync=line=>promptLine.test(line)||showLine.test(line)||configTitle.test(line)||configEditor.test(line);
+// The start of the context for text that ends at `end` (a line start): the last
+// resync line within maxLines lines above, else `end` (no context).
+function contextStart(text,end,maxLines=4000){text=String(text);let stop=Math.min(end,text.length);for(let n=0;n<maxLines&&stop>0;n++){let start=stop-1;if(text[start]==='\n'&&text[start-1]==='\r')start--;let from=start;while(from>0&&text[from-1]!=='\n'&&text[from-1]!=='\r')from--;if(resync(text.slice(from,start)))return from;stop=from;}return stop===0?0:Math.min(end,text.length);}
+function cliHighlight(text,skip=0){let out='';const state={quote:'',banner:'',output:false,table:false},rows=[];lines(text,(line,eol)=>rows.push([line,eol]));if(skip>=rows.length&&skip>0)return '';rows.forEach(([line,eol],i)=>{if(skip&&i===skip)out='';charge(eol.length);
  if(state.banner){out+=span('string',line)+eol;if(line.includes(state.banner))state.banner='';return;}
  if(state.quote){const end=quoteEnd(line,0,state.quote);if(end<0){out+=span('string',line)+eol;return;}out+=span('string',line.slice(0,end))+escape(line.slice(end))+eol;state.quote='';return;}
  const prompt=promptLine.exec(line),shown=prompt?null:showLine.exec(line);
@@ -148,12 +157,13 @@ function cliHighlight(text){let out='';const state={quote:'',banner:'',output:fa
  out+=prefix+values(rest,state)+eol;
  });return out;}
 function xmlHighlight(text){let out='',at=0;while(at<text.length){const start=text.indexOf('<',at);if(start<0){out+=escape(text.slice(at));break;}out+=escape(text.slice(at,start));let end,kind='keyword';if(text.startsWith('<!--',start)){const close=text.indexOf('-->',start+4);end=close<0?text.length:close+3;kind='comment';}else if(text.startsWith('<![CDATA[',start)){const close=text.indexOf(']]>',start+9);end=close<0?text.length:close+3;kind='string';}else{let quote='';end=start+1;for(;end<text.length;end++){const ch=text[end];if(quote){if(ch===quote)quote='';}else if(ch==='"'||ch==="'")quote=ch;else if(ch==='>'){end++;break;}}}const tag=text.slice(start,end);if(kind!=='keyword')out+=span(kind,tag);else{let p=0;const attrs=/"[^"]*"|'[^']*'/g;let a;while((a=attrs.exec(tag))){out+=span('keyword',tag.slice(p,a.index))+span('string',a[0]);p=attrs.lastIndex;}out+=span('keyword',tag.slice(p));}at=end;}return out;}
-function paint(text,id){text=String(text);if(!ids.has(id))return {html:escape(text),limited:false,reason:''};
- const previous=budget;budget=null;try{if(text.length>MAX_PAINT)return {html:escape(text),limited:true,reason:'Network syntax display is limited to 1,000,000 characters; the complete source remains editable as plain text.'};
- budget={chars:0,spans:0,maxSpans:id==='network-sonicos-exp'?EXPORT_SPANS:MAX_SPANS};return {html:id==='network-panos-xml'?xmlHighlight(text):id==='network-sonicos-exp'?exportHighlight(text):cliHighlight(text),limited:false,reason:''};}
- catch(error){if(!(error instanceof RangeError))throw error;budget=null;return {html:escape(text),limited:true,reason:'Network syntax display exceeded its token/HTML budget; the complete source remains editable as plain text.'};}
+function dropLines(text,n){let at=0;for(let i=0;i<n&&at<text.length;i++){while(at<text.length&&text[at]!=='\r'&&text[at]!=='\n')at++;if(text[at]==='\r')at++;if(text[at]==='\n')at++;}return text.slice(at);}
+function paint(text,id,options={}){text=String(text);let context=Math.max(0,Math.floor(Number(options?.context)||0));if(!ids.has(id)||id==='network-panos-xml'||id==='network-sonicos-exp'){text=context?dropLines(text,context):text;context=0;}if(!ids.has(id))return {html:escape(text),limited:false,reason:''};
+ const previous=budget;budget=null;try{if(text.length>MAX_PAINT)return {html:escape(dropLines(text,context)),limited:true,reason:'Network syntax display is limited to 1,000,000 characters; the complete source remains editable as plain text.'};
+ budget={chars:0,spans:0,maxSpans:id==='network-sonicos-exp'?EXPORT_SPANS:MAX_SPANS};return {html:id==='network-panos-xml'?xmlHighlight(text):id==='network-sonicos-exp'?exportHighlight(text):cliHighlight(text,context),limited:false,reason:''};}
+ catch(error){if(!(error instanceof RangeError))throw error;budget=null;return {html:escape(dropLines(text,context)),limited:true,reason:'Network syntax display exceeded its token/HTML budget; the complete source remains editable as plain text.'};}
  finally{budget=previous;}
 }
 function highlight(text,id){return paint(text,id).html;}
-root.NTKNetworkConfig=Object.freeze({languages,detect,settingsExport,supports:id=>ids.has(id),highlight,paint,MAX_DETECT,MAX_PAINT,MAX_SPANS,MAX_HTML});
+root.NTKNetworkConfig=Object.freeze({languages,detect,settingsExport,supports:id=>ids.has(id),highlight,paint,contextStart,MAX_DETECT,MAX_PAINT,MAX_SPANS,MAX_HTML});
 })(globalThis);

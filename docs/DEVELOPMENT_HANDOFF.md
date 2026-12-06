@@ -1,3 +1,11 @@
+# v1.21.125 Beta 1 - Steady colors for switch sessions while scrolling
+
+Windowed syntax painting (native editor, classic disk view) now starts network languages at the last prompt, show command or configuration header above the window, lexed for state only, so show output keeps its colors at any scroll position.
+
+Release channel: `beta` (unchanged).
+
+Known limits: context reaches at most 4,000 lines up; a quoted value or banner that started above the resync line is not known. The Document Map samples are coloured chunk by chunk as before. Not yet confirmed on the owner's machine.
+
 # v1.21.124 Beta 1 - Native settings panels match Classic's sizes
 
 Native diagnostic settings, Packet capture and File Transfer server panels take Classic's computed sizes (selects, checkbox rows, section headers, text boxes, spacing), Network discovery starts with the local network as its scope, and the shared files list shows only its loading line until it loads. See CHANGELOG.md.

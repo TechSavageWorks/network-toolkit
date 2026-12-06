@@ -756,8 +756,13 @@ function create({textarea, gutter, container, session, syntaxLanguage, wordWrap 
   syntax.hidden = true;
   textarea.classList.remove('highlight-active');
   if (!next || next === 'text' || !text || !service) return;
-  const visible = text.slice(offsets[first], offsets[end]);
-  syntaxTimer = root.setTimeout(() => void service.highlight(visible, next, {channel:syntaxChannel}).then(value => {
+  // A network session's colours depend on the lines above (a table row is output only
+  // below its show command), so those lines go along as context, read for state only.
+  const at = offsets[first], lineStart = at === 0 || text[at - 1] === '\n' || text[at - 1] === '\r';
+  const from = lineStart && next.startsWith('network') && root.NTKNetworkConfig?.contextStart ? root.NTKNetworkConfig.contextStart(text, at) : at;
+  const before = text.slice(from, at), context = before ? before.split(/\r\n|\r|\n/).length - 1 : 0;
+  const visible = before + text.slice(at, offsets[end]);
+  syntaxTimer = root.setTimeout(() => void service.highlight(visible, next, {channel:syntaxChannel, context}).then(value => {
    if (disposed || ticket !== syntaxTicket || textarea.value !== text || syntaxLanguage(text) !== next) return;
    if (value.limited) return;
    syntax.innerHTML = value.html + '\n';

@@ -102,3 +102,37 @@ func TestSyntaxColoursCodeInEveryPalette(t *testing.T) {
 	}
 	nativeuitest.Render(t, u, ui.Size{W: 1042, H: 719}, "syntax-js-forest")
 }
+
+// A window that starts far below a show command still colours its table rows
+// as that command's output (owner report on v1.21.124: colours changed with
+// the scroll position).
+func TestSyntaxWindowKeepsShowOutputBelowItsCommand(t *testing.T) {
+	e, u, l, _, h := newTestEditor(t, ui.Dark)
+	h.Timers = true
+	var b strings.Builder
+	b.WriteString("; J9999A Configuration Editor; Created on release #KB.16.11\nhostname \"LAB-SW\"\nvlan 5\n   untagged A1-A4\n   exit\nsh int brie\n Status and Counters - Port Status\n\n  Port     Type      | Alert     Enabled Status\n  -------- --------- + --------- ------- ------\n")
+	for i := 1; i <= 300; i++ {
+		fmt.Fprintf(&b, "  A%-6d 100/1000T | No        Yes     Down\n", i)
+	}
+	d := openText(t, e, l, "session.txt", b.String())
+	if got := e.languageOf(d); got != "network-aruba-switch" {
+		t.Fatalf("language %q", got)
+	}
+	u.Layout()
+	e.syntaxSpans(&u.Ctx, d, 250, 260)
+	h.Fire()
+	l.pump(t, func() bool { return e.syntaxWin.doc != nil && !e.syntaxWin.pending })
+	lookup := e.syntaxSpans(&u.Ctx, d, 250, 260)
+	if lookup == nil {
+		t.Fatal("no colours")
+	}
+	kinds := map[string]bool{}
+	for _, sp := range lookup(255) {
+		kinds[sp.Kind] = true
+	}
+	for _, k := range []string{"variable", "comment", "string"} {
+		if !kinds[k] {
+			t.Errorf("row 255 has no %s run: %v", k, lookup(255))
+		}
+	}
+}

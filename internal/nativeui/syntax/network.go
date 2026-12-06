@@ -643,6 +643,13 @@ var (
 	reLetter      = mustRe(`^[A-Za-z]`, "")
 )
 
+// NetworkResync is the page's resync: a line after which the lexer's
+// session state is known (a prompt, a show command or a configuration header).
+func NetworkResync(line string) bool {
+	l := []rune(line)
+	return rePromptLine.test(l) || reShowLine.test(l) || reConfigTitle.test(l) || reConfigEdit.test(l)
+}
+
 func blank(s []rune) bool { return len(strings.TrimSpace(string(s))) == 0 }
 
 func (p *painter) outputValues(s []rune) {

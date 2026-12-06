@@ -141,3 +141,16 @@ test('a captured CLI session colours commands, show output tables and the config
  // Output words are not commands, and configuration values are not states.
  assert(!html.includes('nt-ed-keyword">Port'));assert(!/nt-ed-(?:string|comment)">(?:up|no)</.test(api.highlight('vlan 5\n   no ip address\n','network-aruba-switch').replace('nt-ed-keyword">no<','')));
 });
+test('a view that starts below a show command colours its rows as that output (context lines)',()=>{
+ let text='hostname "LAB-SW"\nvlan 5\n   exit\nsh int brie\n  Port     | Status\n  -------- + ------\n';for(let i=1;i<=50;i++)text+='  A'+i+'       | Down\n';
+ const lines=text.split('\n'),row=40,at=lines.slice(0,row).join('\n').length+1,visible=lines.slice(row).join('\n');
+ assert(!api.paint(visible,'network-aruba-switch').html.includes('nt-ed-variable'),'without context the rows look like configuration');
+ const from=api.contextStart(text,at);assert.equal(text.slice(from,from+11),'sh int brie');
+ const before=text.slice(from,at),context=before.split('\n').length-1,html=api.paint(before+visible,'network-aruba-switch',{context}).html;
+ assert.equal(unpaint(html),visible);assert(html.startsWith('  <span class="nt-ed-variable">A35</span>'),html.slice(0,80));
+ // No resync line above: the start of the document; none within the limit: no context.
+ assert.equal(api.contextStart('vlan 5\n   exit\nx\n',15),0);assert.equal(api.contextStart('a\nb\nc\n',6,1),6);
+ // XML and exports drop the context lines; the limited fallback too.
+ assert.equal(unpaint(api.paint('a\nb\n<x/>','network-panos-xml',{context:2}).html),'<x/>');
+ const dense='sh x\n'+'1 2 3 4 5 6 7 8 9 10\n'.repeat(12000),cut=api.paint(dense,'network-aruba-switch',{context:1});assert(cut.limited);assert.equal(unpaint(cut.html),dense.slice(5));
+});
