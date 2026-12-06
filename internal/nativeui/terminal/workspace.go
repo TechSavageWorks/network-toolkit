@@ -305,9 +305,11 @@ func (w *Workspace) buildActions() *ui.Box {
 	pos.FixedW, pos.FixedH = 86, 27
 	position := ui.HBox(6, ui.Text("Position", 10, ui.WeightNormal, ui.ToneMuted), pos)
 	head := ui.Text("Active session", 10, ui.WeightSemibold, ui.ToneMuted)
+	// .terminal-active-actions: one wrapping row (gap 4px 8px), Position
+	// pushed to the end of its line (margin-left:auto).
 	kids := append([]ui.Widget{head, group}, w.buildSerial()...)
-	kids = append(kids, ui.HBox(0, ui.Spacer(), position))
-	body := &ui.Box{Node: ui.Node{Children: kids}, Axis: ui.AxisColumn, Gap: 4, Align: ui.AlignStretch}
+	kids = append(kids, ui.Spacer(), position)
+	body := &ui.Box{Node: ui.Node{Children: kids}, Axis: ui.AxisRow, Gap: 8, RowGap: 4, Wrap: true, Align: ui.AlignCenter}
 	body.StyleFn = func(x *ui.Ctx) ui.Style {
 		return ui.Style{Background: t(x).Panel2, Border: t(x).Line, BorderW: 1, BorderSides: ui.Sides(false, false, true, false), Padding: ui.Sym(4, 8)}
 	}

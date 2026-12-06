@@ -74,7 +74,10 @@ type Box struct {
 	Align   Align // align-items
 	Justify Align // justify-content (AlignStart, AlignCenter, AlignEnd, AlignBetween)
 	Wrap    bool
-	Style   Style
+	// RowGap, when set, is the gap between wrapped lines (CSS row-gap);
+	// Gap stays the gap between items on a line.
+	RowGap float64
+	Style  Style
 	// StyleFn, when set, picks the style at paint time (for theme-dependent boxes).
 	StyleFn func(x *Ctx) Style
 	// OnClick makes the whole box a click target.
@@ -126,23 +129,16 @@ func (b *Box) Measure(x *Ctx, avail Size) Size {
 	kids := b.visible()
 	var mainSum, crossMax float64
 	if b.Wrap && b.Axis == AxisRow && !math.IsInf(in.W, 1) {
-		lineW, lineH, total := 0.0, 0.0, 0.0
-		widest := 0.0
-		for _, c := range kids {
-			s := MeasureOf(x, c, in)
-			if lineW > 0 && lineW+b.Gap+s.W > in.W {
-				total += lineH + b.Gap
-				widest = math.Max(widest, lineW)
-				lineW, lineH = 0, 0
+		lines := b.wrapLines(x, kids, in.W)
+		widest, total := 0.0, 0.0
+		for i, l := range lines {
+			widest = math.Max(widest, l.used)
+			total += l.h
+			if i > 0 {
+				total += b.rowGap()
 			}
-			if lineW > 0 {
-				lineW += b.Gap
-			}
-			lineW += s.W
-			lineH = math.Max(lineH, s.H)
 		}
-		widest = math.Max(widest, lineW)
-		return Size{widest + pad.Left + pad.Right, total + lineH + pad.Top + pad.Bottom}
+		return Size{widest + pad.Left + pad.Right, total + pad.Top + pad.Bottom}
 	}
 	for i, c := range kids {
 		s := MeasureOf(x, c, in)
@@ -352,17 +348,94 @@ func (b *Box) Layout(x *Ctx, r Rect) {
 	}
 }
 
-func (b *Box) layoutWrap(x *Ctx, in Rect, kids []Widget) {
-	px, py, lineH := in.X, in.Y, 0.0
-	for _, c := range kids {
-		s := MeasureOf(x, c, Size{in.W, math.Inf(1)})
-		if px > in.X && px+s.W > in.Right() {
-			px, py = in.X, py+lineH+b.Gap
-			lineH = 0
+func (b *Box) rowGap() float64 {
+	if b.RowGap > 0 {
+		return b.RowGap
+	}
+	return b.Gap
+}
+
+type wrapItem struct {
+	w      Widget
+	s      Size
+	spacer bool
+}
+
+type wrapLine struct {
+	items   []wrapItem
+	used, h float64
+}
+
+// wrapLines breaks kids into flex-wrap lines of width w. A Spacer stays with
+// the item after it and later takes the rest of its line, as a following
+// item's margin-left:auto does.
+func (b *Box) wrapLines(x *Ctx, kids []Widget, w float64) []wrapLine {
+	var lines []wrapLine
+	cur := wrapLine{}
+	add := func(it wrapItem) {
+		if len(cur.items) > 0 && !it.spacer && !cur.items[len(cur.items)-1].spacer {
+			cur.used += b.Gap
 		}
-		c.Layout(x, Rect{px, py, math.Min(s.W, in.W), s.H})
-		px += s.W + b.Gap
-		lineH = math.Max(lineH, s.H)
+		cur.items = append(cur.items, it)
+		cur.used += it.s.W
+		cur.h = math.Max(cur.h, it.s.H)
+	}
+	next := func() {
+		lines = append(lines, cur)
+		cur = wrapLine{}
+	}
+	items := make([]wrapItem, len(kids))
+	for i, c := range kids {
+		_, sp := c.(*spacer)
+		items[i] = wrapItem{w: c, spacer: sp}
+		if !sp {
+			s := MeasureOf(x, c, Size{w, math.Inf(1)})
+			s.W = math.Min(s.W, w)
+			items[i].s = s
+		}
+	}
+	for i, it := range items {
+		need := it.s.W
+		if it.spacer && i+1 < len(items) {
+			need = items[i+1].s.W
+		}
+		if len(cur.items) > 0 && cur.used+b.Gap+need > w {
+			next()
+		}
+		add(it)
+	}
+	if len(cur.items) > 0 {
+		next()
+	}
+	return lines
+}
+
+func (b *Box) layoutWrap(x *Ctx, in Rect, kids []Widget) {
+	py := in.Y
+	for _, l := range b.wrapLines(x, kids, in.W) {
+		spacers := 0
+		for _, it := range l.items {
+			if it.spacer {
+				spacers++
+			}
+		}
+		px := in.X
+		for i, it := range l.items {
+			if i > 0 && !it.spacer && !l.items[i-1].spacer {
+				px += b.Gap
+			}
+			s := it.s
+			if it.spacer {
+				s.W = math.Max(0, in.W-l.used) / float64(spacers)
+			}
+			y := py
+			if b.Align == AlignCenter {
+				y += (l.h - s.H) / 2
+			}
+			it.w.Layout(x, Rect{px, y, s.W, s.H})
+			px += s.W
+		}
+		py += l.h + b.rowGap()
 	}
 }
 
