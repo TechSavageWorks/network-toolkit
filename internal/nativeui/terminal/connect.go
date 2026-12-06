@@ -345,8 +345,14 @@ func (f *connectForm) submit() {
 	if f.profileID != "" {
 		req["profileId"] = f.profileID
 	}
-	if s, ok := w.stageSize(); ok {
+	if s, ok := w.connectionSize(c); ok {
 		req["cols"], req["rows"] = s[0], s[1]
+	}
+	if c.Type == "serial" && c.SerialWidth != "fit" {
+		req["cols"] = 80
+		if c.SerialWidth == "132" {
+			req["cols"] = 132
+		}
 	}
 	f.busy = true
 	f.connect.Disabled = true
@@ -389,18 +395,89 @@ func (f *connectForm) submit() {
 	})
 }
 
-// stageSize is the active pane's size in cells, so a new session starts at
-// the size it will be shown at.
+// stageSize is the destination pane's size in cells, including the first
+// session. Another session's grid can have a different split or font size.
 func (w *Workspace) stageSize() ([2]int, bool) {
-	for _, s := range w.sessions {
-		c, r := s.view.Emu.Size()
-		if s.view.cols > 0 {
-			return [2]int{s.view.cols, s.view.rows}, true
-		}
-		_ = c
-		_ = r
+	return w.paneSize(w.connectionPane())
+}
+
+func (w *Workspace) connectionPane() int {
+	i := w.paneFocus
+	if w.connectPane >= 0 && w.connectPane < w.paneCount() {
+		i = w.connectPane
 	}
-	return [2]int{}, false
+	return i
+}
+
+func (w *Workspace) connectionSize(c Config) ([2]int, bool) {
+	return w.prospectivePaneSize(w.connectionPane(), c, nil)
+}
+
+func (w *Workspace) paneSize(i int) ([2]int, bool) {
+	if w.x == nil || w.stage == nil || i < 0 || i >= w.paneCount() {
+		return [2]int{}, false
+	}
+	p := w.stage.panes[i]
+	if p.Hidden || p.Bounds.Empty() {
+		return [2]int{}, false
+	}
+	return w.paneSizeIn(p, p.Bounds)
+}
+
+func (w *Workspace) paneSizeIn(p *pane, bounds ui.Rect) ([2]int, bool) {
+	// No emulator or session is created just to measure the destination.
+	v := &View{}
+	v.SetLook(w.look())
+	cols, rows := v.sizeFor(w.x, p.viewBoundsFor(bounds))
+	if cols < 2 || rows < 2 {
+		return [2]int{}, false
+	}
+	return [2]int{clamp(cols, 2, 500), clamp(rows, 2, 300)}, true
+}
+
+// prospectivePaneSize measures the chrome after this connection is active:
+// serial controls may appear/disappear, and a previous error or sign-in prompt
+// goes away. Only detached widgets are measured; no live pane is laid out or
+// resized while the user is still reviewing the connection.
+func (w *Workspace) prospectivePaneSize(i int, c Config, reconnecting *session) ([2]int, bool) {
+	if _, ok := w.paneSize(i); !ok {
+		return [2]int{}, false
+	}
+	if reconnecting != nil && w.current() != reconnecting {
+		return w.paneSize(i)
+	}
+	future := session{cfg: c, info: SessionInfo{Type: c.Type, State: "connected"}, input: &Input{}}
+	var noticeSession *session
+	if reconnecting != nil {
+		future = *reconnecting
+		future.info.State, future.info.Error, future.info.Prompt = "connected", "", nil
+		noticeSession = &future
+	} else {
+		openedSerial(&future, c)
+	}
+	probe := &Workspace{app: w.app, shell: w.shell, active: "measure", sessions: map[string]*session{"measure": &future}}
+	probe.buildSerial()
+	probe.syncSerial()
+	actions := *w.actions
+	actions.Children = append([]ui.Widget(nil), w.actions.Children...)
+	for n, child := range actions.Children {
+		switch child {
+		case w.serialUI.controls:
+			actions.Children[n] = probe.serialUI.controls
+		case w.serialUI.settings:
+			actions.Children[n] = probe.serialUI.settings
+		}
+	}
+	notices := *w.notices
+	notices.Children = w.sessionNotices(noticeSession)
+	available := ui.Size{W: w.actions.Bounds.W, H: w.panel.Bounds.H}
+	stage := w.stage.Bounds
+	stage.H += w.actions.Bounds.H - actions.Measure(w.x, available).H
+	available.W = w.notices.Bounds.W
+	stage.H += w.notices.Bounds.H - notices.Measure(w.x, available).H
+	stage.H += w.promptSlot.Bounds.H
+	rects, _, _ := paneGeometry(stage, w.layout(), w.paneMax)
+	return w.paneSizeIn(w.stage.panes[i], rects[i])
 }
 
 // serialPorts fills nothing yet: the port list arrives with the combobox.

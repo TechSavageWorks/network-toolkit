@@ -22,12 +22,13 @@ import (
 // answers: the native one here, the Classic page by
 // scripts/parity-shots.browser.cjs from parity-fixtures.json.
 type paritySpec struct {
-	Name    string         `json:"name"`
-	Page    string         `json:"page"`
-	Routes  map[string]any `json:"routes"`
-	Classic string         `json:"classic,omitempty"` // script the Classic page runs after opening Page
-	native  func(h *harness, e *env)
-	cleanup func()
+	Name       string         `json:"name"`
+	Page       string         `json:"page"`
+	Routes     map[string]any `json:"routes"`
+	Classic    string         `json:"classic,omitempty"` // script the Classic page runs after opening Page
+	beforeShow func(h *harness, e *env)
+	native     func(h *harness, e *env)
+	cleanup    func()
 }
 
 func parityRoutes() map[string]any {
@@ -69,6 +70,33 @@ func paritySpecs(t *testing.T) []paritySpec {
 	for _, id := range []string{"overview", "profiles", "reports", "ping", "http", "smtp", "discover", "capture", "speedtest", "terminal", "wol", "sftp", "local", "subnet", "editor"} {
 		specs = append(specs, paritySpec{Name: "page-" + id, Page: id, Routes: parityRoutes()})
 	}
+	// The regular SFTP scene is a client. Keep a running server scene too:
+	// its shared-files area, activity panel and splitter have their own layout.
+	serverRoutes := parityRoutes()
+	serverState := serverRoutes["/api/state"].(map[string]any)
+	serverState["fileTransferProtocol"] = "sftp"
+	serverState["transferModes"] = map[string]any{"sftp": "server"}
+	serverState["transferServerSettings"] = map[string]any{"sftp": map[string]any{
+		"bind": "192.0.2.25", "port": 2222, "root": `C:\Shares\backups`, "username": "operator", "access": "readwrite",
+	}}
+	serverRoutes["/api/transfer/server"] = map[string]any{
+		"running": true, "protocol": "sftp", "root": `C:\Shares\backups`, "bind": "192.0.2.25", "port": 2222,
+		"address": "192.0.2.25:2222", "fingerprint": "SHA256:exampleexampleexample", "access": "readwrite", "active": 0,
+		"transfers": []map[string]any{
+			{"time": "2026-12-05T10:00:00Z", "peer": "192.0.2.30", "operation": "Download", "file": "lab-switch.cfg", "bytes": 8192, "status": "Completed", "detail": "Transfer completed"},
+			{"time": "2026-12-05T10:01:00Z", "peer": "192.0.2.31", "operation": "Upload", "file": "lab-edge.cfg", "bytes": 0, "status": "Failed", "detail": "Permission denied"},
+		},
+	}
+	serverRoutes["/api/transfer/files"] = map[string]any{"root": `C:\Shares\backups`, "path": "", "parent": "", "entries": []map[string]any{
+		{"name": "firmware", "path": "firmware", "directory": true, "modified": "2026-12-05T10:00:00Z"},
+		{"name": "lab-switch.cfg", "path": "lab-switch.cfg", "size": 8192, "modified": "2026-12-05T10:00:00Z"},
+	}}
+	specs = append(specs, paritySpec{Name: "page-sftp-server", Page: "sftp", Routes: serverRoutes,
+		beforeShow: func(h *harness, e *env) {
+			// Classic waits for saved preferences before navigating. A
+			// server restores its configuration when the page is first built.
+			h.pump(func() bool { return e.app.State.Loaded() })
+		}})
 	jobs := diagJobs(t)
 	for _, name := range []string{"ping", "dns", "tcp", "trace", "http", "tls", "smtp", "discover"} {
 		job := jobs[name]
@@ -193,6 +221,9 @@ func TestParityScreens(t *testing.T) {
 				h := newSVGHarness(t, parityEngine(t, s.Routes))
 				h.ui.SetTheme(th)
 				e := envOf(h.shell)
+				if s.beforeShow != nil {
+					s.beforeShow(h, e)
+				}
 				if s.native != nil && strings.HasPrefix(s.Name, "results-") {
 					s.native(h, e)
 				}

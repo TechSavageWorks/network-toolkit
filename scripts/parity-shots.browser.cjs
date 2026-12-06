@@ -13,7 +13,7 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 // PARITY_EDGE=1 draws Classic in a visible Microsoft Edge window, the engine
 // WebView2 uses, so scroll bars take their real width (headless Chromium
 // overlays them).
-const launchOptions = () => process.env.PARITY_EDGE === '1' ? {channel: 'msedge', headless: false} : {};
+const launchOptions = () => process.env.PARITY_EDGE === '1' ? {channel: 'msedge', headless: false} : {executablePath: process.env.CHROMIUM_EXECUTABLE || undefined};
 
 const root = path.resolve(__dirname, '..');
 const [fixtureDir, out, sideOut] = process.argv.slice(2);

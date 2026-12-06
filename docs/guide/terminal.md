@@ -4,6 +4,12 @@ Open Terminal to connect to a permitted device using SSH, Telnet or serial acces
 
 Saved and recent connections, saved credentials, trusted SSH host keys, macros and all Terminal settings are the same in the main window's Terminal page and in the separate **Network Toolkit Terminal** window, and a change in one appears in the other within a few seconds. See [One set of settings and saved data for all apps](settings-and-updates.md#one-set-of-settings-and-saved-data-for-all-apps).
 
+## Prompt position
+
+SSH and Telnet connections opened from Terminal or Saved/Recent use the current pane size from the first screen. Switches that place their prompt at the bottom therefore start on the last visible row, including in split panes. Reconnect uses the current size too, after you resize the window or change the terminal font size. Full-screen terminal programs keep their own cursor positions and screen layout.
+
+![Example switch prompt on the last visible terminal row](../images/terminal-prompt-bottom.png)
+
 ## Save a password before you connect
 
 You can save a password or SSH key for a device before you have ever connected to it. In **Password manager**, add the credential and enter the device's host, port and username under **Approved destinations**, or fill in the **New terminal connection** form (host, username and password) and choose **Save / update credential**. Windows asks you to approve the destination.

@@ -1,12 +1,9 @@
-## 1.21.134 Beta 1 - Cards, notices and spacing match Classic
+## 1.21.134 Beta 1 - Switch prompts start on the bottom row
 
-- Coordinator for the owner ("continue the parity pass"), measured against the Classic page's computed boxes (`NTK_PARITY_DUMP=1` now writes each native widget's bounds beside the parity screens).
-- Borders: `card`, `infoCard` and `noticeW` count the 1 px border inside the box (`withBorder`), as CSS does; they were 2 px short. `TestCardsCountTheirBorder`.
-- Page heading buttons (Overview, Saved targets, Reports, Subnet) are 32 px like `.btn`.
-- Public IP card: heading centred in its row (`Grid.Center`), 25 px copy buttons with 13 px icons (`IconButton.IconSize`), the error line's 2 px margin; in IP configuration it uses `#ipConfigurationScroll .public-ip-panel` (10px 12px on the input colour). Its 14 px bottom margin collapses with the next section's on Overview.
-- IP configuration panel: the page's 10px 11px scroll padding, the panel border inside it, the snapshot line at 18 px running straight into what follows.
-- Overview target card: 9 px above the source control, a 32 px select, 6 px under the label.
-- File Transfer server: `activityBounds` of transfer-server.js (190 px for the shared files, 180 px minimum; `TestServerActivityBoundsMatchThePage`), and the `.transfer-activity-splitter` look (8 px box with a 44 px grip).
+- New terminal connections used an initial 80-by-24 screen and fitted it to the pane only after connection. A switch that positioned its prompt on row 24 kept blank rows below it in a taller pane. Native and Classic now measure the intended pane, font, split, serial controls and transient notices before opening the transport.
+- The native emulator starts at the server-reported dimensions before its first output. Reconnect accepts optional validated dimensions and prepares the display before output can arrive; stale resize callbacks cannot overwrite the replacement transport's geometry.
+- Existing VT cursor addresses, alternate screens, copied output and scrollback are preserved. Classic reconnects in an inactive pane keep the current pane selected.
+- Regression fixtures reproduce the old fixed-size failure and verify first connections, Saved/Recent, larger fonts, unequal splits, serial transitions, error notices, hidden-page connection forms, reconnect timing, selection/copy and alternate screens.
 
 ## 1.21.133 Beta 1 - Updates name the documents a restart would lose
 

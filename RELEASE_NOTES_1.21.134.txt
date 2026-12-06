@@ -2,12 +2,11 @@ Network Toolkit 1.21.134
 
 ## What's New
 
-- In the new interface, cards, notices and buttons on Overview, Saved targets, Reports and Local network are now the same size and spacing as in Classic.
-- In the File Transfer server, the Live server activity panel opens at the same height as in Classic, and its resize bar looks the same.
+- Switch prompts now start on the bottom row of the terminal pane instead of leaving blank rows underneath after connecting.
+- Reconnect uses the current pane size after resizing the window or changing the font. This works in the native and Classic interfaces, including split panes.
 
 ## Additional Details
 
-- Cards and notices count their 1 px border inside the box as the page does, so they are no longer 2 px shorter than Classic's.
-- Page heading buttons are 32 px. The Public IP card centres its heading and uses 25 px copy buttons. The IP configuration panel and the Overview target card use the page's padding and gaps.
-- The server activity panel uses the page's limits: at least 180 px, with 190 px kept for the shared files.
+- Terminal connection forms and Saved/Recent connections give the device the actual screen size before its first output. Changes in serial controls and connection notices are included in that measurement.
+- Cursor positioning, full-screen terminal applications, copied text and scrollback keep their existing behavior.
 - Saved targets, connection profiles, credential vault, macros, unsaved documents, sessions and settings are kept.
