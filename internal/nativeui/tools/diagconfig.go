@@ -175,7 +175,7 @@ func (c *diagConfig) sourceControl() ui.Widget {
 			}
 		}
 	})
-	c.source.Small = true
+	c.source.Small, c.source.Height = true, 33 // min-height:33px
 	c.srcHint = &ui.Label{Size: 10, Tone: ui.ToneFaint, Wrap: true}
 	c.syncSource()
 	col := ui.VBox(4, head, c.source, c.srcHint)
@@ -360,7 +360,8 @@ func (c *diagConfig) field(f diagField) (ui.Widget, bool) {
 	case "checkbox":
 		on, _ := v.(bool)
 		cb := ui.NewCheckbox(f.Name, on, func(b bool) { e.setForm(tool, f.ID, b) })
-		cb.FontSize = 10
+		// .diagnostic-page #toolOptions .toggle-row: 15 px box, gap 7, min-height 24.
+		cb.FontSize, cb.Side, cb.Gap, cb.Height = 10, 15, 7, 24
 		c.inputs[f.ID] = cb
 		return cb, true
 	case "select":
@@ -376,7 +377,7 @@ func (c *diagConfig) field(f diagField) (ui.Widget, bool) {
 			}
 			e.setForm(tool, f.ID, val)
 		})
-		s.Small = true
+		s.Small, s.Height = true, 33 // #toolOptions .field select: min-height 33px
 		control = s
 	case "password":
 		tf := ui.NewTextField("Only held in this form; not saved", func(val string) { p.password = val })
@@ -386,6 +387,7 @@ func (c *diagConfig) field(f diagField) (ui.Widget, bool) {
 		if f.ID == "ports" && (tool == "tcp" || tool == "discover") {
 			ta := ui.NewTextArea("", func(val string) { c.portsInput(val) })
 			ta.Mono, ta.FontSize, ta.Rows = true, 11, 2
+			ta.Pad = &ui.Insets{Top: 7, Right: 39, Bottom: 7, Left: 9} // padding 6px 38px 6px 8px inside the border
 			ta.SetValue(valueText(v))
 			c.syncs = append(c.syncs, func() {
 				if v := valueText(e.formValue(tool, f)); v != ta.Value && !focused(ta) {
@@ -612,7 +614,7 @@ func (c *diagConfig) portPreset() ui.Widget {
 			ta.SetValue(ports)
 		}
 	})
-	sel.Small = true
+	sel.Small, sel.Height = true, 33
 	c.syncs = append(c.syncs, func() { sel.Value = c.presetID() })
 	col := ui.VBox(4, fieldLabel("Port list", 10), sel)
 	col.Align = ui.AlignStretch
@@ -838,12 +840,24 @@ func (s *diagSection) holds(w ui.Widget) bool {
 	return found && w != nil
 }
 
-func (s *diagSection) headH(x *ui.Ctx) float64 {
-	h := 7 + 15 + 7.0
-	if s.summary != nil && s.summary() != "" {
-		h += 2 + 13
+// iconSize is the title icon: 13 px, but the network section's icon comes
+// wrapped in a data-icon span that the page draws at 18 px.
+func (s *diagSection) iconSize() float64 {
+	if s.icon == "network" {
+		return 18
 	}
-	return h + 1
+	return 13
+}
+
+func (s *diagSection) titleH() float64 { return math.Max(15, s.iconSize()) }
+
+func (s *diagSection) headH(x *ui.Ctx) float64 {
+	// summary: padding 7px 8px, row gap 3px, min-height 34px.
+	h := 7 + s.titleH() + 7
+	if s.summary != nil && s.summary() != "" {
+		h += 3 + 13
+	}
+	return math.Max(h, 34) + 1
 }
 
 func (s *diagSection) Measure(x *ui.Ctx, a ui.Size) ui.Size {
@@ -880,14 +894,19 @@ func (s *diagSection) Paint(x *ui.Ctx, c ui.Canvas) {
 	}
 	c.StrokeRoundRect(r, 7, 1, t.Line)
 	ix := head.X + 8
-	fy := head.Y + 7
-	drawIcon(c, s.icon, ui.Rect{X: ix, Y: fy + 2, W: 11, H: 11}, t.Muted)
+	th, is := s.titleH(), s.iconSize()
+	inner := th
+	if s.summary != nil && s.summary() != "" {
+		inner += 3 + 13
+	}
+	fy := head.Y + (hh-inner)/2
+	drawIcon(c, s.icon, ui.Rect{X: ix, Y: fy + (th-is)/2, W: is, H: is}, t.Muted)
 	tf := t.SansFont(10, ui.WeightSemibold)
-	c.Text(tf, t.Text, ix+11+6, fy+(15-c.MeasureText(tf, "Ag").H)/2, ui.TextFits(c, tf, s.title, head.W-50))
+	c.Text(tf, t.Text, ix+is+6, fy+(th-c.MeasureText(tf, "Ag").H)/2, ui.TextFits(c, tf, s.title, head.W-50))
 	if s.summary != nil {
 		if sum := s.summary(); sum != "" {
 			sf := t.SansFont(9, ui.WeightMedium)
-			c.Text(sf, t.Muted, ix, fy+15+2+(13-c.MeasureText(sf, "Ag").H)/2, ui.TextFits(c, sf, sum, head.W-50))
+			c.Text(sf, t.Muted, ix, fy+th+3+(13-c.MeasureText(sf, "Ag").H)/2, ui.TextFits(c, sf, sum, head.W-50))
 		}
 	}
 	ch := arrowRight

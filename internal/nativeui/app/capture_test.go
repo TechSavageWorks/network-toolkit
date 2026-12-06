@@ -139,7 +139,7 @@ func newPageHarness(t *testing.T) *pageHarness {
 	h.page = newCapturePage(h.shell)
 	h.host = &testHost{c: &textCanvas{}}
 	h.ui = ui.NewUI(ui.Dark, h.host, h.page)
-	h.ui.Resize(ui.Size{W: 1180, H: 760})
+	h.ui.Resize(ui.Size{W: 1280, H: 800})
 	return h
 }
 

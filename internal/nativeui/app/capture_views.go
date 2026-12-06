@@ -148,15 +148,18 @@ func indent(w ui.Widget, left float64) *ui.Box {
 }
 
 func (p *capturePage) welcomeView() ui.Widget {
-	b := ui.VBox(8,
-		ui.Text("Start with the problem you want to reproduce", 17, ui.WeightBold, ui.ToneText),
-		para("Choose the network adapter above, select a troubleshooting task, and start capture before trying the connection. Stop once the problem occurs.", 12, ui.ToneMuted),
-		para("Already have a recording? Use Open capture file to review a PCAP or PCAPNG file.", 12, ui.ToneMuted),
-		para("The Troubleshooting view explains observed patterns and suggests next checks. Packets and technical details remain available in the other tabs.", 12, ui.ToneMuted),
-		glossary(),
-	)
+	// .packet-welcome: h3 15px/24px 650 with a 10 px margin, p 11px/1.6
+	// with 8 px margins, at most 820 px wide.
+	p1 := para("Choose the network adapter above, select a troubleshooting task, and start capture before trying the connection. Stop once the problem occurs.", 11, ui.ToneMuted)
+	p2 := para("Already have a recording? Use Open capture file to review a PCAP or PCAPNG file.", 11, ui.ToneMuted)
+	p3 := para("The Troubleshooting view explains observed patterns and suggests next checks. Packets and technical details remain available in the other tabs.", 11, ui.ToneMuted)
+	for _, l := range []*ui.Label{p1, p2, p3} {
+		l.LineHeight = 1.6
+	}
+	head := &ui.Label{Text: "Start with the problem you want to reproduce", Size: 15, Weight: ui.WeightBold, Tone: ui.ToneText, LineHeight: 24.0 / 15, Wrap: true}
+	b := ui.VBox(8, head, p1, p2, p3, glossary())
 	b.Style.Padding = ui.Sym(22, 16)
-	b.MaxW = 760
+	b.MaxW = 820
 	return ui.NewScroll(b)
 }
 

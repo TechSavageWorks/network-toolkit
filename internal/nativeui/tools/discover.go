@@ -392,7 +392,10 @@ func (c *diagConfig) scopeField() ui.Widget {
 		}
 		p.e.setNetworkRange(v)
 	})
-	ta.Mono, ta.FontSize, ta.Rows = true, 12, 2
+	// #globalTarget in network mode: 11px/16.5px, padding 6px 56px 6px 8px, min-height 60px.
+	ta.Mono, ta.FontSize, ta.Rows = true, 11, 2
+	ta.Pad = &ui.Insets{Top: 7, Right: 57, Bottom: 7, Left: 9}
+	ta.MinH = 60
 	ta.SetValue(p.e.networkRange())
 	ta.OnSubmit = func() { p.start() }
 	ta.Label = "Scan scopes"

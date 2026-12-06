@@ -504,6 +504,9 @@ type Checkbox struct {
 	// FontSize overrides the label size; with Compact the label then uses
 	// the text colour (the Find window's 12 px options).
 	FontSize float64
+	// Side, Gap and Height override the box side, the gap before the label
+	// and the row height of the ordinary look (0 keeps 16, 9 and 20).
+	Side, Gap, Height float64
 }
 
 // NewCheckbox makes a checkbox.
@@ -525,7 +528,17 @@ func (cb *Checkbox) look(x *Ctx) (side, gap float64, f Font, col Color, h float6
 	if cb.FontSize > 0 {
 		size = cb.FontSize
 	}
-	return 16, 9, x.Theme.SansFont(size, WeightMedium), x.Theme.Text, 20
+	side, gap, h = 16, 9, 20
+	if cb.Side > 0 {
+		side = cb.Side
+	}
+	if cb.Gap > 0 {
+		gap = cb.Gap
+	}
+	if cb.Height > 0 {
+		h = cb.Height
+	}
+	return side, gap, x.Theme.SansFont(size, WeightMedium), x.Theme.Text, h
 }
 
 func (cb *Checkbox) Measure(x *Ctx, _ Size) Size {
