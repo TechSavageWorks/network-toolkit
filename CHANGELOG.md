@@ -1,3 +1,11 @@
+## 1.21.121 Beta 1 - The native interface matches Classic
+
+- Owner request on 1.21.120: "the native app must work and look exactly like the classic. fix it all". Every native page was rendered beside the Classic page (Playwright, both themes, 1280×800) and measured with the page's computed styles.
+- **Text**: GDI drew Segoe UI 600 as Bold and placed glyphs on hinted whole pixels, so labels looked heavier and wider. Faces follow Chrome's weight matching (Semibold, Black) and glyphs sit at the fonts' natural advances; measurement uses the same widths (internal/nativeui/win32).
+- **Tables**: lists that Classic gives fixed widths (`prepareTables` in discovery-workspace.js: everything but network/result views) use the saved `tableWidths[view][id]` or the same estimate, wrap their headings with the sort label, show resize handles (drag, double-click fits) and a Reset widths button (tools/datalist_widths.go, `TestReportColumnsHaveThePagesWidths`).
+- **Clear buttons**: text areas get input-clear.js's Clear button by default (not the Hosts editor, `data-input-clear="off"`), at Classic's place and colours; text fields draw the same one (`TestTextAreaClearButton`).
+- **Pages**: packet capture setup; File Transfer server rail, summary grid and top buttons (Reset layout always shown); Speed test fields, tiles and Reset layout; Local network and Wi-Fi toolbars and the snapshot note; Overview grids, gaps and device check; the diagnostic command bar's target block; Terminal sidebar heads and removal prompts; Reports copy buttons and summary; disabled buttons fade like `.btn:disabled`; the Text Editor's blank page is an editable surface that starts a document when typed into (`TestTypingWithoutADocumentStartsOne`).
+
 ## 1.21.120 Beta 1 - Cut-off text and Interface size in the native interface
 
 - Owner reports on 1.21.117 (TOBDC1, 1280×800): the Timestamps preview in App settings → Appearance was cut off, the Updates → What's new bullets ran past their panel without wrapping, and "what happened to the UI scaling options?".

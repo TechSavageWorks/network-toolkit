@@ -189,20 +189,22 @@ func (c *rbClient) edit(v *rbView, side string, newFile bool) {
 
 // EditorFiles is one editor's view of the shared file clients.
 type EditorFiles struct {
-	s        *Shell
-	page     *transferPage
-	k, side  string
-	views    map[string]*rbView
-	files    *editorFilesBox
-	conns    *editorFilesBox
-	compact  map[string]*ui.Button
-	quick    map[string]*ui.Button
-	sources  *ui.Select
-	useB     *ui.Button
-	hint     *ui.Label
-	terminal []rbSession
-	note     *ui.Label
-	feedback *ui.Box
+	s       *Shell
+	page    *transferPage
+	k, side string
+	// actionsOpen keeps the Actions list open across redraws.
+	actionsOpen bool
+	views       map[string]*rbView
+	files       *editorFilesBox
+	conns       *editorFilesBox
+	compact     map[string]*ui.Button
+	quick       map[string]*ui.Button
+	sources     *ui.Select
+	useB        *ui.Button
+	hint        *ui.Label
+	terminal    []rbSession
+	note        *ui.Label
+	feedback    *ui.Box
 
 	// OnConnections opens the Connections panel (the compact endpoint
 	// button of the Files panel).
@@ -405,6 +407,8 @@ func (f *EditorFiles) render() {
 	})
 	compact.Tooltip = "Open Connections"
 	f.compact[k] = compact
+	// .is-editor-sidebar[data-sidebar-side=local]: no connection control.
+	compact.Hidden = f.side == "local"
 	open := small("Open", ui.BtnGhost, func() {
 		items := c.pane(f.side).chosen()
 		if len(items) == 1 && items[0].Directory {
@@ -420,14 +424,34 @@ func (f *EditorFiles) render() {
 	for _, w := range quick.Children {
 		w.Base().Grow = 1
 	}
-	actions := ui.NewDisclosure("Actions", false, v.toolbar)
+	// .nt-editor-files-actions: the summary is a full-width small ghost
+	// button, "Actions ▾", that shows the actions under it.
+	v.toolbar.Base().Hidden = !f.actionsOpen
+	actionsB := small("Actions ▾", ui.BtnGhost, nil)
+	actionsB.MutedText = true
+	actionsB.OnClick = func() {
+		f.actionsOpen = !f.actionsOpen
+		v.toolbar.Base().Hidden = !f.actionsOpen
+		actionsB.Selected = f.actionsOpen
+	}
+	actionsB.Selected = f.actionsOpen
+	actions := ui.VBox(6, actionsB, v.toolbar)
+	actions.Align = ui.AlignStretch
 	pane := v.panes.local
 	if f.side == "remote" {
 		pane = v.panes.remote
 	}
 	pane.Grow = 1
 	v.activity.FixedH = 200
-	activity := ui.NewDisclosure("Activity", false, v.activity)
+	// .nt-editor-files-activity: a details box (border, radius 8) whose
+	// summary is --panel2, 5px 7px, 11 px 550 muted.
+	act := newDisclosure("Activity", false, v.activity)
+	act.SummaryPad, act.SummaryBg, act.SummaryBorder = ui.Sym(5, 7), true, true
+	act.SummaryTone, act.SummarySize, act.SummaryWeight = ui.ToneMuted, 11, ui.WeightMedium
+	activity := &ui.Box{Axis: ui.AxisColumn, Align: ui.AlignStretch, StyleFn: func(x *ui.Ctx) ui.Style {
+		return ui.Style{Border: x.Theme.Line, BorderW: 1, Radius: 8, Padding: ui.Uniform(1)}
+	}}
+	activity.Children = []ui.Widget{act}
 	note := para("", 11, ui.ToneText)
 	note.Grow = 1
 	feedback := styled(ui.AxisRow, 0, func(t ui.Theme) ui.Style {

@@ -281,8 +281,6 @@ func (t *TabStrip) Paint(x *Ctx, c Canvas) {
 	if x.Hovered(t) && plus.Contains(p) {
 		c.FillRoundRect(plus, 6, th.AccentBg)
 		c.StrokeRoundRect(plus, 6, 1, th.Accent)
-	} else if t.Terminal {
-		c.StrokeRoundRect(plus, 6, 1, th.Border)
 	} else {
 		dashedRect(c, plus, 6, th.Border)
 	}

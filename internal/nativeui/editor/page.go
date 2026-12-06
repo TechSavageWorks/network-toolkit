@@ -38,7 +38,7 @@ type Editor struct {
 	palette  *ui.Select
 	tabs     *ui.TabStrip
 	view     *View
-	empty    *ui.Box
+	empty    *blankView
 	body     *ui.Box // the document area: tabs, the text or the empty state
 	sidebar  *edSidebar
 	docMap   *docMap
@@ -122,7 +122,7 @@ func NewEditor(b Backend, post func(func())) *Editor {
 	e.view = NewView()
 	e.find = newFinder(e)
 	e.hookView(e.view)
-	e.empty = e.emptyState()
+	e.empty = newBlankView(e)
 	e.body = &ui.Box{Node: ui.Node{Children: []ui.Widget{e.tabs, e.view, e.empty}, Grow: 1, Shrink: true}, Axis: ui.AxisColumn, Align: ui.AlignStretch}
 	e.initPanes()
 	e.sidebar = newSidebar(e)
@@ -265,19 +265,6 @@ func (e *Editor) buildOptions() {
 	e.options.StyleFn = func(x *ui.Ctx) ui.Style {
 		return ui.Style{Padding: ui.Insets{Top: 4, Right: 12, Bottom: 4, Left: 12}, Border: x.Theme.Line, BorderW: 1, BorderSides: ui.Sides(false, false, true, false)}
 	}
-}
-
-// emptyState is what the editor shows with no document open.
-func (e *Editor) emptyState() *ui.Box {
-	title := ui.Text("No document open", 14, ui.WeightBold, ui.ToneText)
-	hint := ui.Text("Open a file or start a new document. Nothing is saved until you choose Save.", 12, ui.WeightNormal, ui.ToneMuted)
-	hint.Wrap = true
-	open := ui.NewButton("Open file", "openFolder", ui.BtnPrimary, e.Open)
-	open.Small = true
-	nw := ui.NewButton("New document", "fileNew", ui.BtnDefault, e.New)
-	nw.Small = true
-	box := &ui.Box{Node: ui.Node{Children: []ui.Widget{title, hint, ui.HBox(8, open, nw)}, Grow: 1}, Axis: ui.AxisColumn, Gap: 10, Justify: ui.AlignCenter, Align: ui.AlignCenter}
-	return box
 }
 
 // Layout keeps the context for work that finishes later, lays out the

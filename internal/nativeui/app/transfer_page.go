@@ -67,7 +67,7 @@ func newTransferPage(s *Shell) *transferPage {
 	for _, k := range []string{"sftp", "ftp", "tftp"} {
 		k := k
 		b := ui.NewButton(transferInfo[k][0], k, ui.BtnGhost, func() { p.setProtocol(k) })
-		b.Small = true
+		transferTopButton(b)
 		b.Tooltip = map[string]string{"sftp": "SFTP: encrypted transfer over SSH", "ftp": "FTPS is encrypted; plain FTP is not", "tftp": "TFTP: no encryption or login; use only on trusted networks"}[k]
 		p.protoB[k] = b
 		protos.Children = append(protos.Children, b)
@@ -77,7 +77,7 @@ func newTransferPage(s *Shell) *transferPage {
 	for _, m := range []string{"server", "client"} {
 		m := m
 		b := ui.NewButton(strings.ToUpper(m[:1])+m[1:], "", ui.BtnGhost, func() { p.setMode(m) })
-		b.Small = true
+		transferTopButton(b)
 		p.modeB[m] = b
 		modes.Children = append(modes.Children, b)
 	}
@@ -85,7 +85,7 @@ func newTransferPage(s *Shell) *transferPage {
 		return ui.Style{Border: t.Border, BorderW: 1, Radius: 8, Padding: ui.Uniform(3)}
 	}, modes)
 	p.resetB = ui.NewButton("Reset layout", "refresh", ui.BtnGhost, func() { p.resetLayout() })
-	p.resetB.Small = true
+	transferTopButton(p.resetB)
 	p.resetB.Tooltip = "Restore the sidebar width, side and activity height"
 	top := ui.HBox(8, protos, modeBox, p.resetB)
 	top.Align, top.Wrap = ui.AlignCenter, true
@@ -95,6 +95,12 @@ func newTransferPage(s *Shell) *transferPage {
 	p.Children = []ui.Widget{top, p.slot}
 	p.show()
 	return p
+}
+
+// transferTopButton is the page's top row .btn.small there: 12 px text,
+// padding 5px 10px, 32 px high, a 6 px gap.
+func transferTopButton(b *ui.Button) {
+	b.Small, b.FontSize, b.PadX, b.Height, b.Gap = true, 12, 10, 32, 6
 }
 
 func (p *transferPage) mode(proto string) string {
@@ -157,7 +163,6 @@ func (p *transferPage) show() {
 		}
 	}
 	client := mode == "client" && p.proto != "tftp"
-	p.resetB.Hidden = mode != "client"
 	var w ui.Widget
 	if client {
 		k := "ssh"
@@ -258,6 +263,7 @@ func (p *transferPage) resetLayout() {
 		if c, ok := p.servers["tftp:client"].(*tftpClient); ok {
 			c.setPrefs(clientLayout{Width: 300, Side: "left", Tab: "settings"})
 		}
+		p.shell.Toast("Layout restored for File Transfer.", "success")
 		return
 	}
 	k := "ssh"
@@ -273,6 +279,7 @@ func (p *transferPage) resetLayout() {
 		v.update()
 	}
 	p.layout()
+	p.shell.Toast("Layout restored for File Transfer.", "success")
 }
 
 func (p *transferPage) layout() {

@@ -64,6 +64,14 @@ func (b *xbtn) Measure(x *ui.Ctx, _ ui.Size) ui.Size {
 func (b *xbtn) Layout(_ *ui.Ctx, r ui.Rect) { b.Bounds = r }
 
 func (b *xbtn) Paint(x *ui.Ctx, c ui.Canvas) {
+	a := 1.0
+	if b.Disabled {
+		a = 0.45
+	}
+	b.paint(x, c, a)
+}
+
+func (b *xbtn) paint(x *ui.Ctx, c ui.Canvas, alpha float64) {
 	t := x.Theme
 	hover := x.Hovered(b) && !b.Disabled
 	var bg, border, fg ui.Color
@@ -127,8 +135,10 @@ func (b *xbtn) Paint(x *ui.Ctx, c ui.Canvas) {
 			}
 		}
 	}
-	if b.Disabled {
-		bg, border, fg = bg.WithAlpha(0.45), border.WithAlpha(0.45), fg.WithAlpha(0.45)
+	if alpha < 1 {
+		// opacity:.45 on the whole button: the text fades into what is
+		// behind the button (a panel), not into the button's own fill.
+		bg, border, fg = bg.WithAlpha(alpha), border.WithAlpha(alpha), ui.Mix(fg, alpha, t.Panel)
 	}
 	r := b.Bounds
 	c.FillRoundRect(r, b.R, bg)

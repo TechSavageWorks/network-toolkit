@@ -604,18 +604,24 @@ func newIPConfigPanel(e *env) *ipConfigPanel {
 		return ui.Style{Background: x.Theme.Panel, Border: x.Theme.Border, BorderW: 1, Radius: 9}
 	}
 	title := ui.VBox(2, ui.Text("IP configuration", 13, ui.WeightBold, ui.ToneText), &ui.Label{Text: "View adapter settings and configure IPv4 addressing and DNS.", Size: 10, Tone: ui.ToneMuted})
-	c.reload = newXbtn("Reload", "refresh", "ghost", 11, 10, 29, func() { c.load(false) })
-	c.review = newXbtn("Review changes", "check", "primary", 11, 10, 29, func() { c.reviewIP() })
-	c.reload.Gap, c.review.Gap = 6, 6
-	bar := ui.HBox(8, title, c.reload, c.review)
+	// .local-config-toolbar: padding 5px 8px, gap 6, a line under it;
+	// .btn.small: 28 px, padding 4px 8px, an 18 px icon.
+	c.reload = newXbtn("Reload", "refresh", "ghost", 11, 8, 28, func() { c.load(false) })
+	c.review = newXbtn("Review changes", "check", "primary", 11, 8, 28, func() { c.reviewIP() })
+	c.reload.IconSz, c.review.IconSz = 18, 18
+	bar := ui.HBox(6, title, c.reload, c.review)
 	bar.Align = ui.AlignCenter
-	bar.Style.Padding = ui.Sym(8, 9)
+	bar.StyleFn = func(x *ui.Ctx) ui.Style {
+		return ui.Style{Padding: ui.Sym(5, 8), Border: x.Theme.Line, BorderW: 1, BorderSides: ui.Sides(false, false, true, false)}
+	}
 	c.status = ui.VBox(0)
 	c.status.Align = ui.AlignStretch
 	c.status.Style.Padding = ui.Insets{Left: 9, Right: 9}
 	c.body = ui.VBox(10)
 	c.body.Align = ui.AlignStretch
-	c.body.Style.Padding = ui.Insets{Top: 4, Right: 12, Bottom: 12, Left: 12}
+	// .local-config-scroll: padding 10px 11px and a stable scroll bar
+	// gutter (15 px) on the right.
+	c.body.Style.Padding = ui.Insets{Top: 4, Right: 11 + 15, Bottom: 12, Left: 12}
 	c.scroll = ui.NewScroll(c.body)
 	c.scroll.Grow = 1
 	c.public = newPublicIPPanel(e)
@@ -643,6 +649,10 @@ func (c *ipConfigPanel) render() {
 	}
 	kids := []ui.Widget{c.public.w}
 	snap := ipConf.snapshot
+	if snap != nil {
+		// .help-line.snapshot-recorded-time, after the public IP panel.
+		kids = append(kids, ui.HBox(4, ui.Text("Snapshot recorded ("+timeZoneLabel()+"):", 11, ui.WeightNormal, ui.ToneFaint), ui.Text(timeCell(recordedTime(snap.raw), true), 11, ui.WeightNormal, ui.ToneMuted)))
+	}
 	adapters := c.adapters()
 	found := false
 	for _, a := range adapters {
@@ -671,7 +681,6 @@ func (c *ipConfigPanel) render() {
 	case len(adapters) == 0:
 		kids = append(kids, emptyState("server", "No manageable adapters", "Windows did not report an adapter with editable IP settings or available Enable/Disable actions. Reload to check again.", false), c.actions(nil))
 	default:
-		recorded := ui.HBox(4, ui.Text("Snapshot recorded ("+timeZoneLabel()+"):", 11, ui.WeightNormal, ui.ToneFaint), ui.Text(timeCell(recordedTime(snap.raw), true), 11, ui.WeightNormal, ui.ToneMuted))
 		var opts []ui.Option
 		for _, ad := range adapters {
 			state := ""
@@ -685,7 +694,7 @@ func (c *ipConfigPanel) render() {
 		}
 		sel := ui.NewSelect(opts, ipConf.selected, func(v string) { ipConf.selected = v; c.render() })
 		sel.Disabled, sel.Height = ipBusy(), 31
-		picker := ui.VBox(4, recorded, fieldLabel("Network adapter", 11), sel, helpLine("Includes disabled adapters that can be enabled. Adapter state is separate from link status; existing IP/DNS settings are preserved."))
+		picker := ui.VBox(4, fieldLabel("Network adapter", 11), sel, helpLine("Includes disabled adapters that can be enabled. Adapter state is separate from link status; existing IP/DNS settings are preserved."))
 		picker.Align = ui.AlignStretch
 		kids = append(kids, picker)
 		if a != nil {

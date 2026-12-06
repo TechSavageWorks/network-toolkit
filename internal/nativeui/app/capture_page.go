@@ -316,10 +316,12 @@ func (p *capturePage) build() {
 	}
 	p.task = smallSelect(taskOpts, p.goal, func(v string) { p.goal = v; p.renderTask() })
 	p.task.Label = "What is the problem?"
-	p.taskHint = para("", 11, ui.ToneText)
-	p.taskHint.Grow = 1
+	// .packet-guided-setup .packet-task-hint: a block under the select, the
+	// hint (10 px muted, 4 px below) over the button.
+	p.taskHint = para("", 10, ui.ToneMuted)
 	p.goalBtn = smallBtn("View relevant packets", "", ui.BtnGhost, func() { p.applyFocusFilter(taskByID(p.goal).filter) })
-	taskHintRow := ui.HBox(10, p.taskHint, p.goalBtn)
+	taskHintRow := &ui.Box{Axis: ui.AxisColumn, Gap: 4, Align: ui.AlignStart, Style: ui.Style{Padding: ui.Insets{Top: 4}}}
+	taskHintRow.Children = []ui.Widget{p.taskHint, p.goalBtn}
 	taskField := ui.VBox(4, stepLabel(1, "What is the problem?", ""), p.task, taskHintRow)
 
 	p.iface = smallSelect([]ui.Option{{Value: "nics", Text: "All network adapters"}}, "nics", func(v string) {
@@ -334,21 +336,30 @@ func (p *capturePage) build() {
 	p.iface.Label = "Which network connection?"
 	p.refreshBtn = smallBtn("Refresh", "", ui.BtnGhost, func() { p.loadInterfaces() })
 	p.refreshBtn.Tooltip = "Refresh adapters"
-	p.adapterStatus = para("", 10, ui.ToneFaint)
+	// .packet-adapter-refresh: 10 px text, 1px 7px padding.
+	p.refreshBtn.FontSize, p.refreshBtn.PadX = 10, 7
+	p.adapterStatus = para("", 10, ui.ToneMuted)
 	ifaceHead := ui.HBox(8, stepLabel(2, "Which network connection?", ""), ui.Spacer(), p.refreshBtn)
-	ifaceField := ui.VBox(4, ifaceHead, p.iface, p.adapterStatus)
+	ifaceHead.Align = ui.AlignCenter
+	// The adapter hint is inside the connection's field (.packet-adapter-hint,
+	// grid-column:auto; margin-top 4 px).
+	adapterHint := para("Choose the connection the problem uses: usually the one that shows an IP address, Wi-Fi for wireless or Ethernet for a wired connection. This records this computer's traffic, not every device on the network.", 10, ui.ToneMuted)
+	hintWrap := &ui.Box{Axis: ui.AxisColumn, Style: ui.Style{Padding: ui.Insets{Top: 4}}}
+	hintWrap.Children = []ui.Widget{adapterHint}
+	ifaceField := ui.VBox(4, ifaceHead, p.iface, p.adapterStatus, hintWrap)
 	p.targetField = smallField("example.com, a web address or 192.0.2.10")
 	p.targetField.Label = "Website or device to check"
-	targetField := ui.VBox(4, stepLabel(3, "Website or device to check", " (optional)"), p.targetField,
-		para("The results then follow it step by step: finding its address, reaching it, connecting and its reply.", 10, ui.ToneFaint))
-	adapterHint := para("Choose the connection the problem uses: usually the one that shows an IP address, Wi-Fi for wireless or Ethernet for a wired connection. This records this computer's traffic, not every device on the network.", 10, ui.ToneMuted)
-	guided := &setupGrid{task: taskField, iface: ifaceField, target: targetField, hint: adapterHint}
-	guided.Children = []ui.Widget{taskField, ifaceField, targetField, adapterHint}
+	targetHint := &ui.Box{Axis: ui.AxisColumn, Style: ui.Style{Padding: ui.Insets{Top: 4}}}
+	targetHint.Children = []ui.Widget{para("The results then follow it step by step: finding its address, reaching it, connecting and its reply.", 10, ui.ToneMuted)}
+	targetField := ui.VBox(4, stepLabel(3, "Website or device to check", "(optional)"), p.targetField, targetHint)
+	guided := &setupGrid{task: taskField, iface: ifaceField, target: targetField}
+	guided.Children = []ui.Widget{taskField, ifaceField, targetField}
 
 	p.startBig = ui.NewButton("Start capture", "play", ui.BtnPrimary, p.start)
-	p.startBig.Height = 36
+	p.startBig.Height, p.startBig.FontSize, p.startBig.PadX = 36, 13, 18
 	p.duration = smallField("")
 	p.duration.SetValue("60")
+	p.duration.Clear = true
 	p.duration.Label = "Stop after (seconds)"
 	dur := fieldBox("Stop after (seconds)", p.duration)
 	dur.FixedW = 120
@@ -391,14 +402,12 @@ func (p *capturePage) build() {
 	advBody := ui.VBox(8, adv, para("Recording filters discard nonmatching packets. Leave them open for general troubleshooting. Display filters below only hide packets and can be cleared later. Compatibility mode records a bounded circular file and applies recording filters after Stop.", 10, ui.ToneFaint))
 	advBody.Style.Padding = ui.Insets{Top: 8}
 	p.advanced = newDisclosure("Advanced capture settings and limits", false, advBody)
-	p.advanced.SummaryTone, p.advanced.SummaryPad = ui.ToneMuted, ui.Insets{}
-	advWrap := styled(ui.AxisColumn, 0, func(t ui.Theme) ui.Style {
-		return ui.Style{Padding: ui.Sym(6, 10), Border: t.Line, BorderW: 1, BorderSides: ui.Sides(false, false, true, false)}
-	}, p.advanced)
+	advWrap := detailsCard(p.advanced, ui.Sym(6, 10))
 
 	setupBody := ui.VBox(0, workflowBox, guided, startRow, advWrap)
 	p.setup = newDisclosure("Set up a new capture", true, setupBody)
-	p.setup.SummaryPad, p.setup.SummaryBorder = ui.Sym(7, 10), true
+	p.setup.SummaryPad, p.setup.SummaryBorder, p.setup.SummaryBg = ui.Sym(7, 10), true, true
+	setupCard := detailsBox(p.setup, ui.Insets{})
 	p.setup.OnToggle = func(bool) { p.setupManual = true }
 
 	p.availability = para("", 10, ui.ToneFaint)
@@ -444,12 +453,9 @@ func (p *capturePage) build() {
 	displayBody := ui.VBox(6, filterRow, presets, p.filterHint)
 	displayBody.Style.Padding = ui.Insets{Top: 8}
 	p.display = newDisclosure("Find or filter packets", false, displayBody)
-	p.display.SummaryTone, p.display.SummaryPad = ui.ToneMuted, ui.Insets{}
-	displayWrap := styled(ui.AxisColumn, 0, func(t ui.Theme) ui.Style {
-		return ui.Style{Padding: ui.Sym(6, 10), Border: t.Line, BorderW: 1, BorderSides: ui.Sides(false, false, true, false)}
-	}, p.display)
+	displayWrap := detailsCard(p.display, ui.Sym(6, 10))
 
-	p.regionBox = ui.VBox(0, p.setup, p.availability, errBox, p.statusBox, p.coach, displayWrap)
+	p.regionBox = ui.VBox(0, setupCard, p.availability, errBox, p.statusBox, p.coach, displayWrap)
 	p.regionBox.Align = ui.AlignStretch
 	p.region = ui.NewScroll(p.regionBox)
 	p.region.Grow = 0
@@ -482,7 +488,8 @@ func (p *capturePage) build() {
 }
 
 // Layout gives the configuration region its natural height up to 52% of the
-// workspace (max-height:52%, scrolling past it) and the analysis the rest.
+// workspace (max-height:52%, scrolling past it; uncapped before a capture is
+// chosen) and the analysis the rest.
 func (p *capturePage) Layout(x *ui.Ctx, r ui.Rect) {
 	p.x = x
 	p.Bounds = r
@@ -496,7 +503,13 @@ func (p *capturePage) Layout(x *ui.Ctx, r ui.Rect) {
 	place(p.Children[0], cmdH)
 	barH := ui.MeasureOf(x, p.viewbar, ui.Size{W: in.W, H: math.Inf(1)}).H
 	regionH := ui.MeasureOf(x, p.regionBox, ui.Size{W: in.W, H: math.Inf(1)}).H
-	regionH = math.Min(regionH, math.Floor(in.H*0.52))
+	if p.selected == "" {
+		// .packet-setup-only: no height cap; the region shrinks only to
+		// leave the analysis its 110 px.
+		regionH = math.Max(0, math.Min(regionH, in.H-cmdH-barH-110))
+	} else {
+		regionH = math.Min(regionH, math.Floor(in.H*0.52))
+	}
 	place(p.region, regionH)
 	place(p.viewbar, barH)
 	place(p.analysis, math.Max(100, in.Bottom()-y))
@@ -511,26 +524,29 @@ func stepLabel(n int, text, optional string) *ui.Box {
 		w := c.MeasureText(f, s).W
 		ui.TextCentered(c, f, x.Theme.Accent, r.X+(r.W-w)/2, r, s)
 	}}
-	row := ui.HBox(6, num, ui.Text(text, 10, ui.WeightMedium, ui.ToneMuted))
+	// .packet-guided-setup .field label: 11 px, 650, text colour, 7 px gap;
+	// .packet-optional is 400 muted.
+	row := ui.HBox(7, num, ui.Text(text, 11, ui.WeightBold, ui.ToneText))
+	row.Align = ui.AlignCenter
 	if optional != "" {
-		row.Children = append(row.Children, ui.Text(optional, 10, ui.WeightNormal, ui.ToneMuted))
+		row.Children = append(row.Children, ui.Text(optional, 11, ui.WeightNormal, ui.ToneMuted))
 	}
 	return row
 }
 
-// setupGrid is .packet-guided-setup: minmax(240px,1.2fr) minmax(250px,1.5fr)
-// 105px... in practice the first two share the row and the target and the
-// hint go below; under 900 px the adapter takes the whole row.
+// setupGrid is .packet-guided-setup: three columns of 1fr 1.35fr 1fr,
+// 10 px 14 px gaps and 10 px padding, items at the top; one column under
+// 900 px (the page's media query; here by the grid's own width).
 type setupGrid struct {
 	ui.Node
-	task, iface, target, hint ui.Widget
+	task, iface, target ui.Widget
 }
 
 func (g *setupGrid) cells(w float64) [][]ui.Widget {
 	if w < 700 {
-		return [][]ui.Widget{{g.task}, {g.iface}, {g.target}, {g.hint}}
+		return [][]ui.Widget{{g.task}, {g.iface}, {g.target}}
 	}
-	return [][]ui.Widget{{g.task, g.iface, g.target}, {g.hint}}
+	return [][]ui.Widget{{g.task, g.iface, g.target}}
 }
 
 func (g *setupGrid) widths(w float64, n int) []float64 {
@@ -538,10 +554,9 @@ func (g *setupGrid) widths(w float64, n int) []float64 {
 	if n == 1 {
 		return []float64{in}
 	}
-	gap := 12.0
-	avail := in - gap*2
-	f := []float64{1.2, 1.5, 1.2}
-	sum := 3.9
+	avail := in - setupGap*2
+	f := []float64{1, 1.35, 1}
+	sum := 3.35
 	out := make([]float64, 3)
 	for i := range out {
 		out[i] = avail * f[i] / sum
@@ -549,12 +564,14 @@ func (g *setupGrid) widths(w float64, n int) []float64 {
 	return out
 }
 
+const setupGap = 14.0
+
 func (g *setupGrid) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
 	w := avail.W
 	if math.IsInf(w, 1) {
 		w = 1000
 	}
-	h := 9.0 + 6
+	h := 20.0
 	for i, row := range g.cells(w) {
 		ws := g.widths(w, len(row))
 		rh := 0.0
@@ -562,7 +579,7 @@ func (g *setupGrid) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
 			rh = math.Max(rh, ui.MeasureOf(x, c, ui.Size{W: ws[j], H: math.Inf(1)}).H)
 		}
 		if i > 0 {
-			h += 8
+			h += 10
 		}
 		h += rh
 	}
@@ -571,7 +588,7 @@ func (g *setupGrid) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
 
 func (g *setupGrid) Layout(x *ui.Ctx, r ui.Rect) {
 	g.Bounds = r
-	y := r.Y + 9
+	y := r.Y + 10
 	for _, row := range g.cells(r.W) {
 		ws := g.widths(r.W, len(row))
 		rh := 0.0
@@ -580,10 +597,11 @@ func (g *setupGrid) Layout(x *ui.Ctx, r ui.Rect) {
 		}
 		px := r.X + 10
 		for j, c := range row {
-			c.Layout(x, ui.Rect{X: px, Y: y, W: ws[j], H: rh})
-			px += ws[j] + 12
+			// align-items:start: each field keeps its own height.
+			c.Layout(x, ui.Rect{X: px, Y: y, W: ws[j], H: ui.MeasureOf(x, c, ui.Size{W: ws[j], H: math.Inf(1)}).H})
+			px += ws[j] + setupGap
 		}
-		y += rh + 8
+		y += rh + 10
 	}
 }
 func (g *setupGrid) Paint(x *ui.Ctx, c ui.Canvas)  { ui.PaintChildren(x, c, &g.Node) }

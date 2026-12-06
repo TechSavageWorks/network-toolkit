@@ -222,6 +222,11 @@ type Button struct {
 	MutedText bool
 	// FontSize overrides the text size (the sidebar's 12 px Search).
 	FontSize float64
+	// PadX overrides the horizontal padding (.packet-start-big's 18 px).
+	PadX float64
+	// IconSize and Gap override the icon's size and its gap to the text
+	// (.table-width-reset: 11 px, 4 px).
+	IconSize, Gap float64
 }
 
 // NewButton makes a default button.
@@ -242,15 +247,36 @@ func (b *Button) font(x *Ctx) Font {
 }
 
 func (b *Button) metrics() (padV, padH, minH, gap, icon float64) {
+	padV, padH, minH, gap, icon = b.baseMetrics()
+	if b.IconSize > 0 {
+		icon = b.IconSize
+	}
+	if b.Gap > 0 {
+		gap = b.Gap
+	}
+	return
+}
+
+func (b *Button) baseMetrics() (padV, padH, minH, gap, icon float64) {
 	if b.Compact {
 		return 4, 8, 28, 6, 16
 	}
 	if b.Small {
-		return 5, 9, 29, 7, 15
+		h := 29.0
+		if b.Height > 0 {
+			h = b.Height
+		}
+		if b.PadX > 0 {
+			return 5, b.PadX, h, 7, 15
+		}
+		return 5, 9, h, 7, 15
 	}
 	h := 36.0
 	if b.Height > 0 {
 		h = b.Height
+	}
+	if b.PadX > 0 {
+		return 8, b.PadX, h, 7, 18
 	}
 	return 8, 12, h, 7, 18
 }
@@ -319,7 +345,9 @@ func (b *Button) colors(x *Ctx) (bg, border, fg Color) {
 func (b *Button) Paint(x *Ctx, c Canvas) {
 	bg, border, fg := b.colors(x)
 	if b.Disabled {
-		bg, border, fg = bg.WithAlpha(0.45), border.WithAlpha(0.45), fg.WithAlpha(0.45)
+		// opacity:.45 on the whole button: the text fades into what is
+		// behind the button (a panel), not into the button's own fill.
+		bg, border, fg = bg.WithAlpha(0.45), border.WithAlpha(0.45), Mix(fg, 0.45, x.Theme.Panel)
 	}
 	r := b.Bounds
 	rad := 7.0

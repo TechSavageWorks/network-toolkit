@@ -136,8 +136,10 @@ func (f *TextField) inner() Rect {
 	return r
 }
 
+// clearRect is input-clear.js's button: 22 px, 3 px from the right edge
+// (and from any button inside the field).
 func (f *TextField) clearRect() Rect {
-	return Rect{f.Bounds.Right() - 30 - f.Trailing, f.Bounds.Y + (f.Bounds.H-22)/2, 22, 22}
+	return Rect{f.Bounds.Right() - 25 - f.Trailing, f.Bounds.Y + (f.Bounds.H-22)/2, 22, 22}
 }
 
 func (f *TextField) Paint(x *Ctx, c Canvas) {
@@ -191,11 +193,7 @@ func (f *TextField) Paint(x *Ctx, c Canvas) {
 	if f.Clear && len(f.runes) > 0 {
 		c.PopClip()
 		cr := f.clearRect()
-		col := t.Faint
-		if x.Hovered(f) {
-			col = t.Muted
-		}
-		Icon(c, "close", cr.Inset(Uniform(5)), col)
+		paintClear(x, c, cr, x.Hovered(f) && cr.Contains(x.Pointer()))
 		c.PushClip(in)
 	}
 }

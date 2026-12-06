@@ -597,6 +597,16 @@ func (e *env) dataList(cfg *ListConfig) *DataList {
 		tools.Children = append(tools.Children, d.count)
 	}
 	tools.Children = append(tools.Children, cfg.Tools...)
+	if fixedView(cfg) && cfg.Card == nil {
+		// .table-width-reset: 9 px, an 11 px icon, padding 4px 6px.
+		rw := ui.NewButton("Reset widths", "refresh", ui.BtnGhost, func() {
+			e.resetTableWidths(cfg.View)
+			d.Refresh()
+		})
+		rw.Small, rw.FontSize, rw.IconSize, rw.Gap, rw.PadX = true, 9, 11, 4, 6
+		rw.Tooltip = "Restore responsive column widths for this table"
+		tools.Children = append(tools.Children, rw)
+	}
 	tools.Style.Padding = ui.Sym(10, 0)
 	d.content = &ui.Box{Axis: ui.AxisColumn, Align: ui.AlignStretch}
 	d.foot = &ui.Box{Axis: ui.AxisRow, Align: ui.AlignCenter, Justify: ui.AlignBetween, Gap: 12, Wrap: true}
@@ -735,6 +745,11 @@ type listTable struct {
 	// sx is the sideways scroll of a table wider than its box.
 	sx, contentW float64
 	thumbDrag    *float64
+	// headH is a fixed-width table's heading height (its names wrap);
+	// drag and liveW a column being resized.
+	headH float64
+	drag  *colDrag
+	liveW map[string]float64
 }
 
 const (
@@ -771,6 +786,9 @@ func lineH(c ListCol) float64 {
 }
 
 func (t *listTable) thH() float64 {
+	if t.fixed() && t.headH > 0 {
+		return t.headH
+	}
 	v := 2 * (9 - t.headV())
 	for _, c := range t.cols() {
 		if !c.NoSort && c.Name != "" && c.HeadCheck == nil {
@@ -866,6 +884,10 @@ func (t *listTable) cellWidth(x *ui.Ctx, c ListCol, row any) float64 {
 // by maximum; a narrower table gives each column its minimum plus the same
 // share of what it wants beyond it, and the text wraps.
 func (t *listTable) layoutCols(x *ui.Ctx, w float64) {
+	if t.fixed() {
+		t.fixedCols(x)
+		return
+	}
 	cols := t.cols()
 	want := make([]float64, len(cols))
 	least := make([]float64, len(cols))
@@ -1037,6 +1059,9 @@ func (t *listTable) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
 	if math.IsInf(w, 1) {
 		w = 800
 	}
+	if t.fixed() {
+		t.layoutCols(x, w)
+	}
 	h := t.thH()
 	if len(t.rows) == 0 {
 		h += 26*2 + 16.5
@@ -1094,6 +1119,15 @@ func (t *listTable) heights(x *ui.Ctx) []float64 {
 			if c.Pill == nil && c.Button == nil && c.Check == nil {
 				h = math.Max(h, float64(len(t.cellLines(x, ci, row)))*lineH(c)+2*t.vpad())
 			}
+			if c.Menu != nil && c.Button != nil && t.fixed() {
+				bt, _ := c.Button(row)
+				if mt, _, open := c.Menu(row); mt != "" && open != nil {
+					bw := x.Measure(x.Theme.SansFont(11, ui.WeightSemibold), bt).W + 20
+					if bw+6+menuBtnW(x, mt) > t.widths[ci]-2*t.pad()+0.5 {
+						h = math.Max(h, 2*t.vpad()+29+6+29)
+					}
+				}
+			}
 			if c.Pill != nil && c.Notes != nil {
 				if n := len(t.noteLines(x, ci, row)); n > 0 {
 					h = math.Max(h, 10+24.5+4+float64(n)*14+10)
@@ -1139,7 +1173,7 @@ func (t *listTable) Paint(x *ui.Ctx, c ui.Canvas) {
 	defer t.paintHBar(x, c)
 	thH := t.thH()
 	rowW := r.W
-	if t.list.cfg.Results {
+	if t.list.cfg.Results || t.fixed() {
 		rowW = math.Min(r.W, t.contentW-t.sx)
 	}
 	defer t.paintHead(x, c, rowW)
@@ -1291,6 +1325,10 @@ func (t *listTable) paintHead(x *ui.Ctx, c ui.Canvas, rowW float64) {
 	sf := sortFont(x)
 	hl, hr := t.headPad()
 	ptr := x.Pointer()
+	if t.fixed() {
+		t.paintFixedHead(x, c, head)
+		return
+	}
 	for i, col := range t.cols() {
 		cell := ui.Rect{X: t.colX(i) + hl, Y: head.Y, W: t.widths[i] - hl - hr, H: head.H - 1}
 		tone := th.Muted
@@ -1368,7 +1406,12 @@ func (t *listTable) menuRect(x *ui.Ctx, ri, ci int) (ui.Rect, bool) {
 		return ui.Rect{}, false
 	}
 	b := t.buttonRect(x, ri, ci)
-	return ui.Rect{X: b.Right() + 6, Y: b.Y, W: menuBtnW(x, mt), H: b.H}, true
+	r := ui.Rect{X: b.Right() + 6, Y: b.Y, W: menuBtnW(x, mt), H: b.H}
+	if t.fixed() && r.Right() > t.colX(ci)+t.widths[ci]-t.pad()+0.5 {
+		// .row.gap6 wraps in a narrow column.
+		r.X, r.Y = b.X, b.Bottom()+6
+	}
+	return r, true
 }
 
 func (t *listTable) hit(x *ui.Ctx, p ui.Point) (row, col int, head bool) {
@@ -1403,6 +1446,9 @@ func (t *listTable) hit(x *ui.Ctx, p ui.Point) (row, col int, head bool) {
 }
 
 func (t *listTable) Event(x *ui.Ctx, e *ui.Event) bool {
+	if t.resizeEvent(x, e) {
+		return true
+	}
 	if t.overflow() {
 		track, thumb := t.hbar()
 		switch e.Kind {

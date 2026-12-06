@@ -423,3 +423,31 @@ func TestRowWrapsLabelInTheWidthLeft(t *testing.T) {
 		t.Fatalf("next widget at %v overlaps the label ending at %v", below.Y, text.Bounds.Bottom())
 	}
 }
+
+func TestTextAreaClearButton(t *testing.T) {
+	changes := []string{}
+	a := NewTextArea("", func(v string) { changes = append(changes, v) })
+	u, _ := newTestUI(VBox(0, a))
+	a.SetValue("10.0.0.0/24")
+	u.Layout()
+	x := &u.Ctx
+	r := a.clearRect(x)
+	if r.W != 22 || r.Right() > a.Bounds.Right() || r.Y != a.Bounds.Y+4 {
+		t.Fatalf("clear rect %+v in %+v", r, a.Bounds)
+	}
+	if a.inner().Right() > r.X {
+		t.Fatal("text runs under the Clear button")
+	}
+	u.Dispatch(&Event{Kind: MouseDown, Button: ButtonLeft, Pos: Point{r.X + 11, r.Y + 11}})
+	if a.Value != "" || len(changes) != 1 || changes[0] != "" {
+		t.Fatalf("value %q changes %q", a.Value, changes)
+	}
+	u.Dispatch(&Event{Kind: KeyDown, Key: KeyZ, Mods: ModCtrl})
+	if a.Value != "10.0.0.0/24" {
+		t.Fatalf("undo %q", a.Value)
+	}
+	a.ReadOnly = true
+	if a.showClear() {
+		t.Fatal("read-only area shows Clear")
+	}
+}

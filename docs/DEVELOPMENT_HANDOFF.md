@@ -1,3 +1,11 @@
+# v1.21.121 Beta 1 - The native interface matches Classic
+
+Each native page was compared with its Classic page side by side and fixed to Classic's measured fonts, widths, spacing and controls: GDI text at Chrome's weights and advances, Classic table widths with resize handles and Reset widths, Clear buttons in text areas, and page-by-page layout fixes (see CHANGELOG.md).
+
+Release channel: `beta` (unchanged).
+
+Known limits: compared with SVG renders in the cloud; text metrics on the owner's Windows machines are not yet confirmed. SVG previews estimate text widths, so button widths were checked by structure only.
+
 # v1.21.120 Beta 1 - Cut-off text and Interface size in the native interface
 
 Native rows now wrap text into the width left (box.go) instead of measuring it as one line, which clipped the Timestamps preview and the What's new list; App settings → Appearance regains Interface size, applied at once by `win32.Window.SetZoom`.
