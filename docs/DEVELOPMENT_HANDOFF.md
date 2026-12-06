@@ -1,33 +1,42 @@
 # Takeover brief (read first; updated 2026-12-06)
 
-For any AI tool picking this repository up (Claude Code, ChatGPT/Codex). Read `AGENTS.md` first; this brief only adds what is in flight. Takeover prompt: "Continue this PR from its latest pushed branch. Read the existing handoff, verify CI for the exact commit, and pick up at the next step."
+For Claude Code, ChatGPT/Codex and other development tools. Read AGENTS.md and the shared Cloud agent handoff standard first. Resume the existing PR branch, read its Resume here checkpoint, and verify the exact pushed head before editing. One writer owns each branch; the release coordinator integrates changes one at a time.
 
-**State.** `main` is at v1.21.133 (`18cdb4f`). Releases are betas on the `beta` channel, published by `.github/workflows/release.yml` on a version bump merged to main, signed with Azure Artifact Signing (`sign-package`, OIDC in the `release` environment; nothing to set up). Repository: `TechSavageWorks/network-toolkit` (moved from TechSavage1989 on 2026-12-05; copies up to 1.21.114 cannot self-update and are updated by hand once).
+**Current published state.** Latest beta is [1.21.134](https://github.com/TechSavageWorks/network-toolkit/releases/tag/v1.21.134), source e9bafd404ca41e15373973ba2de1165db0c6dd1b. Stable remains 1.21.90. Main also includes [PR 313](https://github.com/TechSavageWorks/network-toolkit/pull/313), the shared handoff workflow and instructions; it does not change the application version. Repository: TechSavageWorks/network-toolkit. Older copies through 1.21.114 need a manual update once because their trusted download-owner list predates the organization move.
 
-**Owner's standing rules** (also in AGENTS.md):
-- Merge and publish once checks pass. Never ask for approval, never hold a green PR for the owner to test.
-- Quick gate on push/PR (`check`, `dependency-security`, `windows-browser-window`); full suite nightly on main (07:00 UTC) or by dispatch. Fix a failed nightly in the next change.
-- Take the next free version right before merging (highest release tag + 1); never reserve one. Open PRs that say 1.21.133 must be renumbered.
-- The native interface (default on Windows since 1.21.117, `internal/nativeui`) must look and work exactly like Classic (the web page). Take sizes from Classic's computed styles; compare with `TestParityScreens` (`internal/nativeui/tools/parity_test.go`) and `scripts/parity-shots.browser.cjs`, or `.github/workflows/parity.yml` on Windows (artifact `parity-screens`, Classic drawn in real Edge).
-- Oldest supported Windows: Server 2016 / Windows 10.
-- Messages to the owner start with **⚠️ ACTION NEEDED:** or **🚀 PUBLISHED:** when they need to act or a release is live, and end with a short status.
+**Release rules.** Existing approval to merge and publish betas remains in force. Required quick checks are check, dependency-security and windows-browser-window on the exact branch and PR head; full checks run nightly or by dispatch. Resolve real failures. Before a versioned merge, inspect current main, tags, published releases and active release work, then use the next unused version. Do not reserve future numbers, reuse a published version, or overwrite published assets. Release runs through the existing signed workflow. Physical-device acceptance is reported honestly and is not a prerequisite for an already authorized beta.
 
-**In flight** (each PR's own branch; one writer per branch, resume it rather than opening a competing PR):
-- [PR 309](https://github.com/TechSavageWorks/network-toolkit/pull/309) `claude/project-thread-snkwxy`: the native window remembers its size and position (`Network_Toolkit.window.json`, as Classic). Checks green at its head. Next: merge main, renumber to the next free version, merge, confirm the release.
-- [PR 312](https://github.com/TechSavageWorks/network-toolkit/pull/312) `claude/project-thread-0fppd3`: the Terminal's SFTP tab shows only for servers whose SSH identification offers SFTP (`terminal.SFTPLikely`). Checks green at its head. Next: same as PR 309 (one number after it).
-- [PR 314](https://github.com/TechSavageWorks/network-toolkit/pull/314) `claude/project-thread-sclnmy` (draft): the latest native/Classic parity batch (cards, notices, spacing), numbered 1.21.134. Next: merge main, take the next free version, mark ready, merge when green.
-- All three (309, 312, 314) stopped mid-way on 2026-12-06: each needs main merged in and its own next free version number, one at a time.
-- [PR 313](https://github.com/TechSavageWorks/network-toolkit/pull/313) `chore/shared-agent-handoff`: shared Cross-agent handoff workflow and the "Cloud agent handoffs" section of AGENTS.md. Docs/CI only, no version bump. Merge when green.
-- PR 311 (updater names the open documents a restart would lose) is merged and shipped as v1.21.133; nothing left there.
-- Old drafts 129, 176, 178 and 242 (native foundation, superseded by main) are stale; close or leave them.
+**Current work and next steps.** The PR or issue checkpoint is the live record; historical release sections below are snapshots.
 
-**Remaining native vs Classic parity** (confirm on the owner's machine, which no cloud check can do):
-- Native text is measured with GDI, which is wider than Chromium, so some long lines wrap earlier than in Classic.
-- The native Text Editor refuses the tab hand-over ("documents") to the standalone Text Editor; Classic hands tabs over.
-- Detached native Terminal windows and 1.21.117+ native layouts are checked by renders and tests only.
-- Keep comparing page by page in both themes at 1280×800 and fix what differs.
+- [PR 309](https://github.com/TechSavageWorks/network-toolkit/pull/309), claude/project-thread-snkwxy: native window size, position and maximize state. Current main is being integrated. Next: review the merged tree, assign an unused version, validate the revised head, merge and verify release.
+- [PR 312](https://github.com/TechSavageWorks/network-toolkit/pull/312), claude/project-thread-0fppd3: SFTP visibility based on server hints or a successful requested check, including explicit negative results. Integration retains the released prompt-sizing fix. Next: push the reviewed checkpoint, assign the next version when integrating, and validate/release it. A recognized server is a hint; an OpenSSH server with SFTP disabled is hidden after its first failed user-requested check.
+- [PR 314](https://github.com/TechSavageWorks/network-toolkit/pull/314), claude/project-thread-sclnmy: native cards, notices and layout spacing matching Classic. Its old 1.21.134 number is used. Next: merge current main, review both themes and relevant layouts, assign an unused version, complete draft review and release after checks.
+- [Issue 317](https://github.com/TechSavageWorks/network-toolkit/issues/317): Universal highlighting coverage and contrast, including STP/PoE configuration and consistent native/Classic token roles. One writer owns fix/universal-highlight-contrast-current. Next: push the first reviewed implementation checkpoint and finish regression and synthetic visual validation. Preserve custom colors, imported rules and remote ANSI colors.
+- [Issue 318](https://github.com/TechSavageWorks/network-toolkit/issues/318): native document ownership hand-over to the independently running Text Editor, plus startup-aware acknowledgement from [PR 176](https://github.com/TechSavageWorks/network-toolkit/pull/176). One writer owns fix/native-editor-document-handover. Next: push the small timeout checkpoint, then integrate the existing Classic hand-over protocol with native sender and receiver support, acknowledgements and rollback.
+- [PR 178](https://github.com/TechSavageWorks/network-toolkit/pull/178): obsolete graph CSS still causes broad editor invalidation; refresh its narrow removal and regression coverage on current main.
+- [PR 129](https://github.com/TechSavageWorks/network-toolkit/pull/129): the late-launch Windows test still observes a reusable handle value. Refresh its object-identity assertion against the later timeout adjustment; production behavior is unchanged by this test fix.
+- [PR 242](https://github.com/TechSavageWorks/network-toolkit/pull/242) is superseded by merged [PR 288](https://github.com/TechSavageWorks/network-toolkit/pull/288), released in 1.21.117. Do not merge the old native foundation. The other older drafts above are not superseded and must not be closed as stale.
 
-**Build and test** (see AGENTS.md "Build and test"): `go vet -mod=vendor ./...`, `go test -mod=vendor ./...`, `node --test scripts/*.test.cjs`, `python3 -m unittest discover -s scripts -p '*_test.py'`, `sh ./build.sh`. Windows-only checks run in hosted Actions; never claim real-Windows or live-device results from synthetic tests.
+**Finished.** The updater's recoverable-document handling shipped in 1.21.133; prompt sizing shipped in 1.21.134. The shared Claude/Codex checkpoint workflow is merged through PR 313. Historical roadmap rows and earlier handoffs may still say pending or draft; reconcile them with actual source, PRs and releases before creating duplicate work.
+
+**Native parity and validation.** Native is the default on Windows; it must match Classic in behavior and measured layout. Sending text and moving tabs between connected editor windows already work. Cross-application ownership hand-over is the distinct missing feature in issue 318. GDI text can wrap earlier than Chromium, so review actual Windows parity output rather than assuming an SVG preview proves identical text widths. Use fictional fixtures and hosted CI, never the owner's devices or desktop. Server 2016 / Windows 10 remain the minimum supported Windows versions.
+
+**Build and handoff.** Follow AGENTS.md for focused checks and the required CI gates. Keep exact commits, commands/results, blockers and one concrete next action in each PR's Resume here section. Push reviewed checkpoints before long builds. The checkpoint workflow records pushed work only; it cannot recover local edits.
+
+# v1.21.134 Beta 1 - Switch prompts start on the bottom row
+
+New connections opened through Terminal's connection form or Saved/Recent use their actual destination pane size before the device draws its first screen. Reconnect also uses the current dimensions, including changes in font size, split panes, serial controls and connection notices. Native and Classic both preserve the device's cursor positioning and terminal text.
+
+Release channel: beta. Local native terminal/emulator suites, reconnect backend tests, focused JavaScript checks and the nine-case real-browser fixture passed. The same first-connection fixtures fail against 1.21.131 because its device receives 80 by 24 instead of the visible grid. Both exact-head pre-merge Checks runs and merged-commit Checks passed. Release 47699043473 passed signing and exact signed Windows installer validation; all seven published assets, checksums and both owner-alias update feeds were verified. See PR 316 for links and evidence.
+
+Known limits: verified with synthetic switch sessions and application renders, not a physical switch or the owner's machine. File Transfer's separate promotion of an existing authenticated SFTP connection to a terminal is unchanged.
+
+## Prompt-position validation
+
+- Native: Go 1.26.11, go test -mod=vendor ./internal/nativeui/terminal/... ./internal/nativeui/term; Go vet on the same packages. The new connection fixture checks the actual painted row, copying, Clear scrollback, alternate screens, reconnect and stale resize callbacks.
+- Backend: go test -mod=vendor ./internal/terminal ./cmd/network-toolkit -run Reconnect. Optional dimensions retain the existing owner revision, credential and generation checks; malformed dimensions fail before changing a transport.
+- Classic: scripts/terminal-initial-size.browser.cjs passed all nine cases with Chrome Headless Shell 151.0.7922.34. The first fixture requests 91 columns by 25 rows and paints its prompt on row 25; baseline 1.21.131 requested 80 by 24 and left the prompt on row 24.
+- Native terminal and emulator packages are included in the existing quick Go check. The new browser fixture joins the existing nightly/manual browser-workflows107 job.
 
 # v1.21.133 Beta 1 - Updates name the documents a restart would lose
 

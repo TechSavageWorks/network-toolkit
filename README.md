@@ -56,6 +56,7 @@ Network Toolkit is for network and systems administrators who want their everyda
 <details>
 <summary><b>More about the Terminal</b></summary>
 
+- Switch prompts use the full terminal area from the moment you connect or reconnect, including in split panes.
 - Password authentication can reuse a saved password for a standard SSH login-password challenge, including ESXi; MFA and password changes still ask you.
 - SSH connections automatically continue through server notices that request no answer by default; you can turn this off in the connection settings, and saved off choices are kept.
 - With the Windows setup, make the Terminal your default app for `ssh://`, `telnet://` and `serial:` links; each link opens a filled-in connection form for you to confirm.

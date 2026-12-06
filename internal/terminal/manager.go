@@ -376,6 +376,21 @@ func newLiveSession(parent context.Context, id string, req ConnectRequest) *live
 // retained display remain the same. Saved credentials are resolved afresh;
 // manual password/private-key authentication is never retained for reconnect.
 func (m *Manager) Reconnect(ctx context.Context, id string) (SessionInfo, error) {
+	return m.reconnect(ctx, id, nil)
+}
+
+// ReconnectWithSize opens the replacement transport at the current pane's
+// dimensions, including when the previous transport has already disconnected.
+// Validate before reserving or closing that transport; a rejected size must not
+// change the retained session or its authentication state.
+func (m *Manager) ReconnectWithSize(ctx context.Context, id string, cols, rows int) (SessionInfo, error) {
+	if err := validDimensions(cols, rows); err != nil {
+		return SessionInfo{}, err
+	}
+	return m.reconnect(ctx, id, &[2]int{cols, rows})
+}
+
+func (m *Manager) reconnect(ctx context.Context, id string, size *[2]int) (SessionInfo, error) {
 	if err := ctx.Err(); err != nil {
 		return SessionInfo{}, err
 	}
@@ -395,6 +410,9 @@ func (m *Manager) Reconnect(ctx context.Context, id string) (SessionInfo, error)
 	}
 	req := cloneConnectRequest(s.request)
 	req.Cols, req.Rows = s.info.Cols, s.info.Rows
+	if size != nil {
+		req.Cols, req.Rows = size[0], size[1]
+	}
 	resolve := m.resolveCredential
 	if req.Type == "ssh" && req.CredentialID == "" && req.AuthMethod != "keyboard" {
 		m.mu.Unlock()

@@ -234,6 +234,7 @@ async function connect(config,name,destination,secrets=null){
   c=validateTerminalConfig(c);
   if(secrets===null&&!c.credentialId&&c.type==='ssh'&&['password','key'].includes(c.authMethod)){authDialog({...c,profileId:config.profileId||'',nameExplicit:config.nameExplicit},name,destination);return;}
   request=terminalConnectPayload(c,secrets||{});
+  const size=terminalConnectDimensions(c,destination);if(size)Object.assign(request,size);
   if(config.profileId)request.profileId=config.profileId;
   if(c.type==='ssh'&&!c.credentialId&&c.authMethod==='key'&&!request.privateKey.trim())throw new Error('Enter a private key to open this session.');
   const response=await api('/terminals','POST',request);
