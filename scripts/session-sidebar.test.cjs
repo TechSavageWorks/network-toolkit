@@ -246,6 +246,18 @@ test('SFTP file browser sidebar tab appears dynamically for supported active SSH
  entry.info.state='connected';entry.info.type='telnet';h.api.render();assert(tab.hidden);
 });
 
+test('a device that offers no SFTP keeps its note while the tab is open, then loses the SFTP tab',()=>{
+ const entry={info:{id:'ssh-one',type:'ssh',state:'connected',host:'192.0.2.10',port:22}};
+ let offered=true;
+ const sftp={sync:()=>true,available:()=>true,offered:()=>offered,render:panel=>{panel.textContent=offered?'files':'This device does not offer SFTP file browsing on this connection.';}};
+ const h=harness({flags:{currentTerminal:()=>entry,NetworkToolkitTerminalSFTP:sftp}}),tab=h.document.getElementById('terminalSidebarTabSFTP'),panel=h.document.getElementById('terminalSidebarSFTP');
+ assert.equal(h.api.activateTab('files'),true);
+ offered=false;h.api.render();
+ assert.equal(tab.hidden,false,'the open tab keeps its note');assert(panel.textContent.includes('does not offer SFTP'));
+ assert.equal(h.api.activateTab('saved'),true);
+ assert.equal(tab.hidden,true);assert.equal(h.api.activateTab('files'),false);
+});
+
 test('removed Setup preferences fall back to Saved without reopening connection settings',()=>{
  const h=harness({preferences:{terminalSidebarTab:'settings',terminalSidebarSide:'left',terminalSidebarWidth:372,terminalSidebarCollapsed:true}});
  assert.equal(h.api.activeTab(),'saved');assert.equal(h.api.displayPreferences().terminalSidebarTab,'saved');
