@@ -120,6 +120,10 @@ type syntaxWindow struct {
 
 const syntaxPause = 140 * time.Millisecond
 
+// networkContext is how far above a window the network lexer looks for the
+// line that sets its state (contextStart in network-config-language.js).
+const networkContext = 4000
+
 // syntaxSpans returns the colours of lines first..last of d, scheduling a
 // new window (8 lines above, 12 below, as the disk view's paintSyntax) when
 // the one held does not cover them. Lines without colours get nil.
@@ -158,8 +162,20 @@ func (e *Editor) syntaxSpans(x *ui.Ctx, d *Document, first, last int64) func(n i
 	}
 	w.ticket++
 	ticket, seq := w.ticket, d.seq
+	// A network session's colours depend on the lines above it (a table row is
+	// output only below its show command): paint from the last line that sets
+	// that state, at most networkContext lines up, and keep only the window.
+	ctx := from
+	if syntax.IsNetwork(lang) {
+		for n := from - 1; n >= 0 && from-n <= networkContext && d.HasLine(n); n-- {
+			if s, _ := d.Line(n); syntax.NetworkResync(s) || n == 0 {
+				ctx = n
+				break
+			}
+		}
+	}
 	var text []string
-	for n := from; n < to; n++ {
+	for n := ctx; n < to; n++ {
 		s, _ := d.Line(n)
 		text = append(text, s)
 	}
@@ -181,7 +197,7 @@ func (e *Editor) syntaxSpans(x *ui.Ctx, d *Document, first, last int64) func(n i
 				if err != nil || reason != "" {
 					return
 				}
-				*w = syntaxWindow{doc: d, seq: seq, lang: lang, first: pendingFrom, end: pendingTo, lines: splitSpans(text, spans), ticket: ticket}
+				*w = syntaxWindow{doc: d, seq: seq, lang: lang, first: pendingFrom, end: pendingTo, lines: splitSpans(text, spans)[from-ctx:], ticket: ticket}
 				e.invalidate()
 			})
 		}()

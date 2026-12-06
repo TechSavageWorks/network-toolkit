@@ -1,3 +1,11 @@
+# v1.21.126 Beta 1 - Steady colors for switch sessions while scrolling
+
+Windowed syntax painting (native editor, classic disk view) now starts network languages at the last prompt, show command or configuration header above the window, lexed for state only, so show output keeps its colors at any scroll position.
+
+Release channel: `beta` (unchanged).
+
+Known limits: context reaches at most 4,000 lines up; a quoted value or banner that started above the resync line is not known. The Document Map samples are coloured chunk by chunk as before. Not yet confirmed on the owner's machine.
+
 # v1.21.125 Beta 1 - No SFTP tab for devices without SFTP
 
 The Terminal's SFTP tab disappears (after showing its note once) for a device that answered it has no SFTP, and that device is not asked again while the window runs; Browse SFTP is disabled for it. Native and Classic. See CHANGELOG.md.

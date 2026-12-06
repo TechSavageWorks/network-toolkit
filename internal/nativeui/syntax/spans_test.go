@@ -68,6 +68,7 @@ func TestNetworkMatchesThePage(t *testing.T) {
 			Spans                  [][3]any
 		}
 		Detect [][3]string
+		Resync [][2]any
 	}
 	if err := json.Unmarshal(raw, &d); err != nil {
 		t.Fatal(err)
@@ -92,6 +93,14 @@ func TestNetworkMatchesThePage(t *testing.T) {
 		}
 		if id := NetworkDetect(s.Text); id != s.Detect {
 			t.Errorf("detect %q: %q, the page says %q", s.Text[:min(40, len(s.Text))], id, s.Detect)
+		}
+	}
+	if len(d.Resync) == 0 {
+		t.Error("no resync cases")
+	}
+	for _, c := range d.Resync {
+		if got := NetworkResync(c[0].(string)); got != c[1].(bool) {
+			t.Errorf("NetworkResync(%q) = %v, the page says %v", c[0], got, c[1])
 		}
 	}
 	for _, c := range d.Detect {

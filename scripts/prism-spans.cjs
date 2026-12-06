@@ -60,6 +60,9 @@ const detectCases=[['a.js',''],['a.ts',''],['a.h','class A {};'],['a.h','int x;'
  ['hosts',''],['go.mod',''],['README.md',''],['a.ps1',''],['a.yml',''],['a.nsi',''],['a.exp',network['network-sonicos-exp']],['settings.txt',network['network-sonicos-exp']],['sw.cfg',network['network-cisco-ios']],['source.js',network['network-aruba-cx']],['a.sh',''],['CMakeLists.txt',''],['a.unknownext','plain'],['a.vb',''],['a.pp',''],['a.v',''],['a.raku','']]
  .map(([p,t])=>[p,t,ctx.NTKEditorLanguages.detect(p,t)]);
 fs.mkdirSync(path.join(root,'internal/nativeui/syntax/testdata'),{recursive:true});
-fs.writeFileSync(path.join(root,'internal/nativeui/syntax/testdata/network.json'),JSON.stringify({samples:networkOut,detect:detectCases}));
+// Lines after which the session state is known (contextStart), checked against NetworkResync.
+const resyncLines=sessions[0][1].split('\n').concat(['Building configuration...','Current configuration : 1234 bytes','show running-config','display interface brief','  A1  100/1000T | No','interface 1/1/1','sh','shower curtain']);
+const resync=resyncLines.map(line=>{const text='x\n'+line+'\n';return [line,ctx.NTKNetworkConfig.contextStart(text,text.length,1)===2];});
+fs.writeFileSync(path.join(root,'internal/nativeui/syntax/testdata/network.json'),JSON.stringify({samples:networkOut,detect:detectCases,resync}));
 fs.mkdirSync(path.join(root,'internal/nativeui/syntax/testdata'),{recursive:true});
 fs.writeFileSync(path.join(root,'internal/nativeui/syntax/testdata/spans.json'),JSON.stringify(out));

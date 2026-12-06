@@ -1,3 +1,8 @@
+## 1.21.126 Beta 1 - Steady colors for switch sessions while scrolling
+
+- Owner report on v1.21.124 ("the colors do not stay consistently", native Text Editor, a ProCurve `sh int brie` table): rows were colored as output in one scroll position and as plain configuration in another. The native editor paints a window of the lines in view (`syntaxSpans`, 8 above and 12 below), and so does the classic disk-backed view (`paintSyntax`); a window that started inside a table lost the show command that put the lexer in output mode.
+- Fix: for network languages the window is painted from the last resync line above it (prompt, show command or configuration header; `NetworkResync` in internal/nativeui/syntax/network.go, `contextStart` in network-config-language.js), at most 4,000 lines up, else from the document start when reached; those lines are lexed for state only (`paint(text, id, {context})`, passed through the language service and worker; the native window drops their spans).
+- Checks: `TestSyntaxWindowKeepsShowOutputBelowItsCommand` (fails without the context), resync cases in testdata/network.json checked by `TestNetworkMatchesThePage`, a context test in scripts/network-config-language.test.cjs.
 ## 1.21.125 Beta 1 - No SFTP tab for devices without SFTP
 
 - Owner report on 1.21.124 (screenshot of the native Terminal sidebar): "sftp tab should not appear for devices that do not support it". The SFTP tab stayed on the rail with "This device does not offer SFTP file browsing on this connection."
