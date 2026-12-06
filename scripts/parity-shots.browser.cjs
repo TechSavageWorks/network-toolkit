@@ -10,6 +10,10 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+// PARITY_EDGE=1 draws Classic in a visible Microsoft Edge window, the engine
+// WebView2 uses, so scroll bars take their real width (headless Chromium
+// overlays them).
+const launchOptions = () => process.env.PARITY_EDGE === '1' ? {channel: 'msedge', headless: false} : {};
 
 const root = path.resolve(__dirname, '..');
 const [fixtureDir, out, sideOut] = process.argv.slice(2);
@@ -84,7 +88,7 @@ async function sideBySide(browser) {
 }
 
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await chromium.launch(launchOptions());
   for (const theme of ['dark', 'light']) {
     for (const spec of specs) {
       if (only && !only.has(spec.name)) continue;
