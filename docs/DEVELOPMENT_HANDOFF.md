@@ -1,3 +1,11 @@
+# v1.21.131 Beta 1 - Updates name the documents a restart would lose
+
+Installing an update no longer refuses because Text Editor documents are open when the session keeps them; only documents that would lose unsaved changes (or are still opening or saving) block it, by name, in the install prompt and the error. Both interfaces. See CHANGELOG.md.
+
+Release channel: `beta` (unchanged).
+
+Known limits: detached editor windows are not consulted by the updater (unchanged); their unsaved documents return to the main window or ask on close as before. Not yet confirmed on the owner's machine.
+
 # v1.21.130 Beta 1 - Smooth update progress in the native interface
 
 The native update progress bar slides smoothly and keeps moving while the update installs, and the update notice's buttons sit at the right as in Classic. See CHANGELOG.md.
