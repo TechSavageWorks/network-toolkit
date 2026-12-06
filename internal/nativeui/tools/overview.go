@@ -238,7 +238,7 @@ func (o *overview) invalidate() {
 
 // ---- Summary cards (statCard) ----
 
-func statCard(name, icon string, compact bool) (w ui.Widget, value, foot *ui.Label) {
+func statCard(e *env, name, icon string, compact bool) (w ui.Widget, value, foot *ui.Label) {
 	title := &ui.Label{Text: name, Size: 11, Weight: ui.WeightMedium, Tone: ui.ToneMuted, LineHeight: 1.3}
 	head := ui.HBox(10, iconTile(icon), title)
 	head.Align = ui.AlignCenter
@@ -247,7 +247,7 @@ func statCard(name, icon string, compact bool) (w ui.Widget, value, foot *ui.Lab
 		value.Size, value.Mono, value.Spacing = 18, true, -0.25
 	}
 	foot = &ui.Label{Size: 10, Tone: ui.ToneFaint, LineHeight: 1.45, Wrap: true}
-	b := infoCard(ui.Insets{Top: 15, Right: 17, Bottom: 15, Left: 17}, head, value, foot)
+	b := infoCard(ui.Insets{Top: 15, Right: 17, Bottom: 15, Left: 17}, head, newCopyCell(e, name, value), foot)
 	b.Gap, b.Justify = 8, ui.AlignCenter
 	return withMinH(b, 110), value, foot
 }
@@ -275,10 +275,10 @@ func (o *overview) buildStats() ui.Widget {
 		}
 	}
 	var a, b, c, d ui.Widget
-	a, o.computer, o.computerFoot = statCard("Computer", "monitor", true)
-	b, o.active, o.activeFoot = statCard("Active adapters", "network", false)
-	c, o.ipv4, o.ipv4Foot = statCard("Local IPv4", "cable", true)
-	d, o.diag, o.diagFoot = statCard("Diagnostics", "activity", false)
+	a, o.computer, o.computerFoot = statCard(o.e, "Computer", "monitor", true)
+	b, o.active, o.activeFoot = statCard(o.e, "Active adapters", "network", false)
+	c, o.ipv4, o.ipv4Foot = statCard(o.e, "Local IPv4", "cable", true)
+	d, o.diag, o.diagFoot = statCard(o.e, "Diagnostics", "activity", false)
 	g.Children = []ui.Widget{a, b, c, d}
 	return g
 }
@@ -490,11 +490,11 @@ func (o *overview) loadExtras(force bool) {
 	})
 }
 
-func contextCard(icon, title string) (*ui.Box, *ui.Label) {
+func contextCard(e *env, icon, title string) (*ui.Box, *ui.Label) {
 	val := &ui.Label{Size: 12, Weight: ui.WeightNormal, Mono: true, Tone: ui.ToneText, LineHeight: 1.35, Wrap: true}
 	val.Shrink = true
 	t := &ui.Label{Text: title, Size: 11, Weight: ui.WeightMedium, Tone: ui.ToneMuted, LineHeight: 1.3}
-	content := ui.VBox(4, t, val)
+	content := ui.VBox(4, t, newCopyCell(e, title, val))
 	content.Grow, content.Shrink = 1, true
 	b := infoCard(ui.Sym(13, 16), iconTile(icon), content)
 	b.Axis, b.Gap, b.Align = ui.AxisRow, 11, ui.AlignCenter
@@ -502,9 +502,9 @@ func contextCard(icon, title string) (*ui.Box, *ui.Label) {
 }
 
 func (o *overview) buildNetwork() ui.Widget {
-	o.gwCard, o.gwVal = contextCard("route", "Default gateways")
-	o.dnsCard, o.dnsVal = contextCard("dns", "Configured DNS servers")
-	o.dhcpCard, o.dhcpVal = contextCard("server", "DHCP server")
+	o.gwCard, o.gwVal = contextCard(o.e, "route", "Default gateways")
+	o.dnsCard, o.dnsVal = contextCard(o.e, "dns", "Configured DNS servers")
+	o.dhcpCard, o.dhcpVal = contextCard(o.e, "server", "DHCP server")
 	o.network = &Grid{AutoMin: 260, Gap: 16}
 	o.network.Responsive = func(g *Grid, w float64) {
 		g.AutoMin = 260

@@ -930,6 +930,9 @@ func (w *Workspace) paneHelp() {
 // sync is renderTerminalChrome.
 func (w *Workspace) sync() {
 	w.normalizePanes()
+	// The console bar's switches follow the active session (disabled
+	// without one, as the page's).
+	w.syncConsole()
 	w.focusLbl.Text = "Toolbar acts on pane " + strconv.Itoa(w.paneFocus+1)
 	w.layoutSel.Value = w.layout().Kind
 	s := w.current()

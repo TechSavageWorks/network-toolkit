@@ -100,3 +100,21 @@ func TestEditorClosesWithAQuestionForUnsavedText(t *testing.T) {
 		t.Fatal(e.message.Text)
 	}
 }
+
+// TestTypingWithoutADocumentStartsOne: like the page, the empty editor is a
+// text area; what is typed there becomes Untitled.txt.
+func TestTypingWithoutADocumentStartsOne(t *testing.T) {
+	e, u, l, _, _ := newTestEditor(t, ui.Light)
+	if !e.tabs.Hidden || e.empty.Hidden {
+		t.Fatal("no document: the blank text area shows without tabs")
+	}
+	u.Ctx.Focus(e.empty)
+	typeText(u, "abc")
+	l.pump(t, func() bool { return len(e.docs) == 1 && !e.active.Loading && !e.active.Busy() && e.active.Units() == 3 })
+	if len(e.docs) != 1 || e.active.Name() != "Untitled.txt" || !e.active.Dirty() {
+		t.Fatalf("docs %d name %q", len(e.docs), e.active.Name())
+	}
+	if !e.empty.Hidden || e.tabs.Hidden {
+		t.Fatal("the document replaces the blank area")
+	}
+}

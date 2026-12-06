@@ -283,10 +283,10 @@ func newSidebar(w *Workspace) *sidebar {
 		_ = w.store().Set("terminalSessionConfirmDelete", v)
 	})
 	pm := newBtn("Password manager", "lock", kindGhost, w.openPasswordManager)
-	pm.Font, pm.PadV, pm.PadH, pm.H = 10, 3, 6, 26
+	pm.Font, pm.PadV, pm.PadH, pm.H = 11, 5, 9, 30
 	pm.Tooltip = "Saved passwords and keys for SSH, SFTP and FTP"
 	hk := newBtn("SSH host keys", "shield", kindGhost, w.showKnownHosts)
-	hk.Font, hk.PadV, hk.PadH, hk.H = 10, 3, 6, 26
+	hk.Font, hk.PadV, hk.PadH, hk.H = 11, 5, 9, 30
 	hk.Tooltip = "Manage saved SSH host keys"
 	pmRow, hkRow := ui.HBox(0, pm), ui.HBox(0, hk)
 	confirmText := ui.Text("Confirm before removing Saved or Recent entries", 10, ui.WeightNormal, ui.ToneMuted)
@@ -426,6 +426,10 @@ func (s *sidebar) sync() {
 		l := hint(msg)
 		rows = append(rows, &ui.Box{Node: ui.Node{Children: []ui.Widget{l}}, Style: ui.Style{Padding: ui.Sym(10, 6)}})
 	}
+	if s.section.collapsed() {
+		// The section's body is hidden while it is collapsed.
+		rows, ftp = nil, nil
+	}
 	s.rows.Children = append(rows, ftp...)
 }
 
@@ -463,50 +467,154 @@ func (r *railTab) Event(x *ui.Ctx, e *ui.Event) bool {
 	return click(x, e, &r.Node, func() { r.s.open(r.id) })
 }
 
-// sectionHead is the "Saved (n)" header with its New button.
+// sectionHead is .session-library-section-heading: the Saved or Recent
+// toggle (chevron turned down while open; terminalSavedCollapsed /
+// terminalRecentCollapsed) and its action, "+ New" or "Clear" (trash).
 type sectionHead struct {
 	ui.Node
-	s     *sidebar
-	title string
-	count int
-	newR  ui.Rect
+	s       *sidebar
+	title   string
+	count   int
+	newR    ui.Rect
+	toggleR ui.Rect
 }
 
-func (h *sectionHead) Measure(*ui.Ctx, ui.Size) ui.Size { return ui.Size{W: 100, H: 34} }
+func collapsedKey(tab string) string {
+	if tab == "recent" {
+		return "terminalRecentCollapsed"
+	}
+	return "terminalSavedCollapsed"
+}
+
+func (h *sectionHead) collapsed() bool {
+	return h.s.w.store().Bool(collapsedKey(h.s.tab), false)
+}
+
+func (h *sectionHead) action() (icon, text string) {
+	if h.s.tab == "recent" {
+		return "trash", "Clear"
+	}
+	return "plus", "New"
+}
+
+func (h *sectionHead) Measure(*ui.Ctx, ui.Size) ui.Size { return ui.Size{W: 100, H: 39} }
 func (h *sectionHead) Layout(_ *ui.Ctx, r ui.Rect)      { h.Bounds = r }
 func (h *sectionHead) Paint(x *ui.Ctx, c ui.Canvas) {
 	t := x.Theme
 	r := h.Bounds
 	c.FillRect(r, t.Panel2)
-	c.FillRect(ui.Rect{X: r.X, Y: r.Y, W: r.W, H: 1}, t.Line)
 	c.FillRect(ui.Rect{X: r.X, Y: r.Bottom() - 1, W: r.W, H: 1}, t.Line)
-	ui.Icon(c, "chevron", ui.Rect{X: r.X + 8, Y: r.Y + (r.H-12)/2, W: 12, H: 12}, t.Muted)
+	// .session-library-chevron: path m5 3 5 5-5 5 in a 12 px box, turned
+	// 90 degrees while the section is open.
+	cx, cy := r.X+8+6, r.Y+r.H/2
+	k := 12.0 / 16
+	pts := []ui.Point{{X: -3 * k, Y: -5 * k}, {X: 2 * k, Y: 0}, {X: -3 * k, Y: 5 * k}}
+	if !h.collapsed() {
+		for i, p := range pts {
+			pts[i] = ui.Point{X: -p.Y, Y: p.X}
+		}
+	}
+	for i := range pts {
+		pts[i].X += cx
+		pts[i].Y += cy
+	}
+	c.StrokePath([][]ui.Point{pts}, 1.6, t.Text)
 	f := t.SansFont(12, ui.WeightSemibold)
 	tw := c.MeasureText(f, h.title).W
-	ui.TextCentered(c, f, t.Text, r.X+26, r, h.title)
-	ui.TextCentered(c, t.SansFont(10, ui.WeightNormal), t.Muted, r.X+26+tw+6, r, strconv.Itoa(h.count))
-	if h.s.tab == "saved" {
-		nf := t.SansFont(10, ui.WeightSemibold)
-		nw := c.MeasureText(nf, "New").W + 12 + 2
-		h.newR = ui.Rect{X: r.Right() - 8 - nw, Y: r.Y + (r.H-24)/2, W: nw, H: 24}
-		if x.Hovered(h) && h.newR.Contains(x.Pointer()) {
-			c.FillRoundRect(h.newR, 6, t.Hover)
-		}
-		c.StrokeRoundRect(h.newR, 6, 1, t.Border)
-		ui.TextCentered(c, nf, t.Text, h.newR.X+7, h.newR, "New")
-	} else {
-		h.newR = ui.Rect{}
+	ui.TextCentered(c, f, t.Text, r.X+8+12+5, r, h.title)
+	cf := t.SansFont(10, ui.WeightNormal)
+	cs := strconv.Itoa(h.count)
+	ui.TextCentered(c, cf, t.Muted, r.X+8+12+5+tw+5, r, cs)
+	h.toggleR = ui.Rect{X: r.X, Y: r.Y, W: 8 + 12 + 5 + tw + 5 + c.MeasureText(cf, cs).W + 2, H: r.H}
+	// .btn.small.ghost.session-library-section-action: 10 px 600, 3px 6px,
+	// a 13 px icon and a 4 px gap, 26 px high.
+	ic, text := h.action()
+	nf := t.SansFont(10, ui.WeightSemibold)
+	nw := 6 + 13 + 4 + c.MeasureText(nf, text).W + 6 + 2
+	h.newR = ui.Rect{X: r.Right() - 8 - nw, Y: r.Y + (r.H-26)/2, W: nw, H: 26}
+	if x.Hovered(h) && h.newR.Contains(x.Pointer()) {
+		c.FillRoundRect(h.newR, 6, t.Hover)
 	}
+	c.StrokeRoundRect(h.newR, 6, 1, t.Border)
+	ui.Icon(c, ic, ui.Rect{X: h.newR.X + 7, Y: h.newR.Y + (26-13)/2, W: 13, H: 13}, t.Text)
+	ui.TextCentered(c, nf, t.Text, h.newR.X+7+13+4, h.newR, text)
 }
 func (h *sectionHead) Event(x *ui.Ctx, e *ui.Event) bool {
 	if e.Kind == ui.MouseMove {
 		x.Invalidate()
+		if h.newR.Contains(e.Pos) || h.toggleR.Contains(e.Pos) {
+			h.Cursor = ui.CursorHand
+		} else {
+			h.Cursor = ui.CursorArrow
+		}
 	}
-	if e.Kind == ui.MouseUp && h.newR.Contains(e.Pos) {
-		h.s.w.openConnect("ssh", nil)
-		return true
+	if e.Kind == ui.MouseUp && e.Button == ui.ButtonLeft {
+		switch {
+		case h.newR.Contains(e.Pos):
+			if h.s.tab == "recent" {
+				h.s.clearRecent(x)
+			} else {
+				h.s.w.openConnect("ssh", nil)
+			}
+			return true
+		case h.toggleR.Contains(e.Pos):
+			_ = h.s.w.store().Set(collapsedKey(h.s.tab), !h.collapsed())
+			h.s.sig = ""
+			h.s.sync()
+			if x.UI != nil {
+				x.UI.Layout()
+			}
+			return true
+		}
 	}
 	return e.Kind == ui.MouseDown
+}
+
+// clearRecent is Recent's Clear: every Recent entry after the same
+// question as removing one (requestDelete(..., true)).
+func (s *sidebar) clearRecent(x *ui.Ctx) {
+	n := len(s.w.recent())
+	if n == 0 {
+		return
+	}
+	s.confirmRemove(x, true, "", n, func() {
+		_ = s.w.store().Set("terminalRecent", raws(nil))
+		s.sig = ""
+		s.sync()
+	})
+}
+
+// confirmRemove is requestDelete's dialog: Remove session or Clear recent
+// sessions, the note that open terminals stay, and "Do not ask again".
+func (s *sidebar) confirmRemove(x *ui.Ctx, all bool, name string, n int, do func()) {
+	if !s.w.store().Bool("terminalSessionConfirmDelete", true) {
+		do()
+		return
+	}
+	title, text, button := "Remove session", "Remove "+name+"?", "Remove session"
+	if all {
+		title, text, button = "Clear recent sessions", "Remove all "+strconv.Itoa(n)+" entries from Recent?", "Clear Recent"
+	}
+	msg := ui.Text(text, 13, ui.WeightNormal, ui.ToneText)
+	msg.Wrap = true
+	note := ui.Text("Open terminal connections and their output remain available.", 13, ui.WeightNormal, ui.ToneMuted)
+	note.Wrap = true
+	dontAsk := newCheck("Do not ask again for session list removals", false, nil)
+	body := ui.VBox(12, msg, note, dontAsk)
+	var d *ui.Dialog
+	d = ui.NewDialog(title, body,
+		ui.NewButton("Cancel", "", ui.BtnGhost, func() { d.Close() }),
+		ui.NewButton(button, "", ui.BtnDanger, func() {
+			if dontAsk.Checked {
+				_ = s.w.store().Set("terminalSessionConfirmDelete", false)
+				if s.confirm != nil {
+					s.confirm.Checked = false
+				}
+			}
+			d.Close()
+			do()
+		}))
+	d.Show(x)
 }
 
 // libRow is .session-library-row.
@@ -717,13 +825,5 @@ func (r *libRow) remove(x *ui.Ctx) {
 		r.s.sig = ""
 		r.s.sync()
 	}
-	if !w.store().Bool("terminalSessionConfirmDelete", true) {
-		do()
-		return
-	}
-	var d *ui.Dialog
-	d = ui.NewDialog("Remove from "+where+"?", hint("Remove "+r.p.title()+" from "+where+"? Open terminals stay open."),
-		ui.NewButton("Cancel", "", ui.BtnGhost, func() { d.Close() }),
-		ui.NewButton("Remove", "trash", ui.BtnDanger, func() { d.Close(); do() }))
-	d.Show(x)
+	r.s.confirmRemove(x, false, r.p.title()+" from "+where, 1, do)
 }

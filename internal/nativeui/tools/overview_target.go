@@ -58,7 +58,10 @@ func (o *overviewTarget) sync() {
 	if v := o.e.currentTarget("quick"); v != o.input.Value && !focused(o.input) {
 		o.input.SetValue(v)
 	}
-	o.run.Disabled = o.running() != nil
+	// updateRunButtons: no run while offline, running, without a target or
+	// with a source the run would refuse.
+	target := strings.TrimSpace(o.e.currentTarget("quick"))
+	o.run.Disabled = o.running() != nil || !o.e.app.Jobs.Online() || target == "" || o.e.sourceValidation("quick", false) != ""
 }
 
 func (o *overviewTarget) running() *appstate.Job {
@@ -117,7 +120,7 @@ func (o *overviewTarget) start() {
 	}
 	o.run.Disabled = true
 	e.app.Jobs.Create(tool, target, opts, func(j *appstate.Job, err error) {
-		o.run.Disabled = false
+		o.sync()
 		if err != nil {
 			e.toast(err.Error(), "error")
 			return

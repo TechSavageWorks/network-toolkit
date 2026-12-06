@@ -49,10 +49,14 @@ func TestEditorFilesShareTheTransferClient(t *testing.T) {
 	settle("the local folder", func() bool { return c.local.loaded })
 	text := nativeuitest.SVG(u, ui.Size{W: 700, H: 900})
 	nativeuitest.Render(t, u, ui.Size{W: 700, H: 900}, "editor-files-0")
-	for _, want := range []string{"Choose a connection ›", "Open", "New file", "New folder", "Actions", "This computer", "archive", "Activity", "Connection source", "Connect / Browse"} {
+	for _, want := range []string{"Open", "New file", "New folder", "Actions", "This computer", "archive", "Activity", "Connection source", "Connect / Browse"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("panels do not show %q", want)
 		}
+	}
+	// Windows files has no connection control (data-sidebar-side=local).
+	if b := f.compact["ssh"]; b == nil || !b.Hidden {
+		t.Error("the connection control shows beside Windows files")
 	}
 	if !f.quick["open"].Disabled {
 		t.Error("Open is enabled with nothing selected")
