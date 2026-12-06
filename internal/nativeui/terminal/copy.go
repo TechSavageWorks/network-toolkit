@@ -3,6 +3,7 @@ package terminal
 import (
 	"math"
 	"strings"
+	"time"
 	"unicode"
 
 	ui "networktoolkit/internal/nativeui"
@@ -19,7 +20,7 @@ var copyLabels = map[string]string{
 }
 
 type copySnapshot struct {
-	row, first, last     int
+	row, first, last    int
 	alternate           bool
 	text, source, label string
 }
@@ -196,4 +197,37 @@ func (v *View) valuePress(e *ui.Event) *copyGesture {
 
 func (v *View) KeepFocusOnMouseDown(e *ui.Event) bool {
 	return v.valuePress(e) != nil
+}
+
+// showCopyFeedback is local to the console that actually wrote the clipboard.
+// It does not consume rows, change the selection or take keyboard focus.
+func (v *View) showCopyFeedback(x *ui.Ctx, label string) {
+	if x == nil || x.Host == nil {
+		return
+	}
+	if v.cancelCopyFeedback != nil {
+		v.cancelCopyFeedback()
+	}
+	v.copyFeedback = label + " copied"
+	v.cancelCopyFeedback = x.Host.After(1600*time.Millisecond, func() {
+		v.copyFeedback = ""
+		v.cancelCopyFeedback = nil
+		x.Invalidate()
+	})
+	x.Invalidate()
+}
+
+func (v *View) paintCopyFeedback(x *ui.Ctx, c ui.Canvas) {
+	const height = 22.0
+	if v.copyFeedback == "" || v.Bounds.W <= 22 || v.Bounds.H < height+10 {
+		return
+	}
+	font := x.Theme.SansFont(11, ui.WeightNormal)
+	w := math.Min(v.Bounds.W-12, c.MeasureText(font, v.copyFeedback).W+14)
+	r := ui.Rect{X: v.Bounds.Right() - 6 - w, Y: v.Bounds.Bottom() - 5 - height, W: w, H: height}
+	c.FillRoundRect(r, 5, x.Theme.Panel)
+	c.StrokeRoundRect(r, 5, 1, x.Theme.Line)
+	c.PushClip(r)
+	c.Text(font, x.Theme.Text, r.X+7, r.Y+3, v.copyFeedback)
+	c.PopClip()
 }

@@ -27,7 +27,7 @@ func copyPoint(v *View, row, col int) ui.Point {
 
 type hoverCanvas struct {
 	nullCanvas
-	row ui.Rect
+	row   ui.Rect
 	color ui.Color
 	found bool
 }
@@ -46,7 +46,7 @@ func TestClassicTerminalRowHoverInBothThemes(t *testing.T) {
 			p := copyPoint(v, 1, 1)
 			u.Dispatch(&ui.Event{Kind: ui.MouseMove, Pos: p})
 			cols, _ := v.Emu.Size()
-			c := &hoverCanvas{row: ui.Rect{X: v.inner.X, Y: v.inner.Y+v.cellH, W: float64(cols)*v.cellW, H: v.cellH}, color: theme.Accent.WithAlpha(.08)}
+			c := &hoverCanvas{row: ui.Rect{X: v.inner.X, Y: v.inner.Y + v.cellH, W: float64(cols) * v.cellW, H: v.cellH}, color: theme.Accent.WithAlpha(.08)}
 			v.Paint(&u.Ctx, c)
 			if !c.found {
 				t.Fatal("native console did not paint the hovered row")
@@ -77,7 +77,10 @@ func TestClassicTerminalValueClickIsLocalAndPreservesSelection(t *testing.T) {
 	v.Emu.FocusEvents = true
 	v.SelectAll()
 	old := v.SelectionText()
-	for _, tc := range []struct{ col int; want string }{{4, "192.0.2.8/24"}, {22, "2001:db8::2/64"}, {43, "00:11:22:33:44:55"}} {
+	for _, tc := range []struct {
+		col  int
+		want string
+	}{{4, "192.0.2.8/24"}, {22, "2001:db8::2/64"}, {43, "00:11:22:33:44:55"}} {
 		p := copyPoint(v, 0, tc.col)
 		u.Dispatch(&ui.Event{Kind: ui.MouseDown, Button: ui.ButtonLeft, Pos: p})
 		u.Dispatch(&ui.Event{Kind: ui.MouseUp, Button: ui.ButtonLeft, Pos: p})
@@ -105,18 +108,24 @@ func TestClassicTerminalValueClickRejectsDragMouseModeAndStaleContent(t *testing
 	down()
 	put("IP 192.0.2.9/24")
 	up(p)
-	if copied != 0 { t.Fatal("copied changed output") }
+	if copied != 0 {
+		t.Fatal("copied changed output")
+	}
 
 	down()
 	to := copyPoint(v, 0, 12)
 	u.Dispatch(&ui.Event{Kind: ui.MouseMove, Pos: to})
 	up(to)
-	if copied != 0 || !v.HasSelection() { t.Fatal("dragging did not stay an ordinary selection") }
+	if copied != 0 || !v.HasSelection() {
+		t.Fatal("dragging did not stay an ordinary selection")
+	}
 
 	v.Emu.Mouse = term.MouseAny
 	down()
 	up(p)
-	if copied != 0 { t.Fatal("copied while a remote program owns the mouse") }
+	if copied != 0 {
+		t.Fatal("copied while a remote program owns the mouse")
+	}
 	v.Emu.Mouse = term.MouseOff
 
 	put("IP \x1b[8m192.0.2.8/24\x1b[0m")
@@ -127,5 +136,28 @@ func TestClassicTerminalValueClickRejectsDragMouseModeAndStaleContent(t *testing
 	v.CopyOnClick = false
 	down()
 	up(p)
-	if copied != 0 { t.Fatal("copied while click-to-copy was disabled") }
+	if copied != 0 {
+		t.Fatal("copied while click-to-copy was disabled")
+	}
+}
+
+func TestClassicTerminalCopyFeedbackStaysInCopyingPaneAndExpires(t *testing.T) {
+	h := nativeuitest.NewHost()
+	h.Timers = true
+	v, u := copyFixture(ui.Dark, h)
+	w := &Workspace{x: &u.Ctx}
+	other := NewView(DefaultLook("dark"), term.Options{})
+	w.copyConsoleValue(v, "192.0.2.8/24", "IP / CIDR")
+	if v.copyFeedback != "IP / CIDR copied" || other.copyFeedback != "" {
+		t.Fatal("successful copy must show confirmation only in the copying pane")
+	}
+	var c nullCanvas
+	v.Paint(&u.Ctx, &c)
+	if !strings.Contains(strings.Join(c.texts, "\n"), "IP / CIDR copied") {
+		t.Fatal("confirmation was not drawn")
+	}
+	h.Fire()
+	if v.copyFeedback != "" {
+		t.Fatal("copy confirmation did not expire")
+	}
 }

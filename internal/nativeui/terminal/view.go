@@ -102,10 +102,12 @@ type View struct {
 	barGrab  float64
 
 	// Classic terminal mouse affordances (controlled by the shared Input setting).
-	CopyOnClick bool
-	OnCopyValue func(text, label string)
-	copyPress   *copyGesture
-	hoverRow    int // absolute line plus one, zero when outside the terminal grid
+	CopyOnClick        bool
+	OnCopyValue        func(text, label string)
+	copyPress          *copyGesture
+	hoverRow           int // absolute line plus one, zero when outside the terminal grid
+	copyFeedback       string
+	cancelCopyFeedback func()
 
 	blinkOn    bool
 	blinkStop  func()
@@ -544,6 +546,7 @@ func (v *View) Paint(x *ui.Ctx, c ui.Canvas) {
 	if time.Now().Before(v.flashUntil) {
 		c.StrokeRoundRect(r, 4, 3, x.Theme.Accent)
 	}
+	v.paintCopyFeedback(x, c)
 }
 
 func (v *View) paintCursor(x *ui.Ctx, c ui.Canvas, l *term.Line, cx int, top float64, fontFor func(term.Attr) ui.Font, textY float64) {
