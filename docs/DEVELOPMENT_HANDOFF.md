@@ -1,3 +1,7 @@
+# v1.21.118 Beta 1 - Macros on ProCurve, Select output and Clear scrollback in the native Terminal
+
+Owner report on v1.21.117 (ProCurve 8212, native Terminal): a macro ran only its first command and then timed out after 30 s, Select output still opened the "captured output differs" window, and Clear scrollback left the visible screen as it was. The macro capture now writes the carriage return for a move to column 1 only when text follows on that line, so ProCurve's prompt is recognized again (both interfaces). The native Terminal notes a run's batch in the console before it starts and completes it with the run's capture, anchors the run's Last command at its echo and compares rows without blank lines and trailing spaces, as Classic does since 1.21.116. Its Clear scrollback blanks the rows above the prompt as well. Details in CHANGELOG.md.
+
 # v1.21.117 Beta 1 - Native interface
 
 The Windows main window now opens the native interface (`internal/nativeui`, docs/NATIVE_UI.md) by default; App settings → Appearance → Interface → Classic (or `NETWORK_TOOLKIT_WINDOW=webview2`) brings back the web interface at the next start, and a native window that fails to open falls back to it. Four parallel threads rebuilt Terminal, Text Editor, packet capture and the remaining tools into the integration branch.
