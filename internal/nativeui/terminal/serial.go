@@ -309,7 +309,7 @@ func (w *Workspace) clearScrollback() {
 		return
 	}
 	s.out.clear()
-	s.view.Emu.ClearScrollback()
+	s.view.Emu.ClearConsole()
 	s.view.ClearSelection()
 	s.view.ScrollToBottom()
 	w.shell.Toast("Terminal scrollback cleared.", "")
