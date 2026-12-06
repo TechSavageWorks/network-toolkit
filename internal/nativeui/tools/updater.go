@@ -428,51 +428,81 @@ func (u *updater) install(version string, done func()) {
 			fail("Settings could not be saved. Installation was not started.")
 			return
 		}
+		u.prepareInstall(func() {
+			u.installChecked(version, fail, finish)
+		})
+	})
+}
+
+// prepareInstall runs the pages' InstallPrepare steps (the Text Editor keeps
+// its session) one after another, then done.
+func (u *updater) prepareInstall(done func()) {
+	steps := append([]func(func()){}, u.e.shell.InstallPrepare...)
+	var next func(i int)
+	next = func(i int) {
+		if i >= len(steps) {
+			done()
+			return
+		}
+		steps[i](func() { u.e.shell.Post(func() { next(i + 1) }) })
+	}
+	next(0)
+}
+
+// installReview is what the install prompt says about open work.
+func (u *updater) installReview() (lost []string, kept int) {
+	for _, f := range u.e.shell.InstallReview {
+		l, k := f()
+		lost, kept = append(lost, l...), kept+k
+	}
+	return lost, kept
+}
+
+func (u *updater) installChecked(version string, fail func(string), finish func()) {
+	if r := u.installBlock(); r != "" {
+		fail(r)
+		return
+	}
+	app.Go(u.e.shell, func() (*updateStatus, error) { return u.call("GET", "/api/updates/status", nil, 10*time.Second) }, func(cur *updateStatus, err error) {
+		if err != nil {
+			fail(err.Error())
+			return
+		}
+		u.data = cur
 		if r := u.installBlock(); r != "" {
 			fail(r)
 			return
 		}
-		app.Go(u.e.shell, func() (*updateStatus, error) { return u.call("GET", "/api/updates/status", nil, 10*time.Second) }, func(cur *updateStatus, err error) {
+		if cur.Staged == nil || cur.Staged.Version != version {
+			fail("The staged update changed. Refresh update status and try again.")
+			return
+		}
+		if len(cur.Busy) > 0 {
+			fail("Finish or stop active operations first: " + strings.Join(cur.Busy, ", "))
+			return
+		}
+		u.progress = &updateProgress{Phase: "installing", Version: version}
+		u.message = "Requesting installation. Do not close the app until it restarts."
+		u.render()
+		if r := u.installBlock(); r != "" {
+			fail(r)
+			return
+		}
+		app.Go(u.e.shell, func() (*updateStatus, error) {
+			return u.call("POST", "/api/updates/install", map[string]any{"confirm": true, "version": version}, 30*time.Second)
+		}, func(res *updateStatus, err error) {
+			if err == nil && !res.Restarting {
+				err = fmt.Errorf("The app did not confirm a restart. Refresh status before trying again.")
+			}
 			if err != nil {
 				fail(err.Error())
 				return
 			}
-			u.data = cur
-			if r := u.installBlock(); r != "" {
-				fail(r)
-				return
-			}
-			if cur.Staged == nil || cur.Staged.Version != version {
-				fail("The staged update changed. Refresh update status and try again.")
-				return
-			}
-			if len(cur.Busy) > 0 {
-				fail("Finish or stop active operations first: " + strings.Join(cur.Busy, ", "))
-				return
-			}
-			u.progress = &updateProgress{Phase: "installing", Version: version}
-			u.message = "Requesting installation. Do not close the app until it restarts."
-			u.render()
-			if r := u.installBlock(); r != "" {
-				fail(r)
-				return
-			}
-			app.Go(u.e.shell, func() (*updateStatus, error) {
-				return u.call("POST", "/api/updates/install", map[string]any{"confirm": true, "version": version}, 30*time.Second)
-			}, func(res *updateStatus, err error) {
-				if err == nil && !res.Restarting {
-					err = fmt.Errorf("The app did not confirm a restart. Refresh status before trying again.")
-				}
-				if err != nil {
-					fail(err.Error())
-					return
-				}
-				u.data.Installing = true
-				u.progress = &updateProgress{Phase: "restarting", Version: version}
-				u.message = "Installation requested. The app will close and restart. Settings are kept."
-				u.e.toast("Installing update. The app will close, then reopen. Allow up to 90 seconds.", "")
-				finish()
-			})
+			u.data.Installing = true
+			u.progress = &updateProgress{Phase: "restarting", Version: version}
+			u.message = "Installation requested. The app will close and restart. Settings are kept."
+			u.e.toast("Installing update. The app will close, then reopen. Allow up to 90 seconds.", "")
+			finish()
 		})
 	})
 }
@@ -793,7 +823,10 @@ func (u *updater) renderNotice() {
 		u.e.shell.SetNotice(nil)
 		return
 	}
-	text := "Network Toolkit " + it.version + onOff(it.kind == "install", " is downloaded and verified. Save your work before restarting.", " is available. See what’s new before updating.")
+	text := "Network Toolkit " + it.version + onOff(it.kind == "install", " is downloaded and verified.", " is available. See what’s new before updating.")
+	if it.kind == "install" {
+		text += u.saveWorkHint()
+	}
 	msg := &ui.Label{Text: text, Size: 12, Tone: ui.ToneText, Wrap: true, LineHeight: 1.5}
 	msgBox := ui.HBox(0, msg)
 	msgBox.Grow = 1
@@ -1268,7 +1301,7 @@ func (u *updater) confirmInstall(version string) {
 	})
 	body := stack(0, u.releaseNotesCard(version),
 		&ui.Label{Text: "Replace the current app with version " + version + " and restart?", Size: 13, Tone: ui.ToneText, Wrap: true},
-		marginTop(notice("warn", "", "", "Save your work before restarting."), 10), progress, errL)
+		u.openWorkNote(), progress, errL)
 	var dlg *ui.Dialog
 	dlg = ui.NewDialog("Install Network Toolkit "+version, body, ui.NewButton("Cancel", "", ui.BtnGhost, func() { dlg.Close() }), confirm)
 	dlg.Wide = true
@@ -1279,6 +1312,30 @@ func (u *updater) confirmInstall(version string) {
 	}
 	u.installDlg = dlg
 	dlg.Show(lastCtx)
+}
+
+// saveWorkHint asks to save work only when the restart would lose some.
+func (u *updater) saveWorkHint() string {
+	if lost, _ := u.installReview(); len(lost) > 0 {
+		return " Save your work before restarting."
+	}
+	return ""
+}
+
+// openWorkNote says what the restart does to open work: documents with
+// unsaved changes that would be lost are named; documents that reopen
+// afterwards are only counted, and nothing is said when nothing is open.
+func (u *updater) openWorkNote() ui.Widget {
+	lost, kept := u.installReview()
+	switch {
+	case len(lost) > 0:
+		return marginTop(notice("warn", "", "", "Save or close these Text Editor documents first: "+strings.Join(lost, ", ")+"."), 10)
+	case kept == 1:
+		return marginTop(helpLine("The open Text Editor document, with any unsaved changes, reopens after the restart."), 6)
+	case kept > 1:
+		return marginTop(helpLine(fmt.Sprintf("The %d open Text Editor documents, with any unsaved changes, reopen after the restart.", kept)), 6)
+	}
+	return stack(0)
 }
 
 // ---- App settings → Updates (preferenceHTML + html) ----
@@ -1395,7 +1452,7 @@ func (s *settingsDialog) renderUpdates() {
 	kids = append(kids, marginTop(disc, 10),
 		helpLine("SHA-256 checks detect corruption, not publisher identity. Use files only from the official release page. Only the app's programs are replaced (Network_Toolkit.exe and, beside it, the separate Text Editor and Terminal programs); your app data folder is not changed."))
 	if st := u.data; st != nil && st.Staged != nil {
-		kids = append(kids, marginTop(notice("info", "", "", "Ready to install version "+st.Staged.Version+onOff(st.Staged.Beta, " (Beta)", "")+". Save your work before restarting."), 10),
+		kids = append(kids, marginTop(notice("info", "", "", "Ready to install version "+st.Staged.Version+onOff(st.Staged.Beta, " (Beta)", "")+"."+u.saveWorkHint()), 10),
 			helpLine("Executable SHA-256: "+st.Staged.SHA256))
 		if len(st.Staged.Companions) > 0 {
 			var parts []string
