@@ -1757,6 +1757,8 @@ Next: UX Phase 4, unified searchable Settings, agreed confirmation changes, and 
 
 ---
 
+Documentation (Dec 6 2026, docs only, no release): README.md moved to the shared showcase layout of docs/REPOSITORY_STANDARDS.md (logo in docs/images/logo.png, a copy of assets/Network_Toolkit_Icon.png); the standard file was updated to the shared version.
+
 ---
 
 # Earlier releases
