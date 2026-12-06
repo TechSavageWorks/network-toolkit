@@ -337,7 +337,13 @@ func (p *diagPage) commandBar() *ui.Box {
 	p.tLabel = &ui.Label{Text: "Current target", Size: 9, Tone: ui.ToneFaint, Upper: true, Spacing: 0.9}
 	p.tValue = &ui.Label{Text: "", Size: 12, Weight: ui.WeightSemibold, Mono: true, Tone: ui.ToneText}
 	p.tMeta = &ui.Label{Text: "", Size: 10, Tone: ui.ToneMuted}
-	target := ui.VBox(2, p.tLabel, p.tValue, p.tMeta)
+	// .tool-command-target: line-height 1.4, the inline label on a 13 px
+	// line, the summary and the meta (margin-top 2) as blocks.
+	p.tLabel.LineHeight = 13 * 1.4 / 9
+	p.tValue.LineHeight, p.tMeta.LineHeight = 1.4, 1.4
+	meta := ui.VBox(0, p.tMeta)
+	meta.Style.Padding = ui.Insets{Top: 2}
+	target := ui.VBox(0, p.tLabel, p.tValue, meta)
 	target.Grow, target.MinW = 1, 90
 	p.cfgTab = newXbtn("Configuration", "", "tab", 11, 9, 29, func() { p.setView("configuration") })
 	p.resTab = newXbtn("Results", "", "tab", 11, 9, 29, func() { p.setView("results") })
