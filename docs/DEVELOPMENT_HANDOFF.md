@@ -1,10 +1,10 @@
-# v1.21.131 Beta 1 - The window remembers its size and position
+# v1.21.131 Beta 1 - Discovery rows and scroll bars match Classic
 
-The native window reopens at its last size and position (maximized when it was) after a restart or update, sharing Classic's `Network_Toolkit.window.json`; Send to Text Editor names documents after the terminal and content. See CHANGELOG.md.
+Discovery rows use Classic's padding and show the Vendor and Model source line; thin scroll bars are 10 px with Classic's stable gutter in the results area, dialog bars 15 px. See CHANGELOG.md.
 
 Release channel: `beta` (unchanged).
 
-Known limits: checked with a real Win32 window in hosted CI, not yet on the owner's machine.
+Known limits: not yet confirmed on the owner's machine.
 
 # v1.21.130 Beta 1 - Smooth update progress in the native interface
 

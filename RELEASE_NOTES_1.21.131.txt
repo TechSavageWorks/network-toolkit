@@ -2,10 +2,12 @@ Network Toolkit 1.21.131
 
 ## What's New
 
-- The app now remembers its window size and position. It reopens where you left it after a restart or an update, maximized if it was maximized.
-- Text sent from the Terminal to the Text Editor opens in a document named after the terminal and its content.
+- Network discovery results in the new interface now look like Classic: rows have the same height, and Vendor and Model show their source line ("Reported by device", "IEEE registry") under the value.
+- Scroll bars in the new interface are the same width as Classic's.
+- In the Terminal, Auto pager, Auto scroll and Review paste are back at the right end of the console bar, and move to a second line only when the window is too narrow, as in Classic.
 
 ## Additional Details
 
-- The new interface keeps its window in the same file as Classic. The file is saved when you finish moving or resizing the window, when you maximize or restore it, when it closes and when Windows shuts down. A window saved on a monitor that is no longer connected opens on the nearest screen.
+- Discovery cells use Classic's 7 px padding, leave the same room for the copy button, and keep the results area's scroll bar space reserved as Classic does.
+- Thin scroll bars are 10 px and dialog scroll bars 15 px, as measured in Microsoft Edge on Windows.
 - Saved targets, connection profiles, credential vault, macros, unsaved documents, sessions and settings are kept.
