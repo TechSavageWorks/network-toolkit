@@ -10,3 +10,5 @@ Classic is the reference implementation. For each operation verify the output by
 | Terminal interactions and wider app | Tracked separately; no release, settings, transport or credential changes from this checkpoint. | Check both modes in light/dark and normal/split/detached layouts; cover terminal gestures, navigation and settings, Editor, file transfer, remaining utility workflows, and error states before calling parity complete. |
 
 The host accepts only an OS file-drop event in the client area and dispatches by actual hit-test, including modal isolation. This adds the previously absent ingress path; it does not establish that every reported transfer failure has the same cause.
+
+Windows test `TestWindowReceivesExplorerFormatFileDrop` sends a test-owned Explorer-format `DROPFILES` handle to the actual window and checks nonclient rejection, zoomed coordinates, Unicode paths and local fixture bytes. It does not drive Explorer itself, upload bytes to a file server, or prove transfer parity.
