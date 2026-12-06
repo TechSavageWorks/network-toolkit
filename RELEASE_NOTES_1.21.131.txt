@@ -4,6 +4,7 @@ Network Toolkit 1.21.131
 
 - Network discovery results in the new interface now look like Classic: rows have the same height, and Vendor and Model show their source line ("Reported by device", "IEEE registry") under the value.
 - Scroll bars in the new interface are the same width as Classic's.
+- In the Terminal, Auto pager, Auto scroll and Review paste are back at the right end of the console bar, and move to a second line only when the window is too narrow, as in Classic.
 
 ## Additional Details
 
