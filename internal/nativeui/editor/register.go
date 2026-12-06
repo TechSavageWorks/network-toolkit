@@ -2,6 +2,7 @@ package editor
 
 import (
 	"context"
+	"errors"
 	"networktoolkit/internal/nativeui/peersend"
 
 	ui "networktoolkit/internal/nativeui"
@@ -18,6 +19,7 @@ func init() {
 			e := NewEditor(EngineBackend{Client: s.Engine}, s.Post)
 			e.UsePreferences(appstate.Of(s.Engine, appstate.Poster(s.Post)).State)
 			editors[s] = e
+			e.onClosed = func(path string) { s.RecordClosed(closedEditorLocal, path) }
 			peersend.Register(s, peersend.Editor, e.peerProvider("Network Toolkit"))
 			e.attachFiles(s, false)
 			// The session keeps its documents before the close question.
@@ -31,6 +33,22 @@ func init() {
 				s.Toast("Layout restored for Text Editor.", "success")
 			})
 		},
+	})
+}
+
+// closedEditorLocal is ux-tab-recovery.js's editor-local entry: a saved
+// local file the user closed, opened again by path.
+const closedEditorLocal = "editor-local"
+
+func init() {
+	app.RegisterReopener(closedEditorLocal, func(s *app.Shell, path string) error {
+		s.Show("editor")
+		e := editors[s]
+		if e == nil {
+			return errors.New("the Text Editor is not available")
+		}
+		e.OpenPath(path)
+		return nil
 	})
 }
 

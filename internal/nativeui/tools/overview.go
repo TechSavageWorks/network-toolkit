@@ -771,7 +771,7 @@ func openOverviewCustomize(e *env) {
 	if lastCtx == nil {
 		return
 	}
-	list := ui.VBox(6)
+	list := ui.VBox(4)
 	var dlg *ui.Dialog
 	var render func()
 	render = func() {
@@ -802,7 +802,10 @@ func openOverviewCustomize(e *env) {
 				e.setOverviewLayout(&l)
 				render()
 			})
-			box.Grow = 1
+			// label.toggle-row: 10 px padding, the 16 px box 4 px in and the
+			// 13 px name 12 px after it.
+			box.Side, box.Gap, box.Height, box.FontSize = 16, 12, 42, 13
+			boxWrap := &ui.Box{Node: ui.Node{Children: []ui.Widget{box}, Grow: 1}, Axis: ui.AxisColumn, Align: ui.AlignStart, Style: ui.Style{Padding: ui.Insets{Left: 4}}}
 			move := func(d int) func() {
 				return func() {
 					l := e.overviewLayout()
@@ -819,10 +822,13 @@ func openOverviewCustomize(e *env) {
 			up.Tooltip, up.Disabled = "Move up", i == 0
 			down := ui.NewIconButton("arrowDown", "Move "+names[id]+" down", move(1))
 			down.Tooltip, down.Disabled = "Move down", i == len(l.Order)-1
-			row := ui.HBox(8, box, up, down)
+			up.Size, up.Radius, down.Size, down.Radius = 30, 6, 30, 6
+			// li.overview-customize-row: padding 4px 8px inside a 1 px border,
+			// radius 6, the move buttons 30 px with a 4 px gap.
+			row := ui.HBox(12, boxWrap, ui.HBox(4, up, down))
 			row.Align = ui.AlignCenter
 			row.StyleFn = func(x *ui.Ctx) ui.Style {
-				return ui.Style{Padding: ui.Sym(6, 10), Border: x.Theme.Line, BorderW: 1, Radius: 8, Background: x.Theme.Panel}
+				return ui.Style{Padding: ui.Sym(5, 9), Border: x.Theme.Border, BorderW: 1, Radius: 6, Background: x.Theme.Panel}
 			}
 			list.Children = append(list.Children, row)
 		}
@@ -831,10 +837,12 @@ func openOverviewCustomize(e *env) {
 		}
 	}
 	render()
-	help := &ui.Label{Text: "Choose which sections the Overview shows and their order. Network adapters and Recent activity sit side by side when they are next to each other.", Size: 11, Tone: ui.ToneMuted, Wrap: true}
+	help := helpLine("Choose which sections the Overview shows and their order. Network adapters and Recent activity sit side by side when they are next to each other.")
 	reset := ui.NewButton("Reset to default", "", ui.BtnGhost, func() { e.setOverviewLayout(nil); render() })
 	done := ui.NewButton("Done", "", ui.BtnPrimary, func() { dlg.Close() })
-	dlg = ui.NewDialog("Customize Overview", ui.VBox(12, help, list), reset, done)
+	body := ui.VBox(12, marginTop(help, 13), list)
+	body.Align = ui.AlignStretch
+	dlg = ui.NewDialog("Customize Overview", body, reset, done)
 	dlg.Show(lastCtx)
 }
 

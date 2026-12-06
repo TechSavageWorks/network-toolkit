@@ -58,7 +58,11 @@ type settingsDialog struct {
 
 // settingRow is .setting-row: a title and description beside a control.
 func settingRow(title, desc string, control ui.Widget) ui.Widget {
-	text := ui.VBox(3, ui.Text(title, 12, ui.WeightSemibold, ui.ToneText), &ui.Label{Text: desc, Size: 11, Tone: ui.ToneMuted, Wrap: true, LineHeight: 1.5})
+	text := ui.VBox(3, ui.Text(title, 12, ui.WeightSemibold, ui.ToneText), &ui.Label{Text: desc, Size: 10, Tone: ui.ToneMuted, Wrap: true, LineHeight: 1.5})
+	// .setting-row select{max-width:155px} at the settings dialog's 32 px.
+	if sel, ok := control.(*ui.Select); ok {
+		sel.FixedW, sel.Height = 155, 32
+	}
 	text.Align = ui.AlignStretch
 	r := &settingRowW{text: text, control: control}
 	r.Children = []ui.Widget{text}
@@ -133,7 +137,7 @@ func (r *settingRowW) Paint(x *ui.Ctx, c ui.Canvas) {
 
 func (r *settingRowW) Event(x *ui.Ctx, e *ui.Event) bool { return false }
 
-func h3(text string) *ui.Label { return ui.Text(text, 14, ui.WeightBold, ui.ToneText) }
+func h3(text string) *ui.Label { return ui.Text(text, 13, ui.WeightBold, ui.ToneText) }
 
 func stack(gap float64, kids ...ui.Widget) *ui.Box {
 	b := ui.VBox(gap, kids...)
@@ -173,7 +177,7 @@ func (e *env) openAppSettings(category string) {
 		b.Left = true
 		s.buttons[key] = b
 		nav.Children = append(nav.Children, b)
-		sec := stack(0, marginBottom(h3(name), 10))
+		sec := stack(0, h3(name))
 		s.sections[key] = sec
 		content.Children = append(content.Children, sec)
 	}
@@ -202,6 +206,10 @@ func (e *env) openAppSettings(category string) {
 	layout.Align = ui.AlignStart
 	s.dlg = ui.NewDialog("App settings", withMinH(layout, 280), ui.NewButton("Done", "", ui.BtnPrimary, func() { s.dlg.Close() }))
 	s.dlg.Wide = true
+	// .modal:has(#settingsTheme) .modal-body{padding:14px 16px}, with the
+	// empty .form-stack's 18 px margin above the layout.
+	s.dlg.SetPadding(ui.Insets{Top: 32, Right: 16, Bottom: 14, Left: 16}, ui.Sym(14, 20))
+	s.dlg.BodyMaxH = func(h float64) float64 { return math.Min(h*0.72, 780) }
 	s.dlg.OnClose = func() {
 		if openSettings == s {
 			openSettings = nil
@@ -213,6 +221,36 @@ func (e *env) openAppSettings(category string) {
 	s.loadStorage()
 	s.loadVendor()
 	e.updater().load(false)
+}
+
+// settingsNotice is .notice inside the settings dialog (padding 8px 10px
+// inside its 1 px border).
+func settingsNotice(n *noticeW) *noticeW {
+	n.padY, n.padX = 9, 11
+	return n
+}
+
+// settingsGrid is .data-grid inside the settings dialog (.data-item
+// padding 8px 10px).
+func settingsGrid(g *kvGrid) *kvGrid {
+	g.PadY, g.PadX, g.MarginB = 8, 10, 9
+	for _, v := range g.vals {
+		v.LineHeight = 1.5
+	}
+	return g
+}
+
+// toggleRow is label.toggle-row: the checkbox beside a 12 px title over a
+// 10 px description (padding 6px 0, 9 px gap).
+func toggleRow(cb *ui.Checkbox, desc string) *ui.Box {
+	text := &ui.Label{Text: desc, Size: 10, Tone: ui.ToneMuted, Wrap: true, LineHeight: 1.45}
+	// The box keeps input's 4 px left margin; the text starts 24 px in.
+	cb.Side, cb.Gap, cb.Height = 13, 7, 18
+	box := &ui.Box{Node: ui.Node{Children: []ui.Widget{cb}}, Axis: ui.AxisColumn, Align: ui.AlignStart, Style: ui.Style{Padding: ui.Insets{Left: 4, Top: 2}}}
+	col := ui.VBox(3, box, &ui.Box{Node: ui.Node{Children: []ui.Widget{text}}, Axis: ui.AxisColumn, Align: ui.AlignStretch, Style: ui.Style{Padding: ui.Insets{Left: 24}}})
+	col.Align = ui.AlignStretch
+	col.Style.Padding = ui.Sym(6, 0)
+	return col
 }
 
 func marginBottom(w ui.Widget, px float64) *ui.Box {
@@ -317,10 +355,16 @@ func (s *settingsDialog) buildGeneral() {
 	e := s.e
 	label := ui.NewTextField("Client, location or ticket number", func(v string) { e.app.State.Set("reportLabel", v) })
 	label.SetValue(e.app.State.String("reportLabel", ""))
-	label.Height, label.FontSize = 32, 12
+	label.Height, label.FontSize, label.Clear = 32, 13, true
+	// The page lists Interface first in General (#settingsInterfaceMode).
+	mode := ui.NewSelect([]ui.Option{{Value: "native", Text: "Native"}, {Value: "classic", Text: "Classic"}}, e.interfaceMode(), func(v string) {
+		e.app.State.Set("interfaceMode", v)
+	})
+	mode.FixedW = 120
 	kids := []ui.Widget{
+		settingRow("Interface", "Native draws the app directly with Windows and needs neither WebView2 nor a browser. Classic is the previous screen, which uses WebView2 or a browser window. A change applies the next time Network Toolkit starts.", mode),
 		formField("Default report label", label, ""),
-		marginTop(notice("", "info", "", "Preferences, saved targets, and connection profiles are stored in the app data folder. Diagnostic results stay in the current session until you export them."), 2),
+		settingsNotice(notice("", "info", "", "Preferences, saved targets, and connection profiles are stored in the app data folder. Diagnostic results stay in the current session until you export them.")),
 	}
 	if raw, ok := e.app.Status["storageWritable"]; ok && string(raw) == "false" {
 		kids = append(kids, marginTop(notice("warn", "alert", "", "The app data folder is not writable. Settings may not persist. Choose a writable data location below."), 12))
@@ -332,8 +376,10 @@ func (s *settingsDialog) buildGeneral() {
 	computer := orText(e.app.System.Hostname, "Offline")
 	osName := orText(e.statusString("os"), orText(e.app.System.OS, "Offline"))
 	arch := orText(e.statusString("arch"), orText(e.app.System.Arch, "Not available"))
-	kids = append(kids, marginTop(s.storage, 18), marginTop(s.vendor, 18),
-		marginTop(kvGridOf([][2]string{{"Version", orText(e.statusString("version"), e.shell.Version)}, {"Computer", computer}, {"Operating system", osName}, {"Architecture", arch}}), 18))
+	// #storageSettings and #vendorSettings: margin 8px 0; the system grid
+	// follows the vendor section's bottom margin.
+	sys := settingsGrid(kvGridOf([][2]string{{"Version", orText(e.statusString("version"), e.shell.Version)}, {"Computer", computer}, {"Operating system", osName}, {"Architecture", arch}}))
+	kids = append(kids, marginTop(s.storage, 8), marginTop(s.vendor, 8), marginTop(sys, 8))
 	s.sections["general"].Children = append(s.sections["general"].Children, kids...)
 }
 
@@ -397,12 +443,7 @@ func (s *settingsDialog) buildAppearance() {
 	theme.FixedW = 120
 	accent := s.accentPicker()
 	sec := s.sections["appearance"]
-	mode := ui.NewSelect([]ui.Option{{Value: "native", Text: "Native"}, {Value: "classic", Text: "Classic"}}, e.interfaceMode(), func(v string) {
-		e.app.State.Set("interfaceMode", v)
-	})
-	mode.FixedW = 120
 	sec.Children = append(sec.Children, settingRow("Appearance", "Choose a neutral dark or light interface.", theme),
-		settingRow("Interface", "Native draws the app directly with Windows. Classic is the previous screen, which uses WebView2 or a browser window. A change applies the next time Network Toolkit starts.", mode),
 		s.uiScaleRow(), accent, s.timeSettings())
 }
 
@@ -453,7 +494,8 @@ func (s *settingsDialog) accentPicker() ui.Widget {
 			setAccent(strings.ToLower(p.Hex))
 		}
 	})
-	hex.Mono, hex.FontSize, hex.Height, hex.FixedW = true, 11, 30, 105
+	// The accent hex field: 32 px, padding 6px 36px 6px 8px with a Clear button.
+	hex.Mono, hex.FontSize, hex.Height, hex.FixedW, hex.Clear, hex.Pad = true, 11, 32, 105, true, 9
 	hex.SetValue(e.currentAccent())
 	accentControls.button, accentControls.hex = btn, hex
 	def := smallBtn("Default", "", "ghost", func() { setAccent("") })
@@ -465,7 +507,7 @@ func (s *settingsDialog) accentPicker() ui.Widget {
 		c := c
 		col := ui.Hex(c)
 		holder := &ui.Box{}
-		f := &ui.Fixed{Node: ui.Node{FixedW: 30, FixedH: 21}}
+		f := &ui.Fixed{Node: ui.Node{FixedW: 30, FixedH: 29}}
 		holder.Children = []ui.Widget{f}
 		holder.Focusable, holder.Cursor, holder.Tooltip, holder.Label = true, ui.CursorHand, "Use "+c, "Use accent "+c
 		f.PaintFn = func(x *ui.Ctx, cv ui.Canvas, r ui.Rect) {
@@ -592,12 +634,12 @@ func (s *settingsDialog) timeSettings() ui.Widget {
 			saved := map[string]any{}
 			e.app.State.Get("resultTimePreferences", &saved)
 			setTimePreferences(draft)
-			preview.Text = "Preview: " + formatTime(time.Now(), true, false)
+			preview.Text = formatTime(time.Now(), true, false)
 			if !save {
 				setTimePreferences(saved)
 			}
 		} else {
-			preview.Text = "Preview: Enter a valid timezone to preview it."
+			preview.Text = "Enter a valid timezone to preview it."
 		}
 		if save && valid {
 			e.app.State.Set("resultTimePreferences", draft)
@@ -611,10 +653,24 @@ func (s *settingsDialog) timeSettings() ui.Widget {
 	zone.OnChange = func(string) { update(false) }
 	zone.OnEnter = func() { update(true) }
 	update(false)
-	grid := &Grid{Cols: []GridCol{{Fr: 1}, {Fr: 1}}, Gap: 12}
+	// The two fields sit in a .data-grid: a 1 px line border, two equal
+	// columns without a gap and a 9 px bottom margin.
+	clockSel.Height, modeSel.Height = 32, 32
+	grid := &Grid{Cols: []GridCol{{Fr: 1}, {Fr: 1}}}
 	grid.Children = []ui.Widget{formField("Clock format", clockSel, ""), formField("Display timezone", modeSel, "")}
-	box := stack(10, h3("Timestamps"), grid, zoneField, preview, helpLine("Used for result lists, graph details and reports."))
-	box.Style.Padding = ui.Insets{Top: 14, Bottom: 14}
+	framed := &ui.Box{Node: ui.Node{Children: []ui.Widget{grid}}, Axis: ui.AxisColumn, Align: ui.AlignStretch}
+	framed.StyleFn = func(x *ui.Ctx) ui.Style {
+		return ui.Style{Padding: ui.Uniform(1), Border: x.Theme.Line, BorderW: 1, Radius: 8}
+	}
+	// .help-line: 11 px faint with the preview itself in 12 px mono.
+	previewRow := ui.HBox(4, &ui.Label{Text: "Preview:", Size: 11, Tone: ui.ToneFaint, Wrap: true, LineHeight: 1.6}, preview)
+	previewRow.Align = ui.AlignCenter
+	preview.Size, preview.Tone, preview.LineHeight = 12, ui.ToneFaint, 1.6
+	// .section-title (22 px above, 12 below), then .form-stack's 10 px gaps
+	// and each .help-line's own 13 px margin.
+	box := stack(0, h3("Timestamps"), marginTop(marginBottom(framed, 9), 12), marginTop(zoneField, 10),
+		marginTop(previewRow, 23), marginTop(helpLine("Used for result lists, graph details and reports."), 23))
+	box.Style.Padding = ui.Insets{Top: 22, Bottom: 14}
 	return box
 }
 
@@ -682,11 +738,12 @@ func (s *settingsDialog) loadStorage() {
 
 func (s *settingsDialog) renderStorage() {
 	e := s.e
-	kids := []ui.Widget{ui.Text("App data location", 11, ui.WeightSemibold, ui.ToneText), marginTop(helpLine("Preferences, saved targets and connections, trusted SSH keys, vendor updates, window positions, and browser cache use the app data folder."), 6)}
+	// .data-section>h3 (11 px, 8 px below) then .help-line's 13 px margin.
+	kids := []ui.Widget{ui.Text("App data location", 11, ui.WeightBold, ui.ToneMuted), marginTop(helpLine("Preferences, saved targets and connections, trusted SSH keys, vendor updates, window positions, and browser cache use the app data folder."), 13)}
 	info := storageUI.info
 	online := e.app.Jobs.Online()
 	if info == nil {
-		kids = append(kids, marginTop(helpLine(orText(storageUI.err, "Loading data location...")), 6))
+		kids = append(kids, marginTop(helpLine(orText(storageUI.err, "Loading data location...")), 13))
 		s.storage.Children = kids
 		return
 	}
@@ -698,11 +755,9 @@ func (s *settingsDialog) renderStorage() {
 	if info.RestartRequired {
 		items = append(items, [2]string{"Next launch", orText(info.NextRootDir, info.DefaultDir)})
 	}
-	grid := kvGridOf(items)
-	grid.Compact = true
-	kids = append(kids, marginTop(grid, 8))
+	kids = append(kids, settingsGrid(kvGridOf(items)))
 	if info.Explicit {
-		kids = append(kids, marginTop(notice("info", "info", "", "This run uses an explicit data directory. Relaunch without the directory override to change the default location."), 2))
+		kids = append(kids, settingsNotice(notice("info", "info", "", "This run uses an explicit data directory. Relaunch without the directory override to change the default location.")))
 	}
 	path := ui.NewTextField(orText(info.DefaultDir, "Full folder path"), func(v string) { storageUI.draft = &v })
 	draft := orText(info.NextRootDir, info.RootDir)
@@ -710,16 +765,20 @@ func (s *settingsDialog) renderStorage() {
 		draft = *storageUI.draft
 	}
 	path.SetValue(draft)
-	path.Height, path.FontSize, path.ReadOnly = 32, 12, disabled
+	path.Height, path.FontSize, path.ReadOnly, path.Clear = 32, 13, disabled, true
 	copyBox := ui.NewCheckbox("Copy current saved settings", storageUI.copy, func(v bool) { storageUI.copy = v })
 	copyBox.Disabled = disabled
-	copyRow := stack(3, copyBox, &ui.Label{Text: "Copies profiles, trusted keys, vendor updates, window positions, and Text Editor tabs kept for the next launch. Existing app files at the destination are not overwritten. Live browser cache is not copied.", Size: 11, Tone: ui.ToneMuted, Wrap: true, LineHeight: 1.45})
-	copyRow.Style.Padding = ui.Sym(6, 0)
 	apply := smallBtn(onOff(storageUI.busy, "Applying...", "Apply for next launch"), "", "default", func() { s.applyStorage(false, path.Value) })
 	def := smallBtn("Use default location", "", "ghost", func() { s.applyStorage(true, "") })
 	apply.Disabled, def.Disabled = disabled, disabled
-	kids = append(kids, marginTop(formField("Data folder for the next launch", path, "Use a full folder path. The running workspace stays in its current location until the app restarts."), 10),
-		copyRow, ui.HBox(8, apply, def))
+	// .field.mt's 10 px margin collapses with the grid's 9 px one.
+	fieldTop := 1.0
+	if info.Explicit {
+		fieldTop = 10
+	}
+	kids = append(kids, marginTop(formField("Data folder for the next launch", path, "Use a full folder path. The running workspace stays in its current location until the app restarts."), fieldTop),
+		toggleRow(copyBox, "Copies profiles, trusted keys, vendor updates, window positions, and Text Editor tabs kept for the next launch. Existing app files at the destination are not overwritten. Live browser cache is not copied."),
+		ui.HBox(10, apply, def))
 	if storageUI.err != "" {
 		kids = append(kids, marginTop(notice("warn", "alert", "", storageUI.err), 10))
 	}
@@ -732,7 +791,7 @@ func (s *settingsDialog) renderStorage() {
 	}
 	del := smallBtn("Delete data and close", "", "danger", func() { s.confirmDeleteStorage() })
 	del.Disabled = !online || storageUI.busy || storageUI.deleting
-	kids = append(kids, marginTop(settingRow("Delete stored app data", "Closes the app, then removes its saved data and cache from the current data folder.", del), 6))
+	kids = append(kids, settingRow("Delete stored app data", "Closes the app, then removes its saved data and cache from the current data folder.", del))
 	s.storage.Children = kids
 	if lastCtx != nil {
 		lastCtx.Invalidate()
@@ -877,7 +936,8 @@ func (s *settingsDialog) renderVendor() {
 	if data != nil {
 		head.Children = append(head.Children, pill("plain", onOff(data.Bundled, "Bundled database", "Updated database")))
 	}
-	kids := []ui.Widget{marginBottom(head, 10), helpLine("Offline IEEE MAC vendor data. Database updates run only when requested.")}
+	// .section-title: margin 4px 0 10px.
+	kids := []ui.Widget{marginBottom(marginTop(head, 4), 10), helpLine("Offline IEEE MAC vendor data. Database updates run only when requested.")}
 	if data != nil {
 		entries := "Not reported"
 		if data.Entries != nil {
@@ -889,7 +949,7 @@ func (s *settingsDialog) renderVendor() {
 		} else if data.Bundled {
 			last = "Bundled with this release"
 		}
-		kids = append(kids, marginTop(kvGridOf([][2]string{{"Source", orText(data.Source, "Not reported")}, {"Source date", orText(data.SourceDate, "Not reported")}, {"Entries", entries}, {"Last updated", last}}), 12))
+		kids = append(kids, marginTop(settingsGrid(kvGridOf([][2]string{{"Source", orText(data.Source, "Not reported")}, {"Source date", orText(data.SourceDate, "Not reported")}, {"Entries", entries}, {"Last updated", last}})), 10))
 	} else {
 		kids = append(kids, helpLine(onOff(unavailable, "Open the executable to inspect or update the database.", "Loading vendor database status...")))
 	}
@@ -909,7 +969,7 @@ func (s *settingsDialog) renderVendor() {
 	reset.Disabled = unavailable || busy || data != nil && data.Bundled
 	row := ui.HBox(6, upd, imp, reset)
 	row.Wrap = true
-	kids = append(kids, row, helpLine("Refresh neighbors or run a new scan to use changed vendor data. Existing results remain the recorded snapshot."))
+	kids = append(kids, row, marginTop(helpLine("Refresh neighbors or run a new scan to use changed vendor data. Existing results remain the recorded snapshot."), 13))
 	s.vendor.Children = kids
 	if lastCtx != nil {
 		lastCtx.Invalidate()

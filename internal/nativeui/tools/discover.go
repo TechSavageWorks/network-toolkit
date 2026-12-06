@@ -1253,6 +1253,25 @@ func (w *discoverWorkspace) build() {
 		{ID: "time", Name: "Recorded (" + timeZoneLabel() + ")", Type: "date", Mono: true, Value: func(r any) any { return recordedTime(r.(*discoverRow).o) },
 			Text: func(r any) string { return timeCell(recordedTime(r.(*discoverRow).o), true) }},
 	}
+	// value-copy.js gives every value cell its copy control, the address
+	// (beside its device icon) and the response included.
+	for i := range cols {
+		c := cols[i]
+		if c.ID == "time" {
+			continue
+		}
+		cols[i].Copy = func(row any) string {
+			t := c.text(row)
+			if c.Pill != nil {
+				_, t = c.Pill(row)
+			}
+			if valueCopyable(c.Name, t) {
+				return t
+			}
+			return ""
+		}
+		cols[i].CopyAtEnd = true
+	}
 	visible := e.discoverColumns()
 	var shown []ListCol
 	for _, c := range cols {
@@ -1702,7 +1721,7 @@ func (w *discoverWorkspace) toolbar(f listPref) ui.Widget {
 		w.refresh()
 	})
 	reset.Label = "Reset filters, sorting and address view"
-	tools := ui.HBox(6, seg, colBtn, reset)
+	tools := ui.HBox(6, seg, w.savedFilters(), colBtn, reset)
 	tools.Align, tools.Wrap = ui.AlignCenter, true
 	bar := ui.VBox(10, filters, tools)
 	bar.Align = ui.AlignStretch
@@ -2160,8 +2179,17 @@ func (p *discoverPane) detail() []ui.Widget {
 		return b
 	}
 	all := detailButton("All tools", "settings", func() { e.entryDetails(en) })
-	conn := ui.HBox(6, connect("ssh", "lock", "SSH"), connect("telnet", "terminal", "Telnet"), all)
-	conn.Wrap = true
+	buttons := ui.HBox(6, connect("ssh", "lock", "SSH"), connect("telnet", "terminal", "Telnet"), all)
+	buttons.Wrap = true
+	// .device-open-actions: three columns, 5 px apart, 5 px below.
+	tiles := &Grid{Cols: []GridCol{{Fr: 1}, {Fr: 1}, {Fr: 1}}, Gap: 5}
+	for _, p := range []string{"http", "https", "rdp"} {
+		p := p
+		l := en.launch(p)
+		ok, reason := e.launchAllowed(l)
+		tiles.Children = append(tiles.Children, paneLaunchTile(l, ok, reason, func() { e.openConnection(en, p) }))
+	}
+	conn := stack(5, buttons, tiles)
 	var diags []ui.Widget
 	for _, t := range [][2]string{{"ping", "Ping"}, {"trace", "Trace route"}, {"identify", "Read device details"}} {
 		t := t

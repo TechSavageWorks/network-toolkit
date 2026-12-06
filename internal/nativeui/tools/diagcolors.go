@@ -92,7 +92,8 @@ func (e *env) diagnosticColors() {
 	palRow.StyleFn = func(x *ui.Ctx) ui.Style {
 		return ui.Style{Padding: ui.Sym(4, 6), Background: x.Theme.Panel2, Radius: 5}
 	}
-	kids := []ui.Widget{helpLine("Controls result severity and graphs across diagnostics. Choose a complete palette or customize individual colors."), palRow}
+	// p.help-line: margin 13px 0 4px.
+	kids := []ui.Widget{marginBottom(marginTop(helpLine("Controls result severity and graphs across diagnostics. Choose a complete palette or customize individual colors."), 13), 4), palRow}
 	cur := e.diagColors()
 	for _, k := range appstate.DiagnosticColorKeys {
 		k := k
@@ -121,7 +122,8 @@ func (e *env) diagnosticColors() {
 				change(k, v)
 			}
 		})
-		hex.Mono, hex.FontSize, hex.Height, hex.FixedW, hex.Clear = true, 11, 30, 84, true
+		// .diagnostic-hex: padding 6px 32px 6px 4px inside its 1 px border.
+		hex.Mono, hex.FontSize, hex.Height, hex.FixedW, hex.Clear, hex.Pad = true, 11, 30, 84, true, 5
 		hex.Label = label + " hex code"
 		hex.SetValue(cur[k])
 		lines[k] = &line{btn, hex}
@@ -161,7 +163,7 @@ func (e *env) diagnosticColors() {
 func diagSwatch(c string, pick func(string)) ui.Widget {
 	col := ui.Hex(c)
 	holder := &ui.Box{}
-	f := &ui.Fixed{Node: ui.Node{FixedW: 30, FixedH: 21}}
+	f := &ui.Fixed{Node: ui.Node{FixedW: 30, FixedH: 29}}
 	holder.Children = []ui.Widget{f}
 	holder.Focusable, holder.Cursor, holder.Tooltip, holder.Label = true, ui.CursorHand, "Apply "+c, "Choose "+c
 	f.PaintFn = func(x *ui.Ctx, cv ui.Canvas, r ui.Rect) {

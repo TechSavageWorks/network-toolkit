@@ -107,9 +107,14 @@ func (e *env) paletteCatalog() []app.Command {
 		}})
 	}
 	out = append(out,
-		app.Command{Label: "Keyboard shortcuts and help", Group: "Application", Shortcut: "F1", Run: func() { e.openPalette("help") }},
+		app.Command{Label: "Keyboard shortcuts and help", Group: "Application", Shortcut: "F1", Run: func() { e.openPalette("help") }})
+	if e.shell.OnWelcome != nil {
+		out = append(out, app.Command{Label: "Welcome and quick starts", Group: "Application", Keywords: "getting started first run guide", Run: e.shell.OnWelcome})
+	}
+	out = append(out,
 		app.Command{Label: "Search tools and commands", Group: "Application", Shortcut: "Ctrl+Shift+P", Run: func() { e.openPalette("commands") }},
 		app.Command{Label: "App settings", Group: "Application", Run: func() { e.openAppSettings("") }},
+		app.Command{Label: "Reopen recently closed tab", Group: "Application", Shortcut: "Ctrl+Shift+T", Run: func() { e.shell.ReopenClosed() }},
 		app.Command{Label: "Update settings / Check for updates", Group: "Application", Keywords: "update manually", Run: func() { e.openAppSettings("updates") }},
 		app.Command{Label: "Switch light/dark theme", Group: "Application", Run: func() {
 			if e.shell.OnTheme != nil {
@@ -246,7 +251,7 @@ func (e *env) openPalette(mode string) {
 	var body ui.Widget
 	if mode == "commands" {
 		p.input = ui.NewTextField("Find a tool or action…", func(string) { p.selected = 0; e.renderPalette() })
-		p.input.Height, p.input.FontSize, p.input.Clear = 46, 14, true
+		p.input.Height, p.input.FontSize, p.input.Clear = 44, 14, true
 		p.input.Label = "Search tools and actions"
 		p.input.OnEnter = func() {
 			if p.selected < len(p.items) {
@@ -255,11 +260,16 @@ func (e *env) openPalette(mode string) {
 		}
 		p.list = stack(2)
 		p.scroll = ui.NewScroll(p.list)
+		// .ux-command-results{max-height:min(55vh,490px)}
 		p.scroll.MaxH = 490
+		if h := lastCtx.WindowSize().H; h > 0 {
+			p.scroll.MaxH = math.Min(490, math.Floor(h*0.55))
+		}
 		footer := ui.Text("Arrow keys to choose • Enter to open • Esc to close", 11, ui.WeightNormal, ui.ToneMuted)
 		fb := stack(0, footer)
 		fb.StyleFn = func(x *ui.Ctx) ui.Style {
-			return ui.Style{Padding: ui.Sym(10, 18), Border: x.Theme.Line, BorderW: 1, BorderSides: ui.Sides(true, false, false, false)}
+			// .ux-command-footer: padding 9px 16px under a 1 px line.
+			return ui.Style{Padding: ui.Insets{Top: 10, Right: 16, Bottom: 9, Left: 16}, Border: x.Theme.Line, BorderW: 1, BorderSides: ui.Sides(true, false, false, false)}
 		}
 		in := stack(0, p.input)
 		in.Style.Padding = ui.Sym(15, 15)
@@ -275,25 +285,40 @@ func (e *env) openPalette(mode string) {
 			rows = append(rows, app.HelpRow{Group: r[0], Keys: r[1], Text: r[2]})
 		}
 		for _, r := range append(rows, app.HelpRows()...) {
-			desc := &ui.Label{Text: r.Group + " · " + r.Text, Size: 12, Tone: ui.ToneText, Wrap: true, LineHeight: 1.45}
+			desc := &ui.Label{Text: r.Group + " · " + r.Text, Size: 12, Tone: ui.ToneText, Wrap: true, LineHeight: 1.5}
 			text := stack(0, desc)
-			row := &settingRowW{text: text, control: kbd(r.Keys), padY: 11, center: true}
+			// .ux-help-row: padding 10px 0 over a 1 px line.
+			row := &settingRowW{text: text, control: kbd(r.Keys), padY: 10, center: true}
 			row.Children = []ui.Widget{text, row.control}
 			list.Children = append(list.Children, row)
 		}
+		// .ux-help-list: padding 8px 18px 18px, scrolling inside a dialog
+		// at most 100vh - 110px tall.
+		list.Style.Padding = ui.Insets{Top: 8, Right: 18, Bottom: 18, Left: 18}
 		sc := ui.NewScroll(list)
-		sc.MaxH = 530
+		welcomeH := 0.0
+		if e.shell.OnWelcome != nil {
+			welcomeH = 32
+		}
+		sc.MaxH = 531
+		if h := lastCtx.WindowSize().H; h > 0 {
+			sc.MaxH = math.Max(64, h-110-1-68-58-1-welcomeH)
+		}
 		welcome := smallBtn("Show welcome and quick starts", "", "ghost", func() {
 			p.dlg.Close()
 			if e.shell.OnWelcome != nil {
 				e.shell.OnWelcome()
 			}
 		})
-		b := stack(10, intro, sc)
+		// .ux-help-intro: padding 14px 18px 8px.
+		introBox := stack(0, intro)
+		introBox.Style.Padding = ui.Insets{Top: 14, Right: 18, Bottom: 8, Left: 18}
+		b := stack(0, introBox, sc)
 		if e.shell.OnWelcome != nil {
-			b.Children = append(b.Children, ui.HBox(0, welcome))
+			w := ui.HBox(0, ui.Spacer(), welcome, ui.Spacer())
+			w.Style.Padding = ui.Insets{Bottom: 1}
+			b.Children = append(b.Children, w)
 		}
-		b.Style.Padding = ui.Sym(14, 18)
 		body = b
 	}
 	p.dlg = ui.NewDialog(title, body)
@@ -302,7 +327,9 @@ func (e *env) openPalette(mode string) {
 	// .ux-command-overlay: padding-top clamp(34px, 9vh, 100px); a 17 px
 	// title in a 16/18 px header with a bordered Close button.
 	p.dlg.Top = func(h float64) float64 { return math.Max(34, math.Min(100, h*0.09)) }
-	p.dlg.HeadH, p.dlg.TitleSize, p.dlg.PadX = 66, 17, 18
+	// The modal's 1 px border and .ux-command-header: 16 px padding around
+	// the 35 px Close and a 1 px line.
+	p.dlg.HeadH, p.dlg.TitleSize, p.dlg.PadX = 69, 17, 18
 	p.dlg.UseCloseText("Close")
 	p.dlg.OnClose = func() {
 		if openPalette == p {
@@ -316,11 +343,12 @@ func (e *env) openPalette(mode string) {
 }
 
 func kbd(text string) ui.Widget {
-	l := ui.Text(text, 11, ui.WeightNormal, ui.ToneText)
-	l.Mono = true
+	// kbd: 11 px mono, muted, padding 4px 6px inside a 1 px border.
+	l := ui.Text(text, 11, ui.WeightNormal, ui.ToneMuted)
+	l.Mono, l.LineHeight = true, 1.45 // a 26 px key
 	b := ui.HBox(0, l)
 	b.StyleFn = func(x *ui.Ctx) ui.Style {
-		return ui.Style{Padding: ui.Sym(3, 7), Border: x.Theme.Border, BorderW: 1, Radius: 5, Background: x.Theme.Panel2}
+		return ui.Style{Padding: ui.Sym(5, 7), Border: x.Theme.Border, BorderW: 1, Radius: 5, Background: x.Theme.Panel2}
 	}
 	return b
 }

@@ -125,6 +125,10 @@ type ListConfig struct {
 	Extra func(row any) bool
 	// OnReset runs when Reset is pressed (clearing the result filters).
 	OnReset func()
+	// Saved shows the Saved filters button of a job's result list
+	// (resultControl); AfterFilter runs after one was loaded.
+	Saved       bool
+	AfterFilter func()
 	// ResetText names the Reset button ("Clear filters" while a graph's
 	// result filters are active).
 	ResetText func() string
@@ -600,6 +604,9 @@ func (e *env) dataList(cfg *ListConfig) *DataList {
 	d.reset = reset
 	d.count = ui.Text("", 10, ui.WeightNormal, ui.ToneFaint)
 	tools.Children = append(tools.Children, reset)
+	if b := e.listSavedButton(d); b != nil {
+		tools.Children = append(tools.Children, b)
+	}
 	if !cfg.Graph {
 		tools.Children = append(tools.Children, d.count)
 	}
@@ -933,7 +940,11 @@ func (t *listTable) cellWidth(x *ui.Ctx, c ListCol, row any) float64 {
 		if tx == "" {
 			tx = label(st)
 		}
-		return pillWidth(x, st, tx)
+		w := pillWidth(x, st, tx)
+		if c.Copy != nil && c.CopyAtEnd && c.Copy(row) != "" {
+			w += copyW(c)
+		}
+		return w
 	case c.Button != nil:
 		tx, _ := c.Button(row)
 		w := x.Measure(x.Theme.SansFont(11, ui.WeightSemibold), tx).W + 18 + 2
@@ -1079,6 +1090,23 @@ func (t *listTable) noteLines(x *ui.Ctx, ci int, row any) []string {
 		}
 	}
 	return out
+}
+
+// paintEndCopy is .value-copy-control at a cell's right edge: muted at
+// 65%, accent on hover.
+func (t *listTable) paintEndCopy(x *ui.Ctx, c ui.Canvas, ri, i int, rr ui.Rect, ptr ui.Point) {
+	th := x.Theme
+	br := t.copyRect(x, ri, i)
+	hot := t.hotBtn == [2]int{ri + 1, i} && x.Hovered(t)
+	ic := th.Muted.WithAlpha(0.65)
+	if hot {
+		c.FillRoundRect(br, 4, th.AccentBg)
+		c.StrokeRoundRect(br, 4, 1, th.Accent)
+		ic = th.Accent
+	} else if x.Hovered(t) && (ui.Rect{X: t.colX(i), Y: rr.Y, W: t.widths[i], H: rr.H}).Contains(ptr) {
+		ic = th.Muted
+	}
+	drawIcon(c, "copy", ui.Rect{X: br.X + 4.5, Y: br.Y + 4.5, W: 13, H: 13}, ic)
 }
 
 // copyRect is the copy button of a Copy cell.
@@ -1297,6 +1325,9 @@ func (t *listTable) Paint(x *ui.Ctx, c ui.Canvas) {
 					tx = label(st)
 				}
 				paintPill(x, c, ui.Rect{X: cell.X, Y: cell.Y, W: pillWidth(x, st, tx), H: 24.5}, st, tx)
+				if col.Copy != nil && col.CopyAtEnd && col.Copy(row) != "" {
+					t.paintEndCopy(x, c, ri, i, rr, ptr)
+				}
 				if col.Notes != nil {
 					_, bad := col.Notes(row)
 					nf, tone := th.SansFont(10, ui.WeightNormal), th.Muted
@@ -1367,16 +1398,7 @@ func (t *listTable) Paint(x *ui.Ctx, c ui.Canvas) {
 					br := t.copyRect(x, ri, i)
 					hot := t.hotBtn == [2]int{ri + 1, i} && x.Hovered(t)
 					if col.CopyAtEnd {
-						// .value-copy-control: muted at 65%, accent on hover.
-						ic := th.Muted.WithAlpha(0.65)
-						if hot {
-							c.FillRoundRect(br, 4, th.AccentBg)
-							c.StrokeRoundRect(br, 4, 1, th.Accent)
-							ic = th.Accent
-						} else if x.Hovered(t) && (ui.Rect{X: t.colX(i), Y: rr.Y, W: t.widths[i], H: rr.H}).Contains(ptr) {
-							ic = th.Muted
-						}
-						drawIcon(c, "copy", ui.Rect{X: br.X + 4.5, Y: br.Y + 4.5, W: 13, H: 13}, ic)
+						t.paintEndCopy(x, c, ri, i, rr, ptr)
 						continue
 					}
 					ic := th.Muted

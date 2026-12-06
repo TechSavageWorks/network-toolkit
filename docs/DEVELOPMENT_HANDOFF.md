@@ -1,3 +1,11 @@
+# v1.21.129 Beta 1 - Native interface matches Classic in dialogs, settings and result lists
+
+Dialogs, App settings, the command search and help sheet, Customize and the discovery details pane now use Classic's computed sizes, and Reopen recently closed tab, Welcome and quick starts, Saved filters and discovery value copy buttons are in the native interface. See CHANGELOG.md.
+
+Release channel: `beta` (unchanged).
+
+Known limits: native text is measured with GDI, which can be wider than Chromium's, so some long lines wrap a little earlier than in Classic. Not yet confirmed on the owner's machine.
+
 # v1.21.128 Beta 1 - Closing the native window ends the app
 
 The native main window and the native standalone apps now save settings and post `/api/shutdown` before their window closes, so the engine no longer keeps open editor documents as recovered ones and reopens the window. See CHANGELOG.md.

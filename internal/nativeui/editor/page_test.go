@@ -118,3 +118,25 @@ func TestTypingWithoutADocumentStartsOne(t *testing.T) {
 		t.Fatal("the document replaces the blank area")
 	}
 }
+
+// TestClosedLocalFilesAreRemembered: rememberClosedDocument records a saved
+// local file the user closed, never an untitled or unsaved one.
+func TestClosedLocalFilesAreRemembered(t *testing.T) {
+	e, _, l, _, _ := newTestEditor(t, ui.Dark)
+	var got []string
+	e.onClosed = func(p string) { got = append(got, p) }
+	path := filepath.Join(t.TempDir(), "kept.cfg")
+	if err := os.WriteFile(path, []byte("hostname lab\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e.OpenPath(path)
+	l.pump(t, func() bool { return e.active != nil && !e.active.Loading })
+	e.New()
+	l.pump(t, func() bool { return e.active != nil && !e.active.Loading && e.active.Untitled })
+	e.closeDoc(e.active)
+	e.closeDoc(e.active)
+	l.pump(t, func() bool { return len(e.docs) == 0 })
+	if len(got) != 1 || got[0] != path {
+		t.Fatalf("remembered %v", got)
+	}
+}

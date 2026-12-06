@@ -25,6 +25,27 @@ type Canvas interface {
 	PopClip()
 }
 
+// SpacedTexter is a canvas that draws a whole string with extra space after
+// every character (CSS letter-spacing) in one pass.
+type SpacedTexter interface {
+	TextSpaced(f Font, c Color, x, y float64, s string, spacing float64)
+}
+
+// TextSpaced draws s with spacing px after each character: in one pass
+// where the canvas can, so the glyphs keep the string's own placement, else
+// character by character.
+func TextSpaced(c Canvas, f Font, col Color, x, y float64, s string, spacing float64) {
+	if st, ok := c.(SpacedTexter); ok {
+		st.TextSpaced(f, col, x, y, s, spacing)
+		return
+	}
+	for _, r := range s {
+		ch := string(r)
+		c.Text(f, col, x, y, ch)
+		x += c.MeasureText(f, ch).W + spacing
+	}
+}
+
 // TextFits cuts s with an ellipsis so it fits in w, as text-overflow:ellipsis does.
 func TextFits(c Canvas, f Font, s string, w float64) string {
 	if w <= 0 || s == "" {

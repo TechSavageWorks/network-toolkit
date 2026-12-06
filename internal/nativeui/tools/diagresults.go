@@ -568,6 +568,8 @@ type noticeW struct {
 	kind, icon string
 	strong     string
 	label      *ui.Label
+	// padY and padX are the padding (11/13; 8/10 in the settings dialog).
+	padY, padX float64
 }
 
 func notice(kind, icon, strong, text string) *noticeW {
@@ -576,6 +578,7 @@ func notice(kind, icon, strong, text string) *noticeW {
 		text = strong + " " + text
 	}
 	n.label = &ui.Label{Text: strings.TrimSpace(text), Size: 11, Wrap: true, LineHeight: 1.5}
+	n.padY, n.padX = 11, 13
 	n.label.ColorFn = func(x *ui.Ctx) ui.Color { return n.fg(x) }
 	n.Children = []ui.Widget{n.label}
 	return n
@@ -615,13 +618,13 @@ func (n *noticeW) iconW() float64 {
 }
 
 func (n *noticeW) Measure(x *ui.Ctx, a ui.Size) ui.Size {
-	s := n.label.Measure(x, ui.Size{W: a.W - 26 - n.iconW(), H: math.Inf(1)})
-	return ui.Size{W: a.W, H: math.Max(s.H, 17) + 22}
+	s := n.label.Measure(x, ui.Size{W: a.W - 2*n.padX - n.iconW(), H: math.Inf(1)})
+	return ui.Size{W: a.W, H: math.Max(s.H, 17) + 2*n.padY}
 }
 
 func (n *noticeW) Layout(x *ui.Ctx, r ui.Rect) {
 	n.Bounds = r
-	n.label.Layout(x, ui.Rect{X: r.X + 13 + n.iconW(), Y: r.Y + 11, W: r.W - 26 - n.iconW(), H: r.H - 22})
+	n.label.Layout(x, ui.Rect{X: r.X + n.padX + n.iconW(), Y: r.Y + n.padY, W: r.W - 2*n.padX - n.iconW(), H: r.H - 2*n.padY})
 }
 
 func (n *noticeW) Paint(x *ui.Ctx, c ui.Canvas) {
@@ -629,7 +632,7 @@ func (n *noticeW) Paint(x *ui.Ctx, c ui.Canvas) {
 	c.FillRoundRect(n.Bounds, 8, bg)
 	c.StrokeRoundRect(n.Bounds, 8, 1, border)
 	if n.icon != "" {
-		drawIcon(c, n.icon, ui.Rect{X: n.Bounds.X + 13, Y: n.Bounds.Y + 12, W: 16, H: 16}, n.fg(x))
+		drawIcon(c, n.icon, ui.Rect{X: n.Bounds.X + n.padX, Y: n.Bounds.Y + n.padY + 1, W: 16, H: 16}, n.fg(x))
 	}
 	n.label.Paint(x, c)
 }
@@ -652,7 +655,14 @@ type kvGrid struct {
 	// Compact is the local network page's grid: no copy-button minimum
 	// height, so a one-line cell is 54 px.
 	Compact bool
+	// PadY, PadX and MarginB override .data-item's 10px 12px padding and
+	// the grid's 13 px bottom margin (8/10 and 9 in the settings dialog).
+	PadY, PadX, MarginB float64
 }
+
+func (g *kvGrid) py() float64 { return orNum(g.PadY, 10) }
+func (g *kvGrid) px() float64 { return orNum(g.PadX, 12) }
+func (g *kvGrid) mb() float64 { return orNum(g.MarginB, 13) }
 
 var (
 	reNonDataLabel  = regexp.MustCompile(`(?i)^(?:tools?|actions?|result|status|state|type|record|hop|asc|sort|controls?|options?|elapsed|duration|count|records?|rtt)$`)
@@ -684,9 +694,9 @@ func kvGridOf(items [][2]string) *kvGrid {
 // compact grid (.local-kv) puts it 1 px higher, under a 13 px label line.
 func (g *kvGrid) valTop() float64 {
 	if g.Compact {
-		return 10 + 13 + 4
+		return g.py() + 13 + 4
 	}
-	return 10 + 15 + 3
+	return g.py() + 15 + 3
 }
 
 func (g *kvGrid) copyLift() float64 {
@@ -699,7 +709,7 @@ func (g *kvGrid) copyLift() float64 {
 func (g *kvGrid) colW(w float64) float64 { return (w - 2 - 1) / 2 }
 
 func (g *kvGrid) valW(i int, cw float64) float64 {
-	w := cw - 24
+	w := cw - 2*g.px()
 	if valueCopyable(g.items[i][0], g.items[i][1]) {
 		w -= 28
 	}
@@ -709,12 +719,12 @@ func (g *kvGrid) valW(i int, cw float64) float64 {
 func (g *kvGrid) cellH(x *ui.Ctx, i int, cw float64) float64 {
 	h := g.vals[i].Measure(x, ui.Size{W: g.valW(i, cw), H: math.Inf(1)}).H
 	if g.Compact {
-		return 10 + 13 + 4 + h + 10
+		return 2*g.py() + 13 + 4 + h
 	}
 	if valueCopyable(g.items[i][0], g.items[i][1]) {
 		h = math.Max(h, 22)
 	}
-	return 10 + 15 + 3 + h + 10
+	return 2*g.py() + 15 + 3 + h
 }
 
 func (g *kvGrid) spans(i int) bool {
@@ -747,7 +757,7 @@ func (g *kvGrid) Measure(x *ui.Ctx, a ui.Size) ui.Size {
 			h++
 		}
 	}
-	return ui.Size{W: a.W, H: h + 13}
+	return ui.Size{W: a.W, H: h + g.mb()}
 }
 
 func (g *kvGrid) Layout(x *ui.Ctx, r ui.Rect) {
@@ -767,7 +777,7 @@ func (g *kvGrid) Layout(x *ui.Ctx, r ui.Rect) {
 				w = 2*cw + 1
 			}
 			g.rects = append(g.rects, ui.Rect{X: cx, Y: y, W: w, H: rh})
-			g.vals[i].Layout(x, ui.Rect{X: cx + 12, Y: y + g.valTop(), W: g.valW(i, w), H: rh - g.valTop() - 10})
+			g.vals[i].Layout(x, ui.Rect{X: cx + g.px(), Y: y + g.valTop(), W: g.valW(i, w), H: rh - g.valTop() - g.py()})
 		}
 		y += rh + 1
 	}
@@ -775,13 +785,13 @@ func (g *kvGrid) Layout(x *ui.Ctx, r ui.Rect) {
 
 func (g *kvGrid) box() ui.Rect {
 	b := g.Bounds
-	b.H -= 13
+	b.H -= g.mb()
 	return b
 }
 
 func (g *kvGrid) copyRect(i int) ui.Rect {
 	c := g.rects[i]
-	return ui.Rect{X: c.X + c.W - 12 - 22, Y: c.Y + g.valTop() - g.copyLift(), W: 22, H: 22}
+	return ui.Rect{X: c.X + c.W - g.px() - 22, Y: c.Y + g.valTop() - g.copyLift(), W: 22, H: 22}
 }
 
 func (g *kvGrid) Paint(x *ui.Ctx, c ui.Canvas) {
@@ -806,7 +816,7 @@ func (g *kvGrid) Paint(x *ui.Ctx, c ui.Canvas) {
 		if isTimeKey(lowerFirst(strings.ReplaceAll(key, " ", ""))) {
 			key = "Recorded (" + timeZoneLabel() + ")"
 		}
-		c.Text(kf, t.Faint, r.X+12, r.Y+10, ui.TextFits(c, kf, key, r.W-24))
+		c.Text(kf, t.Faint, r.X+g.px(), r.Y+g.py(), ui.TextFits(c, kf, key, r.W-2*g.px()))
 		g.vals[i].Paint(x, c)
 		if valueCopyable(g.items[i][0], g.items[i][1]) {
 			cr := g.copyRect(i)
@@ -1293,7 +1303,7 @@ func (e *env) resultListConfig(jd *jobData, name string, cols []ListCol, rowsOf 
 		Columns: cols, Rows: rf.rows, DefaultSort: defSort, DefaultDesc: desc, NoTools: noToolbar,
 		Search:  func(r any) string { b, _ := json.Marshal(r); return string(b) },
 		Results: true, Tone: func(r any) string { return rowSeverity(r, tool) },
-		Extra: rf.matches, OnReset: rf.clear}
+		Extra: rf.matches, OnReset: rf.clear, Saved: true, AfterFilter: rf.changed}
 	if !noToolbar {
 		rf.sel = ui.NewSelect(nil, "all", func(v string) {
 			p := e.resultFilter(view)
