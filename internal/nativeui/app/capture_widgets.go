@@ -24,10 +24,10 @@ type disclosure struct {
 	SummaryBorder bool
 	// SummaryBg fills the summary with --panel2 (the page's details>summary).
 	SummaryBg bool
-	Open          bool
-	OnToggle      func(open bool)
-	head          *disclosureHead
-	body          ui.Widget
+	Open      bool
+	OnToggle  func(open bool)
+	head      *disclosureHead
+	body      ui.Widget
 }
 
 type disclosureHead struct {
