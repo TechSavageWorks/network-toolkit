@@ -1,0 +1,12 @@
+Network Toolkit 1.21.122
+
+## What's New
+
+- The Text Editor colors a saved terminal session from a switch: the commands you typed, show command output (headings, tables, addresses, Up and Down) and the running configuration after it.
+- ArubaOS-Switch and ProCurve configurations color every command and their port lists, such as A1-A24,Trk1.
+
+## Additional Details
+
+- A device prompt or a show/display command line is colored as one command. Output of a show command that is not a configuration is colored as a report until the next command or configuration header: heading rows above a ---- rule, the first cell of each table row, name : value names, IPv4 addresses and prefixes, MAC addresses, numbers, and state words (up, yes, enabled, on in one color; down, no, disabled, off in a dimmer one).
+- Works the same in the native and the classic Text Editor.
+- Saved targets, connection profiles, credential vault, macros, unsaved documents, sessions and settings are kept.

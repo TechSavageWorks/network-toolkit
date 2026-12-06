@@ -51,6 +51,22 @@ and sensitive-value tails are opaque to command keyword coloring. This is not
 secret redaction: a configuration opened by its user still contains its original
 values, so avoid publishing screenshots of real configurations.
 
+**Captured CLI sessions** (a configuration saved together with the commands
+typed at the device, such as `sh run`, `sh ip route` or `sh int brief`): a line
+with a device prompt (`LAB-SW#`, `LAB-SW(config)#`) or a `show`/`display`
+command (also `sh`, `dis`) is colored as one command. A show command that is not
+a configuration (`sh run`, `show startup-config`, `display current-configuration`)
+starts **output**, colored as a report until the next command, prompt or
+configuration header (`Running configuration:`, `Building configuration...`, an
+ArubaOS-Switch `; … Configuration Editor` line): the heading rows above a `----`
+rule, the rule, the first cell of each table row, `name : value` names, IPv4
+addresses and prefixes, MAC addresses, standalone numbers, and state words
+(up, yes, enabled, on, active … in one color; down, no, disabled, off, blocking …
+in a dimmer one). In a configuration, the first lowercase word of a line is a
+command and ArubaOS-Switch port lists (`A1-A24,B3,Trk1`) are colored as names.
+The native Text Editor runs the same rules (`internal/nativeui/syntax/network.go`,
+checked against the page by `TestNetworkMatchesThePage`).
+
 Source text, whitespace, BOM, Unicode, CRLF, lone CR, tabs and control characters
 are never rewritten by detection/highlighting. XML is escaped before display and
 never parsed into a live document. Network syntax does not enable a guessed

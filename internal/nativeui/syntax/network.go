@@ -605,6 +605,8 @@ func init() {
 type cliState struct {
 	quote  rune
 	banner []rune
+	output bool // in the output of a show command
+	table  bool // below a ---- rule of that output
 }
 
 func trackQuote(s []rune, st *cliState) {
@@ -621,8 +623,86 @@ func trackQuote(s []rune, st *cliState) {
 	}
 }
 
+// Captured CLI sessions: the page's promptLine … commandWord (see
+// network-config-language.js for what each one means).
+const rePortList = `(?<![\w.\/-])(?:[A-Z]{1,2}\d{1,3}|[Tt]rk\d{1,3})(?:-(?:[A-Z]{1,2}\d{1,3}|[Tt]rk\d{1,3}))?(?:,(?:[A-Z]{1,2}\d{1,3}|[Tt]rk\d{1,3})(?:-(?:[A-Z]{1,2}\d{1,3}|[Tt]rk\d{1,3}))?)*(?![\w.\/-])`
+
 var (
-	reValues = mustRe(`["']|\b\d+(?:\.\d+){0,3}(?:\/\d+)?\b`, "")
+	rePromptLine  = mustRe(`^([\t \uFEFF]*)([A-Za-z0-9][\w.-]*(?:\([\w.\/-]*\))?[#>])(?=\s|$)([\s\S]*)$`, "")
+	reShowLine    = mustRe(`^(\s*)((?:sh|sho|show|dis|disp|display)(?=\s|$)[\s\S]*)$`, "i")
+	reShowsConfig = mustRe(`^(?:sh|sho|show|dis|disp|display)\s+(?:run|start|config|current|saved)[\w-]*(?=\s|$)`, "i")
+	reConfigTitle = mustRe(`^\s*(?:(?:running|startup|current|saved) configuration\b[^\r\n]*|building configuration\.*\s*)$`, "i")
+	reConfigEdit  = mustRe(`^\s*;[^\r\n]*(?:ProCurve|ArubaOS-Switch|Configuration Editor)`, "i")
+	reRuleRow     = mustRe(`^[\t |+]*[-=]{3,}[-=+| \t]*$`, "")
+	reTableCell   = mustRe(`^([\t ]*)(\S+(?: \S+)*?)(?=\s{2,}|\s*\||\s*$)([\s\S]*)$`, "")
+	reOutputPair  = mustRe(`^([\t ]*)([A-Za-z][^:|\r\n]*?)([\t ]*:)(?=\s|$)([\s\S]*)$`, "")
+	reOutputToken = mustRe(`(?<![\w.:\/-])(?:(?:\d{1,3}\.){3}\d{1,3}(?:\/\d{1,2})?|[0-9a-f]{6}-[0-9a-f]{6}|[0-9a-f]{4}\.[0-9a-f]{4}\.[0-9a-f]{4}|[0-9a-f]{2}(?::[0-9a-f]{2}){5}|\d+(?:\.\d+)?%?|(up|yes|enabled?|on|active|forwarding|established|full)|(down|no|disabled?|off|inactive|blocking|err-disabled|notconnect|idle))(?![\w.:\/-])`, "i")
+	reCommandWord = mustRe(`^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$`, "")
+	reIndent      = mustRe(`^([\t ]*)([\s\S]*)$`, "")
+	reLead        = mustRe(`^\s*`, "")
+	reLetter      = mustRe(`^[A-Za-z]`, "")
+)
+
+func blank(s []rune) bool { return len(strings.TrimSpace(string(s))) == 0 }
+
+func (p *painter) outputValues(s []rune) {
+	at := 0
+	for from := 0; ; {
+		m := reOutputToken.execAll(s, from)
+		if m == nil {
+			break
+		}
+		p.plain(s[at:m[0]])
+		kind := "number"
+		if m[2] >= 0 {
+			kind = "string"
+		} else if m[4] >= 0 {
+			kind = "comment"
+		}
+		p.span(kind, s[m[0]:m[1]])
+		at, from = m[1], m[1]
+	}
+	p.plain(s[at:])
+}
+
+func (p *painter) outputLine(line []rune, rows [][2][]rune, i int, st *cliState) {
+	if blank(line) {
+		st.table = false
+		p.plain(line)
+		return
+	}
+	if reRuleRow.test(line) {
+		st.table = true
+		p.span("comment", line)
+		return
+	}
+	rule := func(j int) bool { return j < len(rows) && reRuleRow.test(rows[j][0]) }
+	if !st.table && (rule(i+1) || i+1 < len(rows) && !blank(rows[i+1][0]) && rule(i+2)) {
+		m := reIndent.execAll(line, 0)
+		p.plain(line[m[2]:m[3]])
+		p.span("property", line[m[4]:m[5]])
+		return
+	}
+	if st.table {
+		if m := reTableCell.execAll(line, 0); m != nil {
+			p.plain(line[m[2]:m[3]])
+			p.span("variable", line[m[4]:m[5]])
+			p.outputValues(line[m[6]:m[7]])
+			return
+		}
+	}
+	if m := reOutputPair.execAll(line, 0); m != nil {
+		p.plain(line[m[2]:m[3]])
+		p.span("property", line[m[4]:m[5]])
+		p.plain(line[m[6]:m[7]])
+		p.outputValues(line[m[8]:m[9]])
+		return
+	}
+	p.outputValues(line)
+}
+
+var (
+	reValues = mustRe(`["']|`+rePortList+`|\b\d+(?:\.\d+){0,3}(?:\/\d+)?\b`, "")
 	reStart  = mustRe(`^([\t \uFEFF]*)([\w-]+)([\s\S]*)$`, "")
 	reSub    = mustRe(`^(\s+)([\w-]+)([\s\S]*)$`, "")
 	reField  = mustRe(`^(\s+)([a-z][\w-]*)([\s\S]*)$`, "i")
@@ -639,6 +719,11 @@ func (p *painter) values(s []rune, st *cliState) {
 			break
 		}
 		p.plain(s[at:m[0]])
+		if reLetter.test(s[m[0]:m[1]]) {
+			p.span("variable", s[m[0]:m[1]])
+			at, from = m[1], m[1]
+			continue
+		}
 		if m[1]-m[0] == 1 && isQuote(s[m[0]]) {
 			end := quoteEnd(s, m[0]+1, s[m[0]])
 			if end < 0 {
@@ -658,7 +743,15 @@ func (p *painter) values(s []rune, st *cliState) {
 
 func (p *painter) cliHighlight(text []rune) {
 	st := &cliState{}
-	lines(text, func(line, eol []rune) {
+	var rows [][2][]rune
+	lines(text, func(line, eol []rune) { rows = append(rows, [2][]rune{line, eol}) })
+	for i, row := range rows {
+		p.cliLine(row[0], row[1], rows, i, st)
+	}
+}
+
+func (p *painter) cliLine(line, eol []rune, rows [][2][]rune, i int, st *cliState) {
+	{
 		p.charge(len(eol), 0)
 		if st.banner != nil {
 			p.span("string", line)
@@ -681,13 +774,51 @@ func (p *painter) cliHighlight(text []rune) {
 			st.quote = 0
 			return
 		}
+		prompt := rePromptLine.execAll(line, 0)
+		var shown []int
+		if prompt == nil {
+			shown = reShowLine.execAll(line, 0)
+		}
+		if prompt != nil || shown != nil {
+			var typed []rune
+			if prompt != nil {
+				typed = line[prompt[6]:prompt[7]]
+				p.plain(line[prompt[2]:prompt[3]])
+				p.span("property", line[prompt[4]:prompt[5]])
+			} else {
+				typed = line[shown[4]:shown[5]]
+				p.plain(line[shown[2]:shown[3]])
+			}
+			lead := 0
+			if prompt != nil {
+				lead = reLead.execAll(typed, 0)[1]
+			}
+			p.plain(typed[:lead])
+			p.span("keyword", typed[lead:])
+			p.raw(eol)
+			verb := typed[lead:]
+			st.output = reShowLine.test(verb) && !reShowsConfig.test(verb)
+			st.table = false
+			return
+		}
+		if reConfigTitle.test(line) || st.output && reConfigEdit.test(line) {
+			st.output = false
+			p.span("comment", line)
+			p.raw(eol)
+			return
+		}
+		if st.output {
+			p.outputLine(line, rows, i, st)
+			p.raw(eol)
+			return
+		}
 		if reCommentLn.test(line) {
 			p.span("comment", line)
 			p.raw(eol)
 			return
 		}
 		m := reStart.execAll(line, 0)
-		if m == nil || !starters[strings.ToLower(string(line[m[4]:m[5]]))] {
+		if m == nil || !starters[strings.ToLower(string(line[m[4]:m[5]]))] && !reCommandWord.test(line[m[4]:m[5]]) {
 			p.plain(line)
 			p.raw(eol)
 			return
@@ -757,7 +888,7 @@ func (p *painter) cliHighlight(text []rune) {
 		}
 		p.values(rest, st)
 		p.raw(eol)
-	})
+	}
 }
 
 func runeIndex(s []rune, sub string, from int) int {

@@ -1,3 +1,11 @@
+# v1.21.122 Beta 1 - Text Editor colors captured switch sessions
+
+The network configuration lexer now colors a saved CLI session: prompts and show commands, the output of show commands as a report (headings, rules, table first cells, `name : value`, addresses, MACs, numbers, up/down states), and every lowercase command word and ArubaOS-Switch port list in the configuration. Classic and native share the rules (`TestNetworkMatchesThePage`). See docs/NETWORK_CONFIG_EDITOR.md.
+
+Release channel: `beta` (unchanged).
+
+Known limits: lexical only; output of other vendors' show commands is colored by the same generic rules (tables need a `----` rule for headings). Checked with made-up captures, not on the owner's machine.
+
 # v1.21.121 Beta 1 - The native interface matches Classic
 
 Each native page was compared with its Classic page side by side and fixed to Classic's measured fonts, widths, spacing and controls: GDI text at Chrome's weights and advances, Classic table widths with resize handles and Reset widths, Clear buttons in text areas, and page-by-page layout fixes (see CHANGELOG.md).
