@@ -196,6 +196,10 @@ jobs:
         env:
           GOTOOLCHAIN: local
         run: go test -mod=vendor ./internal/nativeui/win32 -count=1 -v
+      - name: Persist native window placement through the shared file
+        env:
+          GOTOOLCHAIN: local
+        run: go test -mod=vendor ./internal/desktop -run '^TestWindowPlacementRoundTripsThroughTheSharedFile$' -count=1 -v
       - name: Verify a cancelled shell launch closes the original Windows handle
         env:
           GOTOOLCHAIN: local

@@ -1,18 +1,41 @@
-# Unreleased integration - Late-launch handle identity check (PR #129)
+# Takeover brief (read first; updated 2026-12-06)
 
-Resumed the existing test-only PR on current main (cb0e6e3f). The cancellation test now duplicates the synthetic event before the launcher returns it, verifies that the two handles name the same object, and waits until the original no longer names that object. This distinguishes a leaked original handle from a correctly closed handle whose numeric value Windows has already reused.
+For Claude Code, ChatGPT/Codex and other development tools. Read AGENTS.md and the shared Cloud agent handoff standard first. Resume the existing PR branch, read its Resume here checkpoint, and verify the exact pushed head before editing. One writer owns each branch; the release coordinator integrates changes one at a time.
 
-Current main's ten-second scheduling allowance is retained. The duplicate is closed by the test. No production launch, elevation, UAC, credential or terminal behavior changes. Release metadata remains at 1.21.134; this change does not require a new application release on its own.
+**Current published state.** Latest beta is [1.21.134](https://github.com/TechSavageWorks/network-toolkit/releases/tag/v1.21.134), source e9bafd404ca41e15373973ba2de1165db0c6dd1b. Stable remains 1.21.90. Main also includes [PR 313](https://github.com/TechSavageWorks/network-toolkit/pull/313), the shared handoff workflow, and [PR 315](https://github.com/TechSavageWorks/network-toolkit/pull/315), the takeover brief and instructions; neither changes the application version. Repository: TechSavageWorks/network-toolkit. Older copies through 1.21.114 need a manual update once because their trusted download-owner list predates the organization move.
 
-Windows amd64 test cross-compilation passed locally with Go 1.26.11 and vendored dependencies. The existing quick windows-browser-window job now executes exactly TestTerminalShellExplicitApprovalAndLateCancellation, with a 45-second test timeout and no opt-in environment gate or skip. Missing Windows support or a failed identity check fails the test. Hosted execution of this integration is pending. The original PR recorded four passing hosted executions in November; those are historical evidence, not a current Windows result. The focused test uses a synthetic event and launch seam and does not invoke real UAC.
+**Release rules.** Existing approval to merge and publish betas remains in force. Required quick checks are check, dependency-security and windows-browser-window on the exact branch and PR head; full checks run nightly or by dispatch. Resolve real failures. Before a versioned merge, inspect current main, tags, published releases and active release work, then use the next unused version. Do not reserve future numbers, reuse a published version, or overwrite published assets. Release runs through the existing signed workflow. Physical-device acceptance is reported honestly and is not a prerequisite for an already authorized beta.
 
----
+**Current work and next steps.** The PR or issue checkpoint is the live record; historical release sections below are snapshots.
+
+- [PR 309](https://github.com/TechSavageWorks/network-toolkit/pull/309), claude/project-thread-snkwxy: native window size, position and maximize state. Integrated current main; candidate 1.21.135 also adds quick placement-file coverage and fails real-window startup errors. Previous integration Windows checks passed. Next: exact revised-head quick checks, merge if version 135 remains unused, then verify signed release.
+- [PR 312](https://github.com/TechSavageWorks/network-toolkit/pull/312), claude/project-thread-0fppd3: SFTP visibility based on server hints and requested checks, including explicit negative results. Checkpoint 381c1922 retains the released prompt sizing and passed both quick CI runs, 113 focused JavaScript tests and focused Go checks. Next: integrate latest main, choose the next unused version and release after exact-head checks. Recognized server software is only a hint; disabled SFTP is hidden after its first failed requested check.
+- [PR 314](https://github.com/TechSavageWorks/network-toolkit/pull/314), claude/project-thread-sclnmy: native cards, notices and layout spacing matching Classic. Its old 1.21.134 number is used. Next: merge current main, review both themes and relevant layouts, assign an unused version, complete draft review and release after checks.
+- [PR 320](https://github.com/TechSavageWorks/network-toolkit/pull/320), [issue 317](https://github.com/TechSavageWorks/network-toolkit/issues/317), fix/universal-highlight-contrast-current: Universal coverage and contrast are implemented. Checkpoint 1c242628 includes actual Classic/native dark/light regressions, the quoted-value fix and 2,078-line by 17-configuration parity. Forty JavaScript tests and 37 browser checks passed; baseline reproduces the missing colors. Custom colors, imported rules and remote ANSI are preserved. Next: integrate latest main and publish after exact-head release checks.
+- [Issue 318](https://github.com/TechSavageWorks/network-toolkit/issues/318), fix/native-editor-document-handover: native cross-application document ownership hand-over is being validated with sender/receiver acknowledgements and rollback. The related startup-aware timeout work remains in existing [PR 176](https://github.com/TechSavageWorks/network-toolkit/pull/176), checkpoint c1d05397. Registry tests and Windows compilation passed; affected installed-runtime evidence is under review. Keep the new native feature in a separate PR stacked on 176 until that fix lands.
+- [PR 178](https://github.com/TechSavageWorks/network-toolkit/pull/178): obsolete graph CSS removal and the regression guard are refreshed in checkpoint 35a3574a. Static guard and focused browser checks passed. Chrome 151 shows the same small restyle counts before and after; do not claim a measured speedup in that browser. Next: integrate current main, version the cleanup and release after checks.
+- [PR 129](https://github.com/TechSavageWorks/network-toolkit/pull/129): checkpoint 4fee6fb3 replaces the reusable-handle assertion with a checked kernel-object comparison, retaining the ten-second allowance. Production code is unchanged. Windows compilation passed and the exact test is now in quick Windows CI. Next: verify hosted runtime and merge this test-only change without an application version bump.
+- [PR 242](https://github.com/TechSavageWorks/network-toolkit/pull/242) is superseded by merged [PR 288](https://github.com/TechSavageWorks/network-toolkit/pull/288), released in 1.21.117. Do not merge the old native foundation. The other older drafts above are not superseded and must not be closed as stale.
+
+**Finished.** The updater's recoverable-document handling shipped in 1.21.133; prompt sizing shipped in 1.21.134. The shared Claude/Codex checkpoint workflow is merged through PR 313. Historical roadmap rows and earlier handoffs may still say pending or draft; reconcile them with actual source, PRs and releases before creating duplicate work.
+
+**Native parity and validation.** Native is the default on Windows; it must match Classic in behavior and measured layout. Sending text and moving tabs between connected editor windows already work. Cross-application ownership hand-over is the distinct missing feature in issue 318. GDI text can wrap earlier than Chromium, so review actual Windows parity output rather than assuming an SVG preview proves identical text widths. Use fictional fixtures and hosted CI, never the owner's devices or desktop. Server 2016 / Windows 10 remain the minimum supported Windows versions.
+
+**Build and handoff.** Follow AGENTS.md for focused checks and the required CI gates. Keep exact commits, commands/results, blockers and one concrete next action in each PR's Resume here section. Push reviewed checkpoints before long builds. The checkpoint workflow records pushed work only; it cannot recover local edits.
+
+# v1.21.135 Beta 1 - The window remembers its size and position
+
+The native window reopens at its last size and position (maximized when it was) after a restart or update, sharing Classic's `Network_Toolkit.window.json`. See CHANGELOG.md.
+
+Release channel: `beta` (unchanged).
+
+Validation: the integration passed hosted real-window and placement-file checks before the final handoff-only merge. The revised head still requires both quick CI runs. Startup errors fail the placement regression. The owner's machine has not been used.
 
 # v1.21.134 Beta 1 - Switch prompts start on the bottom row
 
 New connections opened through Terminal's connection form or Saved/Recent use their actual destination pane size before the device draws its first screen. Reconnect also uses the current dimensions, including changes in font size, split panes, serial controls and connection notices. Native and Classic both preserve the device's cursor positioning and terminal text.
 
-Release channel: beta. Local native terminal/emulator suites, reconnect backend tests, focused JavaScript checks and the nine-case real-browser fixture passed. The same first-connection fixtures fail against 1.21.131 because its device receives 80 by 24 instead of the visible grid. Required hosted checks and release verification are pending for this candidate.
+Release channel: beta. Local native terminal/emulator suites, reconnect backend tests, focused JavaScript checks and the nine-case real-browser fixture passed. The same first-connection fixtures fail against 1.21.131 because its device receives 80 by 24 instead of the visible grid. Both exact-head pre-merge Checks runs and merged-commit Checks passed. Release 47699043473 passed signing and exact signed Windows installer validation; all seven published assets, checksums and both owner-alias update feeds were verified. See PR 316 for links and evidence.
 
 Known limits: verified with synthetic switch sessions and application renders, not a physical switch or the owner's machine. File Transfer's separate promotion of an existing authenticated SFTP connection to a terminal is unchanged.
 
@@ -1829,3 +1852,13 @@ Documentation (Dec 6 2026, docs only, no release): README.md moved to the shared
 # Earlier releases
 
 Handoffs for the 1.17.x releases (v1.17.70 to v1.17.150, before the UX roadmap) are archived in [docs/archive/DEVELOPMENT_HANDOFF_1.17.md](archive/DEVELOPMENT_HANDOFF_1.17.md). Older per-release handoffs remain as docs/RELEASE###_HANDOFF.md.
+
+# Unreleased integration - Late-launch handle identity check (PR #129)
+
+Resumed the existing test-only PR and integrated the reviewed window-placement release candidate. The cancellation test now duplicates the synthetic event before the launcher returns it, verifies that the two handles name the same object, and waits until the original no longer names that object. This distinguishes a leaked original handle from a correctly closed handle whose numeric value Windows has already reused.
+
+Current main's ten-second scheduling allowance is retained. The duplicate is closed by the test. No production launch, elevation, UAC, credential or terminal behavior changes. Release metadata follows the window candidate at 1.21.135; this change does not require a new application release on its own.
+
+Windows amd64 test cross-compilation passed locally with Go 1.26.11 and vendored dependencies. The existing quick windows-browser-window job now executes exactly TestTerminalShellExplicitApprovalAndLateCancellation, with a 45-second test timeout and no opt-in environment gate or skip. Missing Windows support or a failed identity check fails the test. Hosted execution of this integration is pending. The original PR recorded four passing hosted executions in November; those are historical evidence, not a current Windows result. The focused test uses a synthetic event and launch seam and does not invoke real UAC.
+
+---
