@@ -113,6 +113,9 @@ type UI struct {
 	// keyboard is the focus-visible mode: the last interaction was a key.
 	keyboard bool
 	lastPos  Point
+	// Zoom is the Interface size the window draws at (1 = full size; set by
+	// the window, read by App settings).
+	Zoom float64
 	// Shortcut sees every key before the focused control (app shortcuts).
 	Shortcut func(x *Ctx, e *Event) bool
 

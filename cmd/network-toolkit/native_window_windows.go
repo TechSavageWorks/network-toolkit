@@ -4,8 +4,10 @@ package main
 
 import (
 	"context"
+	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"networktoolkit/internal/desktop"
 	"networktoolkit/internal/model"
@@ -101,6 +103,16 @@ func runNativeShell(ctx context.Context, url, token string, stop context.CancelF
 		window.UI.SetTheme(t)
 		window.SetDark(t.Name != "light")
 	}
+	// Interface size (the shared uiScale key, Automatic by the monitor's work
+	// area as the WebView2 window does) applies at start, when it changes
+	// and when the window moves to another monitor.
+	applyZoom := func() {
+		if window == nil || state == nil {
+			return
+		}
+		w, h := window.WorkArea()
+		window.SetZoom(desktop.UIZoom(os.Getenv(desktop.UIScaleEnvironment), state.String("uiScale", "auto"), w, h))
+	}
 	shell.OnTheme = func() {
 		if state == nil {
 			return
@@ -144,9 +156,23 @@ func runNativeShell(ctx context.Context, url, token string, stop context.CancelF
 			state.Subscribe("theme", applyTheme)
 			state.Subscribe("accentColor", applyTheme)
 			state.Subscribe("diagnosticColors", applyTheme)
+			state.Subscribe("uiScale", applyZoom)
 			if state.Loaded() {
 				applyTheme()
+				applyZoom()
 			}
+			go func() {
+				tick := time.NewTicker(2 * time.Second)
+				defer tick.Stop()
+				for {
+					select {
+					case <-ctx.Done():
+						return
+					case <-tick.C:
+						w.Post(applyZoom)
+					}
+				}
+			}()
 			if port := enginePort(url); port > 0 {
 				// Only editor windows (the main window holds one) take
 				// a tab dropped with Alt.

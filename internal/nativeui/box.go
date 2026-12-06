@@ -153,9 +153,97 @@ func (b *Box) Measure(x *Ctx, avail Size) Size {
 		crossMax = math.Max(crossMax, b.cross(s))
 	}
 	if b.Axis == AxisRow {
+		// Heights come from the widths the row will really give its
+		// children, as Layout does: a wrapping label measured alone at the
+		// full width would report fewer lines than it shows beside others.
+		if !math.IsInf(in.W, 1) && in.W > 0 {
+			sizes, mains := b.rowMains(x, kids, in)
+			crossMax = 0
+			for i, c := range kids {
+				crossMax = math.Max(crossMax, b.rowHeight(x, c, sizes[i], mains[i], in.H))
+			}
+		}
 		return Size{mainSum + pad.Left + pad.Right, crossMax + pad.Top + pad.Bottom}
 	}
 	return Size{crossMax + pad.Left + pad.Right, mainSum + pad.Top + pad.Bottom}
+}
+
+// wraps reports whether w gets taller when it is narrower (a wrapping label,
+// or a column or wrapping row holding one), so a row may shrink it as CSS's
+// flex-shrink does instead of letting it run past the row's end.
+func wraps(w Widget) bool {
+	if n := w.Base(); n.FixedW > 0 || n.MinW > 0 {
+		return false // a set width (or minimum) is kept, as flex-shrink:0 does
+	}
+	switch v := w.(type) {
+	case *Label:
+		return v.Wrap
+	case *Box:
+		for _, c := range v.Children {
+			if Visible(c) && wraps(c) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func shrinks(w Widget) bool { b := w.Base(); return b.Grow > 0 || b.Shrink || wraps(w) }
+
+// rowMains measures a row's children at their natural widths and returns the
+// width each one gets in a row in.W wide (grow share added, overflow taken
+// from shrinkable children in proportion).
+func (b *Box) rowMains(x *Ctx, kids []Widget, in Size) ([]Size, []float64) {
+	sizes := make([]Size, len(kids))
+	mains := make([]float64, len(kids))
+	total, grow := 0.0, 0.0
+	for i, c := range kids {
+		sizes[i] = MeasureOf(x, c, Size{math.Inf(1), in.H})
+		if math.IsInf(sizes[i].W, 0) || math.IsNaN(sizes[i].W) {
+			sizes[i].W = 0
+		}
+		if math.IsInf(sizes[i].H, 0) || math.IsNaN(sizes[i].H) {
+			sizes[i].H = 0
+		}
+		mains[i] = sizes[i].W
+		total += sizes[i].W
+		grow += c.Base().Grow
+	}
+	total += b.Gap * float64(len(kids)-1)
+	space := in.W - total
+	if space < 0 {
+		var shrinkable float64
+		for i, c := range kids {
+			if shrinks(c) {
+				shrinkable += mains[i]
+			}
+		}
+		if shrinkable > 0 {
+			f := math.Max(0, 1+space/shrinkable)
+			for i, c := range kids {
+				if shrinks(c) {
+					mains[i] *= f
+				}
+			}
+		}
+	} else if grow > 0 {
+		for i, c := range kids {
+			mains[i] += space * c.Base().Grow / grow
+		}
+	}
+	return sizes, mains
+}
+
+// rowHeight is a row child's height at the width it gets.
+func (b *Box) rowHeight(x *Ctx, c Widget, natural Size, w, availH float64) float64 {
+	if math.Abs(w-natural.W) < 0.5 {
+		return natural.H
+	}
+	h := MeasureOf(x, c, Size{w, availH}).H
+	if math.IsInf(h, 0) || math.IsNaN(h) {
+		return natural.H
+	}
+	return h
 }
 
 func (b *Box) Layout(x *Ctx, r Rect) {
@@ -191,20 +279,21 @@ func (b *Box) Layout(x *Ctx, r Rect) {
 		total += b.main(sizes[i])
 		grow += c.Base().Grow
 	}
+	natural := append([]Size(nil), sizes...)
 	total += b.Gap * float64(len(kids)-1)
 	space := b.main(Size{in.W, in.H}) - total
 	// Shrink: take overflow from Grow/Shrink children first, in proportion.
 	if space < 0 {
 		var shrinkable float64
 		for i, c := range kids {
-			if c.Base().Grow > 0 || c.Base().Shrink {
+			if c.Base().Grow > 0 || c.Base().Shrink || (b.Axis == AxisRow && wraps(c)) {
 				shrinkable += b.main(sizes[i])
 			}
 		}
 		if shrinkable > 0 {
 			f := math.Max(0, 1+space/shrinkable)
 			for i, c := range kids {
-				if c.Base().Grow > 0 || c.Base().Shrink {
+				if c.Base().Grow > 0 || c.Base().Shrink || (b.Axis == AxisRow && wraps(c)) {
 					if b.Axis == AxisRow {
 						sizes[i].W *= f
 					} else {
@@ -237,6 +326,9 @@ func (b *Box) Layout(x *Ctx, r Rect) {
 			m += space * c.Base().Grow / grow
 		}
 		cs := b.cross(sizes[i])
+		if b.Axis == AxisRow {
+			cs = b.rowHeight(x, c, natural[i], m, in.H)
+		}
 		co := crossStart
 		switch b.Align {
 		case AlignStretch:

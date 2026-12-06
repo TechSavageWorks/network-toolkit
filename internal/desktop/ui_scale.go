@@ -154,3 +154,10 @@ func ParseUIScaleChoice(choice string) float64 {
 	}
 	return value
 }
+
+// UIZoom is the zoom for the native interface: the environment override,
+// else the saved choice ("auto" or a percentage), else the automatic size for
+// a monitor work area of the given size in DIPs.
+func UIZoom(environment, choice string, workWidth, workHeight float64) float64 {
+	return chosenUIScale(environment, ParseUIScaleChoice(choice), autoUIScale(workWidth, workHeight))
+}

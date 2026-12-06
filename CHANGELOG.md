@@ -1,3 +1,10 @@
+## 1.21.120 Beta 1 - Cut-off text and Interface size in the native interface
+
+- Owner reports on 1.21.117 (TOBDC1, 1280×800): the Timestamps preview in App settings → Appearance was cut off, the Updates → What's new bullets ran past their panel without wrapping, and "what happened to the UI scaling options?".
+- **Cut-off text**: a row `Box` (internal/nativeui/box.go) measured each child at an infinite width in Layout, so a wrapping `Label` beside other widgets took its one-line width and height: it ran past the row, and the row, and every section around it, came out too short. Rows now give each child its natural width, shrink wrapping children (a wrapping label or a box holding one, never one with `FixedW`/`MinW`) with the `Grow`/`Shrink` ones on overflow, and measure each child's height at the width it gets, in Measure and Layout. Before/after renders of every native preview changed only where text had been clipped (also a hidden "Review Terminal confirmation options" button, editor sidebar notices, transfer notices and the credential toast).
+- **Interface size**: App settings → Appearance → Interface size (shared `uiScale`, the Classic choices). `win32.Window.SetZoom` multiplies the monitor's DPI scale so layout sees a larger window, as WebView2's zoom does; Automatic is `desktop.UIZoom` over the monitor work area (`Window.WorkArea`), checked every 2 s; the minimum window size stays in unzoomed DIPs.
+- Checks: `TestRowWrapsLabelInTheWidthLeft`, `TestUIZoom`, `TestAppSettingsDialog`.
+
 ## 1.21.119 Beta 1 - Macros on ProCurve, Select output and Clear scrollback in the native Terminal
 
 - Owner report on v1.21.117 (ProCurve 8212 "Discovery" macro over SSH, native Terminal): "clear scrollback does not work. macros do not work", "the macro works after a long time, but only the first command"; Runs showed "timed out after 30s waiting for output" although the run output ended with the prompt.

@@ -1,0 +1,12 @@
+Network Toolkit 1.21.120
+
+## What's New
+
+- Text that was cut off in the new interface now wraps and shows in full, such as the Timestamps preview in App settings and the What's new list in Updates.
+- Interface size is back in App settings → Appearance. It makes everything in the window smaller or larger and applies at once.
+
+## Additional Details
+
+- Rows that put wrapping text beside other items now give that text the width that is left and make room for every line, so nothing below it is hidden.
+- Automatic Interface size follows your display as before: 100% on a 1280×800 screen, smaller steps only on smaller displays.
+- Saved targets, connection profiles, credential vault, macros, unsaved documents, sessions and settings are kept.

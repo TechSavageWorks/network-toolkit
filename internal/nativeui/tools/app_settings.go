@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"math"
 	"networktoolkit/internal/nativeui/appstate"
 	"os"
@@ -402,7 +403,7 @@ func (s *settingsDialog) buildAppearance() {
 	mode.FixedW = 120
 	sec.Children = append(sec.Children, settingRow("Appearance", "Choose a neutral dark or light interface.", theme),
 		settingRow("Interface", "Native draws the app directly with Windows. Classic is the previous screen, which uses WebView2 or a browser window. A change applies the next time Network Toolkit starts.", mode),
-		accent, s.timeSettings())
+		s.uiScaleRow(), accent, s.timeSettings())
 }
 
 var accentControls struct {
@@ -494,6 +495,69 @@ func colorHex(c ui.Color) string {
 		b[1+2*i], b[2+2*i] = d[v>>4], d[v&15]
 	}
 	return string(b)
+}
+
+// uiScaleChoices is UI_SCALE_CHOICES.
+var uiScaleChoices = []string{"auto", "50", "60", "65", "70", "75", "80", "90", "100", "110", "125"}
+
+func uiScaleValue(v string) string {
+	if contains(uiScaleChoices, v) {
+		return v
+	}
+	return "auto"
+}
+
+// uiScaleNote is uiScaleNote(): what Automatic chose on this display.
+func uiScaleNote(choice string, zoom float64) string {
+	if choice == "auto" && zoom > 0 {
+		return fmt.Sprintf(" Automatic uses %d%% on this display.", int(math.Round(zoom*100)))
+	}
+	return ""
+}
+
+// uiScaleRow is uiScaleSettingHTML: the Interface size the window draws at
+// (the shared uiScale key; the native window applies it at once).
+func (s *settingsDialog) uiScaleRow() ui.Widget {
+	e := s.e
+	var opts []ui.Option
+	for _, c := range uiScaleChoices {
+		text := c + "%"
+		switch c {
+		case "auto":
+			text = "Automatic"
+		case "100":
+			text = "100% (full size)"
+		}
+		opts = append(opts, ui.Option{Value: c, Text: text})
+	}
+	const desc = "Makes everything in the window smaller or larger, so a small display leaves more room for terminals, results and files."
+	zoom := func() float64 {
+		if lastCtx != nil && lastCtx.UI != nil {
+			return lastCtx.UI.Zoom
+		}
+		return 0
+	}
+	value := uiScaleValue(e.app.State.String("uiScale", "auto"))
+	var row ui.Widget
+	var note *ui.Label
+	sel := ui.NewSelect(opts, value, func(v string) {
+		v = uiScaleValue(v)
+		e.app.State.Set("uiScale", v)
+		if note != nil {
+			// The window applies the new size on its next frame; Automatic's
+			// note shows what it chose once the dialog is drawn again.
+			note.Text = desc + uiScaleNote(v, zoom())
+		}
+	})
+	sel.FixedW = 150
+	row = settingRow("Interface size", desc+uiScaleNote(value, zoom()), sel)
+	ui.Walk(row, func(w ui.Widget) bool {
+		if l, ok := w.(*ui.Label); ok && strings.HasPrefix(l.Text, desc) {
+			note = l
+		}
+		return true
+	})
+	return row
 }
 
 // timeSettings is resultTimeSettingsHTML.
