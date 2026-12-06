@@ -131,3 +131,13 @@ test('a long SonicOS export paints quickly and the worker colours it',async()=>{
  await w.onmessage({data:{id:1,action:'highlight',language:'network-sonicos-exp',text:sonicExport}});assert.equal(unpaint(reply.html),sonicExport);assert.match(reply.html,/nt-ed-property/);
  assert.equal(language.detect('large.txt',text),'network-sonicos-exp');
 });
+test('a captured CLI session colours commands, show output tables and the configuration after them',()=>{
+ const text='LAB-SW# sh ip\n IP Routing : Enabled \n\n  VLAN         | IP Address      Std\n  ------------ + --------------- ---\n  DEFAULT_VLAN | 192.0.2.2        No\nsh int brie\n  Port     | Status\n  -------- + ------\n  A1-Trk2  | Down\n  A2       | Up\nsh run\nRunning configuration:\n; J9999A Configuration Editor; Created on release #KB.16.11\nmodule 1 type j9999a\nvlan 5\n   untagged A5-A24,Trk1\n   exit\n';
+ assert.equal(api.detect(text),'network-aruba-switch');const html=api.highlight(text,'network-aruba-switch');assert.equal(unpaint(html),text);
+ const has=(kind,s)=>assert(html.includes('<span class="nt-ed-'+kind+'">'+s.replace(/&/g,'&amp;')+'</span>'),kind+' '+s);
+ has('property','LAB-SW#');has('keyword','sh ip');has('property','IP Routing');has('string','Enabled');has('property','VLAN         | IP Address      Std');has('comment','  ------------ + --------------- ---');
+ has('variable','DEFAULT_VLAN');has('number','192.0.2.2');has('comment','No');has('variable','A1-Trk2');has('comment','Down');has('string','Up');
+ has('keyword','sh run');has('comment','Running configuration:');has('keyword','module');has('keyword','untagged');has('variable','A5-A24,Trk1');
+ // Output words are not commands, and configuration values are not states.
+ assert(!html.includes('nt-ed-keyword">Port'));assert(!/nt-ed-(?:string|comment)">(?:up|no)</.test(api.highlight('vlan 5\n   no ip address\n','network-aruba-switch').replace('nt-ed-keyword">no<','')));
+});

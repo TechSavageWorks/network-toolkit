@@ -1,3 +1,10 @@
+# v1.21.123 Beta 1 - Text Editor colors captured switch sessions
+
+The network configuration lexer now colors a saved CLI session: prompts and show commands, the output of show commands as a report (headings, rules, table first cells, `name : value`, addresses, MACs, numbers, up/down states), and every lowercase command word and ArubaOS-Switch port list in the configuration. Classic and native share the rules (`TestNetworkMatchesThePage`). See docs/NETWORK_CONFIG_EDITOR.md.
+
+Release channel: `beta` (unchanged).
+
+Known limits: lexical only; output of other vendors' show commands is colored by the same generic rules (tables need a `----` rule for headings). Checked with made-up captures, not on the owner's machine.
 # v1.21.122 Beta 1 - Pinned discovery progress and filters, Active session row
 
 Network discovery's scan status, filter bar and column headings stay put while the addresses scroll in their own area, and result lists keep their tools row and headings at the top (Classic's sticky rules). The native Terminal's Active session bar is one wrapping row like Classic's, with Position at the end of the line instead of on a row of its own; wrapping rows centre their items and take a separate row gap.

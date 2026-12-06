@@ -92,12 +92,47 @@ function detect(text){
 const starters=new Set(('interface vlan switchport router hostname sysname ip ipv6 address description alias set unset edit next end config firewall policy route dhcp enable disable exit return save commit no undo permit deny port trunk bridge tagged untagged forbid name snmp-server snmp-agent spanning-tree timesync ntp sntp logging aaa username user password secret key banner version boot feature line access-list access-group object object-group nameif security-level nat service channel-group lacp duplex speed shutdown routing vrf ospf bgp zone deviceconfig mgt-config rulebase network shared vsys address-object address-group service-object service-group nat-policy access-rule firmware-version checksum config-file-header config-file-trailer').split(' '));
 const opaqueFields=new Set(['description','alias','comment','comments','password','passwd','secret','psksecret','private-key','pre-shared-key','community','phash','key-string','encrypted-password','ciphertext']);
 function trackQuote(s,state){for(let i=0;i<s.length;i++){if((s[i]!== '"'&&s[i]!=="'")||i>0&&/\w/.test(s[i-1]))continue;const end=quoteEnd(s,i+1,s[i]);if(end<0){state.quote=s[i];return;}i=end-1;}}
-function values(s,state){let out='',at=0;const re=/["']|\b\d+(?:\.\d+){0,3}(?:\/\d+)?\b/g;let m;while((m=re.exec(s))){out+=escape(s.slice(at,m.index));if(m[0]==='"'||m[0]==="'"){const end=quoteEnd(s,m.index+1,m[0]);if(end<0){state.quote=m[0];out+=span('string',s.slice(m.index));return out;}out+=span('string',s.slice(m.index,end));at=end;re.lastIndex=end;}else{out+=span('number',m[0]);at=re.lastIndex;}}return out+escape(s.slice(at));}
-function cliHighlight(text){let out='';const state={quote:'',banner:''};lines(text,(line,eol)=>{charge(eol.length);
+const portList=/(?<![\w.\/-])(?:[A-Z]{1,2}\d{1,3}|[Tt]rk\d{1,3})(?:-(?:[A-Z]{1,2}\d{1,3}|[Tt]rk\d{1,3}))?(?:,(?:[A-Z]{1,2}\d{1,3}|[Tt]rk\d{1,3})(?:-(?:[A-Z]{1,2}\d{1,3}|[Tt]rk\d{1,3}))?)*(?![\w.\/-])/;
+const valueToken=new RegExp('["\']|'+portList.source+'|\\b\\d+(?:\\.\\d+){0,3}(?:\\/\\d+)?\\b','g');
+function values(s,state){let out='',at=0;const re=valueToken;re.lastIndex=0;let m;while((m=re.exec(s))){out+=escape(s.slice(at,m.index));if(/^[A-Za-z]/.test(m[0])){out+=span('variable',m[0]);at=re.lastIndex;continue;}if(m[0]==='"'||m[0]==="'"){const end=quoteEnd(s,m.index+1,m[0]);if(end<0){state.quote=m[0];out+=span('string',s.slice(m.index));return out;}out+=span('string',s.slice(m.index,end));at=end;re.lastIndex=end;}else{out+=span('number',m[0]);at=re.lastIndex;}}return out+escape(s.slice(at));}
+// Captured CLI sessions (owner request after v1.21.121): a configuration is often
+// saved with the commands typed at the device and the output of show commands.
+// A prompt or a show/display command is one command line; a show command that is
+// not a configuration starts output, coloured as a report (title rows above a
+// ---- rule, the first cell of each table row, `name : value` rows, addresses,
+// MAC addresses, numbers and up/down style states) until the next command, prompt
+// or configuration header. Configuration lines colour their first lowercase word
+// as a command and ArubaOS-Switch port lists (A1-A24,Trk1).
+const promptLine=/^([\t \uFEFF]*)([A-Za-z0-9][\w.-]*(?:\([\w.\/-]*\))?[#>])(?=\s|$)([\s\S]*)$/;
+const showLine=/^(\s*)((?:sh|sho|show|dis|disp|display)(?=\s|$)[\s\S]*)$/i;
+const showsConfig=/^(?:sh|sho|show|dis|disp|display)\s+(?:run|start|config|current|saved)[\w-]*(?=\s|$)/i;
+const configTitle=/^\s*(?:(?:running|startup|current|saved) configuration\b[^\r\n]*|building configuration\.*\s*)$/i;
+const configEditor=/^\s*;[^\r\n]*(?:ProCurve|ArubaOS-Switch|Configuration Editor)/i;
+const ruleRow=/^[\t |+]*[-=]{3,}[-=+| \t]*$/;
+const tableCell=/^([\t ]*)(\S+(?: \S+)*?)(?=\s{2,}|\s*\||\s*$)([\s\S]*)$/;
+const outputPair=/^([\t ]*)([A-Za-z][^:|\r\n]*?)([\t ]*:)(?=\s|$)([\s\S]*)$/;
+const outputToken=/(?<![\w.:\/-])(?:(?:\d{1,3}\.){3}\d{1,3}(?:\/\d{1,2})?|[0-9a-f]{6}-[0-9a-f]{6}|[0-9a-f]{4}\.[0-9a-f]{4}\.[0-9a-f]{4}|[0-9a-f]{2}(?::[0-9a-f]{2}){5}|\d+(?:\.\d+)?%?|(up|yes|enabled?|on|active|forwarding|established|full)|(down|no|disabled?|off|inactive|blocking|err-disabled|notconnect|idle))(?![\w.:\/-])/gi;
+const commandWord=/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+function outputValues(s){let out='',at=0,m;outputToken.lastIndex=0;while((m=outputToken.exec(s))){out+=escape(s.slice(at,m.index))+span(m[1]?'string':m[2]?'comment':'number',m[0]);at=outputToken.lastIndex;}return out+escape(s.slice(at));}
+function outputLine(line,rows,i,state){
+ if(!line.trim()){state.table=false;return escape(line);}
+ if(ruleRow.test(line)){state.table=true;return span('comment',line);}
+ const rule=j=>j<rows.length&&ruleRow.test(rows[j][0]);
+ if(!state.table&&(rule(i+1)||rows[i+1]&&rows[i+1][0].trim()&&rule(i+2))){const m=/^([\t ]*)([\s\S]*)$/.exec(line);return escape(m[1])+span('property',m[2]);}
+ if(state.table){const m=tableCell.exec(line);if(m)return escape(m[1])+span('variable',m[2])+outputValues(m[3]);}
+ const pair=outputPair.exec(line);if(pair)return escape(pair[1])+span('property',pair[2])+escape(pair[3])+outputValues(pair[4]);
+ return outputValues(line);
+}
+function cliHighlight(text){let out='';const state={quote:'',banner:'',output:false,table:false},rows=[];lines(text,(line,eol)=>rows.push([line,eol]));rows.forEach(([line,eol],i)=>{charge(eol.length);
  if(state.banner){out+=span('string',line)+eol;if(line.includes(state.banner))state.banner='';return;}
  if(state.quote){const end=quoteEnd(line,0,state.quote);if(end<0){out+=span('string',line)+eol;return;}out+=span('string',line.slice(0,end))+escape(line.slice(end))+eol;state.quote='';return;}
+ const prompt=promptLine.exec(line),shown=prompt?null:showLine.exec(line);
+ if(prompt||shown){const typed=prompt?prompt[3]:shown[2],lead=prompt?/^\s*/.exec(typed)[0]:'';out+=escape(prompt?prompt[1]:shown[1])+(prompt?span('property',prompt[2]):'')+escape(lead)+span('keyword',typed.slice(lead.length))+eol;
+  const verb=typed.slice(lead.length);state.output=showLine.test(verb)&&!showsConfig.test(verb);state.table=false;return;}
+ if(configTitle.test(line)||state.output&&configEditor.test(line)){state.output=false;out+=span('comment',line)+eol;return;}
+ if(state.output){out+=outputLine(line,rows,i,state)+eol;return;}
  if(/^\s*[!#;]/.test(line)){out+=span('comment',line)+eol;return;}
- const m=/^([\t \uFEFF]*)([\w-]+)([\s\S]*)$/.exec(line);if(!m||!starters.has(m[2].toLowerCase())){out+=escape(line)+eol;return;}
+ const m=/^([\t \uFEFF]*)([\w-]+)([\s\S]*)$/.exec(line);if(!m||!starters.has(m[2].toLowerCase())&&!commandWord.test(m[2])){out+=escape(line)+eol;return;}
  charge(m[1].length);let prefix=m[1]+span('keyword',m[2]),rest=m[3],command=m[2].toLowerCase();
  if(command==='banner'){state.banner=bannerStart(line);out+=prefix+span('string',rest)+eol;return;}
  if(command==='no'||command==='undo'){const sub=/^(\s+)([\w-]+)([\s\S]*)$/.exec(rest);if(sub&&starters.has(sub[2].toLowerCase())){charge(sub[1].length);prefix+=sub[1]+span('keyword',sub[2]);rest=sub[3];command=sub[2].toLowerCase();}}

@@ -1,3 +1,9 @@
+## 1.21.123 Beta 1 - Text Editor colors captured switch sessions
+
+- Owner request after v1.21.121: a ProCurve 8212 capture (`Running configuration:` then `sh ip`, `sh ip route`, `sh lld inf rem`, `sh int brie`) was recognized as ArubaOS-Switch but most of it had no colors: show output had no rules and the command list missed many ProCurve commands (`module`, `sflow`, `console`, `time`, `loop-protect`, `redistribute`, …).
+- **Captured CLI sessions** (`cliHighlight` in web/assets/network-config-language.js and its Go port `cliLine` in internal/nativeui/syntax/network.go): a prompt line (`LAB-SW#`, `LAB-SW(config)#`) or a `sh`/`show`/`dis`/`display` line is one command. A show command that is not a configuration (`showsConfig`) starts output mode until the next command or a configuration header (`configTitle`, or a `; … Configuration Editor` line): heading rows above a `----` rule (`ruleRow`, looked up from the next two lines), the first cell of each table row (`variable`), `name : value` names (`property`), IPv4/prefix, MAC (three forms) and standalone numbers (`number`), state words (`string` for up/yes/enabled/on…, `comment` for down/no/disabled/off…).
+- **Configuration lines**: any first lowercase word is a command (`commandWord`), and ArubaOS-Switch port lists (`portList`: `A1-A24,B3,Trk1`) are `variable`.
+- Checks: new test in scripts/network-config-language.test.cjs; a made-up session sample in scripts/prism-spans.cjs, so `TestNetworkMatchesThePage` keeps the native port identical.
 ## 1.21.122 Beta 1 - Pinned discovery progress and filters, Active session row
 
 - Owner report on 1.21.121 (screenshot): "there is a whole row of virtually empty space where the position dropdown is". The native Active session bar stacked its title, buttons and Position as rows; Classic's `.terminal-active-actions` is one wrapping row (gap 4px 8px) with Position at the end of its line (`margin-left:auto`).
