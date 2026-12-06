@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -202,10 +203,41 @@ func TestParityScreens(t *testing.T) {
 					h.settle(400 * time.Millisecond)
 				}
 				nativeuitest.Render(t, h.ui, ui.Size{W: 1280, H: 800}, s.Name+"-"+th.Name)
+				if os.Getenv("NTK_PARITY_DUMP") != "" {
+					dumpWidgets(t, h.shell, filepath.Join(dir, s.Name+"-"+th.Name+".txt"))
+				}
 				if s.cleanup != nil {
 					s.cleanup()
 				}
 			})
 		}
+	}
+}
+
+// dumpWidgets writes each widget's type, bounds and text, indented by depth
+// (NTK_PARITY_DUMP=1), to compare positions with the Classic page's.
+func dumpWidgets(t *testing.T, root ui.Widget, file string) {
+	var b strings.Builder
+	var walk func(w ui.Widget, d int)
+	walk = func(w ui.Widget, d int) {
+		n := w.Base()
+		r := n.Bounds
+		if r.Empty() {
+			return
+		}
+		text := ""
+		if v := reflect.Indirect(reflect.ValueOf(w)); v.Kind() == reflect.Struct {
+			if f := v.FieldByName("Text"); f.IsValid() && f.Kind() == reflect.String {
+				text = f.String()
+			}
+		}
+		fmt.Fprintf(&b, "%s%T y=%.0f h=%.0f x=%.0f w=%.0f %q\n", strings.Repeat(" ", d), w, r.Y, r.H, r.X, r.W, text)
+		for _, c := range n.Children {
+			walk(c, d+1)
+		}
+	}
+	walk(root, 0)
+	if err := os.WriteFile(file, []byte(b.String()), 0o644); err != nil {
+		t.Fatal(err)
 	}
 }

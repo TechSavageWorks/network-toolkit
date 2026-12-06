@@ -431,8 +431,10 @@ type IconButton struct {
 	// icon (panel-controls.js's chevrons).
 	Path string
 	// Radius overrides the 7 px corner (.app-utility-actions .iconbtn: 6).
-	Radius  float64
-	OnClick func()
+	Radius float64
+	// IconSize overrides the icon's size (18 px, less in a small button).
+	IconSize float64
+	OnClick  func()
 }
 
 // NewIconButton makes an icon button with a tooltip and accessible name.
@@ -477,6 +479,9 @@ func (b *IconButton) Paint(x *Ctx, c Canvas) {
 		fg = fg.WithAlpha(0.45)
 	}
 	is := math.Min(18, r.W-14)
+	if b.IconSize > 0 {
+		is = b.IconSize
+	}
 	if b.Glyph != "" {
 		f := t.SansFont(13, WeightSemibold)
 		w := c.MeasureText(f, b.Glyph).W

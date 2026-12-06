@@ -601,7 +601,8 @@ func newIPConfigPanel(e *env) *ipConfigPanel {
 	c.Axis, c.Align = ui.AxisColumn, ui.AlignStretch
 	c.Grow = 1
 	c.StyleFn = func(x *ui.Ctx) ui.Style {
-		return ui.Style{Background: x.Theme.Panel, Border: x.Theme.Border, BorderW: 1, Radius: 9}
+		// The border takes its pixel inside, as in the page.
+		return ui.Style{Background: x.Theme.Panel, Border: x.Theme.Border, BorderW: 1, Radius: 9, Padding: ui.Uniform(1)}
 	}
 	title := ui.VBox(2, ui.Text("IP configuration", 13, ui.WeightBold, ui.ToneText), &ui.Label{Text: "View adapter settings and configure IPv4 addressing and DNS.", Size: 10, Tone: ui.ToneMuted})
 	// .local-config-toolbar: padding 5px 8px, gap 6, a line under it;
@@ -612,7 +613,7 @@ func newIPConfigPanel(e *env) *ipConfigPanel {
 	bar := ui.HBox(6, title, c.reload, c.review)
 	bar.Align = ui.AlignCenter
 	bar.StyleFn = func(x *ui.Ctx) ui.Style {
-		return ui.Style{Padding: ui.Sym(5, 8), Border: x.Theme.Line, BorderW: 1, BorderSides: ui.Sides(false, false, true, false)}
+		return ui.Style{Padding: ui.Insets{Top: 5, Right: 8, Bottom: 5 + 1, Left: 8}, Border: x.Theme.Line, BorderW: 1, BorderSides: ui.Sides(false, false, true, false)}
 	}
 	c.status = ui.VBox(0)
 	c.status.Align = ui.AlignStretch
@@ -621,10 +622,11 @@ func newIPConfigPanel(e *env) *ipConfigPanel {
 	c.body.Align = ui.AlignStretch
 	// .local-config-scroll: padding 10px 11px and a stable scroll bar
 	// gutter (15 px) on the right.
-	c.body.Style.Padding = ui.Insets{Top: 4, Right: 11 + 15, Bottom: 12, Left: 12}
+	c.body.Style.Padding = ui.Insets{Top: 10, Right: 11 + 15, Bottom: 10, Left: 11}
 	c.scroll = ui.NewScroll(c.body)
 	c.scroll.Grow = 1
 	c.public = newPublicIPPanel(e)
+	c.public.inConfiguration()
 	c.Children = []ui.Widget{bar, c.status, c.scroll}
 	return c
 }
@@ -647,11 +649,18 @@ func (c *ipConfigPanel) render() {
 		c.status.Children = []ui.Widget{w}
 		c.status.Style.Padding.Bottom = 8
 	}
-	kids := []ui.Widget{c.public.w}
+	// The page flows these as blocks: the public IP panel keeps 14 px below
+	// it and the snapshot line (18 px) runs straight into what follows, so
+	// they share one column without the body's gap.
+	head := ui.VBox(0, c.public.w)
+	head.Align = ui.AlignStretch
+	kids := []ui.Widget{head}
 	snap := ipConf.snapshot
 	if snap != nil {
 		// .help-line.snapshot-recorded-time, after the public IP panel.
-		kids = append(kids, ui.HBox(4, ui.Text("Snapshot recorded ("+timeZoneLabel()+"):", 11, ui.WeightNormal, ui.ToneFaint), ui.Text(timeCell(recordedTime(snap.raw), true), 11, ui.WeightNormal, ui.ToneMuted)))
+		lab := &ui.Label{Text: "Snapshot recorded (" + timeZoneLabel() + "):", Size: 11, Tone: ui.ToneFaint, LineHeight: 1.6}
+		val := &ui.Label{Text: timeCell(recordedTime(snap.raw), true), Size: 11, Tone: ui.ToneMuted, LineHeight: 1.6}
+		head.Children = append(head.Children, ui.HBox(4, lab, val))
 	}
 	adapters := c.adapters()
 	found := false
@@ -710,6 +719,10 @@ func (c *ipConfigPanel) render() {
 			kids = append(kids, g)
 		}
 		kids = append(kids, c.actions(a))
+	}
+	if snap != nil && len(kids) > 1 {
+		head.Children = append(head.Children, kids[1])
+		kids = append(kids[:1], kids[2:]...)
 	}
 	c.body.Children = kids
 	c.updateControls()

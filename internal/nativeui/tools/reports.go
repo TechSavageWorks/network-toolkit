@@ -28,7 +28,7 @@ func init() {
 		Build:       func(s *app.Shell) ui.Widget { return pageScroll(newReportsPage(envOf(s)).root) },
 		Actions: func(s *app.Shell) ui.Widget {
 			e := envOf(s)
-			imp := newXbtn("Import report", "upload", "ghost", 12, 10, 30, func() { e.importReportDialog() })
+			imp := newXbtn("Import report", "upload", "ghost", 12, 10, 32, func() { e.importReportDialog() })
 			imp.Gap = 6
 			return imp
 		},

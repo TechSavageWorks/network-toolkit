@@ -1929,9 +1929,15 @@ func (l *srvLogLine) Paint(x *ui.Ctx, c ui.Canvas) {
 
 // ---- Layout ----
 
+// activityBounds is activityBounds of transfer-server.js: the shared files
+// keep 190 px, the splitter is 8 px and the column's gaps 6 px.
 func (v *srvView) activityBounds() (float64, float64) {
-	space := v.primary.Bounds.H - v.card.Bounds.H - (v.files.Bounds.H - v.list.Bounds.H) - 150 - 8*3
-	return 120, math.Max(120, math.Min(1200, math.Floor(space)))
+	return srvActivityBounds(v.primary.Bounds.H, v.card.Bounds.H)
+}
+
+func srvActivityBounds(primaryH, cardH float64) (float64, float64) {
+	space := primaryH - cardH - 190 - 8 - 6*3
+	return 180, math.Max(180, math.Min(1200, math.Floor(space)))
 }
 
 // srvRailW is the settings rail with its rule.
@@ -1965,23 +1971,14 @@ func (v *srvView) Layout(x *ui.Ctx, r ui.Rect) {
 		v.primary.Layout(x, ui.Rect{X: r.X + sideW + gap, Y: r.Y, W: mainW, H: r.H})
 	}
 	// applyActivitySize: the saved height, else min(280, max-120), within
-	// the bounds left beside the card and the shared files.
-	// The shared files keep room for a few rows (190 px in the page).
-	w := v.primary.Bounds.W
-	cardH := v.card.Measure(x, ui.Size{W: w, H: r.H}).H
-	chrome := 24.0
-	for _, c := range v.files.Children {
-		if c != ui.Widget(v.list) {
-			chrome += c.Measure(x, ui.Size{W: w - 24, H: r.H}).H + 8
-		}
-	}
-	space := r.H - cardH - chrome - 150 - gap*3
-	hi := math.Max(120, math.Min(1200, math.Floor(space)))
+	// activityBounds.
+	cardH := v.card.Measure(x, ui.Size{W: v.primary.Bounds.W, H: r.H}).H
+	lo, hi := srvActivityBounds(r.H, cardH)
 	pref := float64(s.ActivityHeight)
 	if pref == 0 {
 		pref = math.Min(280, hi-120)
 	}
-	v.logs.FixedH = math.Max(120, math.Min(hi, pref))
+	v.logs.FixedH = math.Max(lo, math.Min(hi, pref))
 	v.primary.Layout(x, v.primary.Bounds)
 }
 
