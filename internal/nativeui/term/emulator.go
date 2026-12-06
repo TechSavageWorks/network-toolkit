@@ -211,6 +211,27 @@ func (e *Emulator) ClearScrollback() {
 	e.Changed++
 }
 
+// ClearConsole is the console's Clear scrollback (clearScrollback in
+// terminal-extras.js): the scrollback is dropped and the rows above the
+// cursor are blanked in place; the cursor row and its column stay, so a
+// device that draws with absolute positions (ArubaOS-Switch/ProCurve, the
+// prompt on the bottom row) keeps its echo beside the prompt. In origin mode
+// or with a wrap pending the rows are kept, as in the page. Nothing is sent
+// to the host.
+func (e *Emulator) ClearConsole() {
+	e.ClearScrollback()
+	b := e.main
+	if e.cur != b || e.origin || b.wrapNext || b.y <= 0 || b.y >= e.rows {
+		return
+	}
+	for y := 0; y < b.y; y++ {
+		l := b.row(e.rows, y)
+		e.erase(l, 0, e.cols, false)
+		l.Wrapped = false
+	}
+	e.Changed++
+}
+
 // Write feeds output from the host.
 func (e *Emulator) Write(p []byte) {
 	for len(p) > 0 {

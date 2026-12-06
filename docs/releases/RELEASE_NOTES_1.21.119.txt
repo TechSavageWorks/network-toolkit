@@ -1,0 +1,12 @@
+Network Toolkit 1.21.119
+
+## What's New
+
+- Macros run all of their commands on HP/Aruba ProCurve switches again. Before, they stopped after the first command and waited 30 seconds.
+- In the new Terminal, Select output highlights the output right in the terminal after a macro run. A window opens only when that output has scrolled out of the terminal's history.
+- In the new Terminal, Clear scrollback clears the history and the screen at once and keeps the prompt line where it is.
+
+## Additional Details
+
+- ProCurve moves the cursor to the start of the prompt line after drawing its prompt. The macro runner now still recognizes that prompt, in the new and the Classic interface.
+- Select output in the new Terminal now works for Run commands, one-line-at-a-time pastes, Library macros and startup macros. Copy output still leaves out the command lines between outputs.

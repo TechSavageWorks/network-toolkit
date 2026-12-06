@@ -9,6 +9,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -67,6 +68,10 @@ type outBlock struct {
 	arch      *archive
 	// paced is a finished paced run's own capture (it wins over the screen).
 	paced []macros.PasteCaptureStep
+	// pacedRun and pacedGen link a batch noted before a run started to that
+	// run, so its capture completes this block in place.
+	pacedRun string
+	pacedGen uint64
 }
 
 // sessionPrefs are the console bar's switches for one session; nil follows
@@ -542,13 +547,13 @@ func (o *outState) begin(e *term.Emulator, b *outBlock, seed string) {
 }
 
 // notePaste starts a batch block for a paste (or answers a pager).
-func (o *outState) notePaste(e *term.Emulator, text string) {
+func (o *outState) notePaste(e *term.Emulator, text string) *outBlock {
 	if e.AltScreen() || text == "" {
-		return
+		return nil
 	}
 	if o.pager.current() != nil && pagerAnswerRx.MatchString(text) {
 		o.consumePager()
-		return
+		return nil
 	}
 	o.draft.Dispose()
 	o.draft = nil
@@ -565,6 +570,7 @@ func (o *outState) notePaste(e *term.Emulator, text string) {
 	if !strings.ContainsAny(text, "\r\n") {
 		o.pendingPaste = b
 	}
+	return b
 }
 
 // noteInput follows typed keys: the first key of a command starts it at
@@ -674,30 +680,174 @@ func (o *outState) selectedKind() string {
 	return "last-command"
 }
 
+// discardPaced removes a batch noted for a run that did not start or
+// captured nothing (discardPacedPaste).
+func (o *outState) discardPaced(b *outBlock) bool {
+	at := slices.Index(o.hist, b)
+	if b == nil || at < 0 || b.paced != nil {
+		return false
+	}
+	b.dispose()
+	o.hist = slices.Delete(o.hist, at, at+1)
+	if o.pendingPaste == b {
+		o.pendingPaste = nil
+	}
+	if o.active == b {
+		o.active = nil
+	}
+	if o.choice == "last-paste" && !slices.ContainsFunc(o.hist, func(x *outBlock) bool { return x.kind == "paste" }) {
+		o.choice = "last-command"
+	}
+	return true
+}
+
+// awaiting is the batch noted for a run whose capture has not arrived.
+func (o *outState) awaiting(runID string) *outBlock {
+	if runID == "" {
+		return nil
+	}
+	for _, b := range o.hist {
+		if b.pacedRun == runID && b.paced == nil {
+			return b
+		}
+	}
+	return nil
+}
+
 // completePaced records a finished paced run as a batch, and its last
-// command as a command block.
-func (o *outState) completePaced(steps []macros.PasteCaptureStep) {
+// command as a command block. A batch noted when the run started
+// (completePacedPaste) keeps its place in the console: its capture is the
+// text, its rows stay selectable, and the Last command is anchored at the
+// echo of the run's last command when every command's echo was recognized
+// in order (anchorLastCommand).
+func (o *outState) completePaced(e *term.Emulator, steps []macros.PasteCaptureStep, runID string) {
 	var keep []macros.PasteCaptureStep
 	for _, s := range steps {
 		if s.Index > 0 {
 			keep = append(keep, s)
 		}
 	}
+	batch := o.awaiting(runID)
 	if len(keep) == 0 {
+		o.discardPaced(batch)
 		return
 	}
-	batch := &outBlock{id: blockID(), kind: "paste", closed: true, paced: keep}
-	o.hist = append(o.hist, batch)
+	var last *outBlock
 	for i := len(keep) - 1; i >= 0; i-- {
 		if strings.TrimSpace(keep[i].Command) != "" {
-			o.hist = append(o.hist, &outBlock{id: blockID(), kind: "command", closed: true, paced: keep[i : i+1]})
+			last = &outBlock{id: blockID(), kind: "command", closed: true, paced: keep[i : i+1]}
 			break
+		}
+	}
+	if batch == nil {
+		batch = &outBlock{id: blockID(), kind: "paste", closed: true, paced: keep}
+		o.hist = append(o.hist, batch)
+		if last != nil {
+			o.hist = append(o.hist, last)
+		}
+	} else {
+		batch.paced = keep
+		var cmds []string
+		for _, s := range keep {
+			if c := strings.TrimSpace(s.Command); c != "" {
+				cmds = append(cmds, c)
+			}
+		}
+		batch.expected = cmds
+		if !batch.closed {
+			batch.end, batch.closed = boundaryMarker(e), true
+			if batch.arch != nil {
+				batch.arch.close()
+			}
+			if o.active == batch {
+				o.active = nil
+			}
+			if o.pendingPaste == batch {
+				o.pendingPaste = nil
+			}
+		}
+		if last != nil {
+			batch.anchorLast(e, last)
+			// Beside the batch, not after later manually entered commands.
+			at := slices.Index(o.hist, batch) + 1
+			o.hist = slices.Insert(o.hist, at, last)
 		}
 	}
 	for len(o.hist) > maxOutputHistory {
 		o.hist[0].dispose()
 		o.hist = o.hist[1:]
 	}
+}
+
+// anchorLast places a run's Last command at the echo of the run's last
+// command in the console, only when every command's echo is there in order.
+func (b *outBlock) anchorLast(e *term.Emulator, last *outBlock) {
+	if e.AltScreen() || !b.start.Live() || !b.end.Live() || len(b.expected) == 0 {
+		return
+	}
+	all := rowsBetween(e, b.start.Line(), b.end.Line()-1)
+	texts := make([]string, len(all))
+	for i, l := range all {
+		texts[i] = l.text
+	}
+	echo := b.echoLines(texts)
+	if len(echo) != len(b.expected) {
+		return
+	}
+	at := -1
+	for i := range all {
+		if echo[i] {
+			at = i
+		}
+	}
+	start, end := e.Mark(all[at].start), e.Mark(b.end.Line())
+	if start == nil || end == nil {
+		start.Dispose()
+		end.Dispose()
+		return
+	}
+	last.start, last.end, last.firstEcho = start, end, true
+}
+
+// comparable is output compared line by line without blank lines and
+// trailing spaces: a device's blank lines around a prompt and a row's
+// padding are not output anyone would miss in a selection.
+func comparable(text string) string {
+	var out []string
+	for _, l := range strings.Split(text, "\n") {
+		if l = strings.TrimRight(l, " \t"); strings.TrimSpace(l) != "" {
+			out = append(out, l)
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
+// selection is Select output's range in the console: from the first to the
+// last line of the block's output (with Include commands as chosen), when the
+// output is still there as captured. The console has one continuous
+// selection, so command lines between a batch's outputs are inside it; Copy
+// output and Send to Text Editor still leave them out (owner report on
+// v1.21.114: "I don't want to have to have this popup all the time when i
+// select output").
+func (b *outBlock) selection(e *term.Emulator, include bool) (first, last int, ok bool) {
+	plain := b.output(e, false)
+	if plain == nil || plain.truncated || plain.text == "" {
+		return 0, 0, false
+	}
+	shown, displayed := b.screen(e, false), b.screen(e, include)
+	if shown == nil || displayed == nil {
+		return 0, 0, false
+	}
+	var lines []logLine
+	for _, l := range displayed.lines {
+		if strings.TrimSpace(l.text) != "" {
+			lines = append(lines, l)
+		}
+	}
+	if len(lines) == 0 || comparable(shown.text) != comparable(plain.text) {
+		return 0, 0, false
+	}
+	return lines[0].start, lines[len(lines)-1].end, true
 }
 
 // step moves through the batches (the console bar's batch arrows).
