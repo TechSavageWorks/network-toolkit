@@ -549,6 +549,13 @@ func (m *Manager) runSession(s *liveSession, req ConnectRequest, opener transpor
 		state := local.LocalShellState()
 		s.info.WorkingDirectory, s.info.Elevated = state.WorkingDirectory, state.Elevated
 	}
+	if server, ok := conn.(interface{ SSHServerVersion() string }); ok {
+		s.info.SSHServer = cleanServerVersion(server.SSHServerVersion())
+		s.info.SFTPLikely = SFTPLikely(s.info.SSHServer)
+	}
+	if proven, ok := conn.(interface{ SFTPProven() bool }); ok && proven.SFTPProven() {
+		s.info.SFTPLikely = true
+	}
 	s.info.State = "connected"
 	m.statusLocked(s, "Connected")
 	m.mu.Unlock()

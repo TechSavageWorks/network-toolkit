@@ -13,7 +13,7 @@ const signature=item=>JSON.stringify(item);
 const restricted=()=>DETACHED_TERMINAL&&!DETACHED_WORKSPACE;
 const sidebarTabs=['saved','recent','macros','files'];
 const tabTitle=tab=>tab==='recent'?'Recent':tab==='macros'?'Macros':tab==='files'?'SFTP':'Saved';
-function activeTab(){if(restricted())return 'macros';const wanted=sidebarTabs.includes(state.terminalSidebarTab)?state.terminalSidebarTab:'saved';return wanted==='files'&&!root.NetworkToolkitTerminalSFTP?.available?.(typeof currentTerminal==='function'?currentTerminal():null)?'saved':wanted;}
+function activeTab(){if(restricted())return 'macros';const wanted=sidebarTabs.includes(state.terminalSidebarTab)?state.terminalSidebarTab:'saved';const entry=typeof currentTerminal==='function'?currentTerminal():null;return wanted==='files'&&(!root.NetworkToolkitTerminalSFTP?.available?.(entry)||root.NetworkToolkitTerminalSFTP?.offered?.(entry)===false)?'saved':wanted;}
 function sidebarSnapshot(){return {tab:activeTab(),collapsed:state.terminalSidebarCollapsed===true};}
 function notifySidebarChange(before){const after=sidebarSnapshot();if(before.tab===after.tab&&before.collapsed===after.collapsed)return false;document.dispatchEvent(new CustomEvent('terminal-sidebar-tab-change',{detail:after}));return true;}
 function activateTab(tab,options={}){
@@ -123,17 +123,16 @@ function render(){
 
  const sideButton=sidebar.querySelector('[data-session-action="swap-side"]');if(sideButton)sideButton.title='Move terminal sidebar to '+(sidebarSide()==='left'?'right':'left');
  const current=typeof currentTerminal==='function'?currentTerminal():null;
- const filesSupported=!restricted()&&root.NetworkToolkitTerminalSFTP?.sync?.(current)===true;
+ // The SFTP tab shows only where SFTP is offered: never for a device that has none or one not known to have it.
+ const filesSupported=!restricted()&&root.NetworkToolkitTerminalSFTP?.sync?.(current)===true&&root.NetworkToolkitTerminalSFTP?.offered?.(current)!==false;
  const tab=activeTab(),limited=restricted();state.terminalSidebarTab=tab;
  sidebar.classList.toggle('is-collapsed',collapsed);sidebar.classList.toggle('sessions-restricted',limited);
  layoutSidebarSize();
  const content=byId('terminalSidebarContent');if(content){content.hidden=collapsed;content.inert=collapsed;}
  const heading=byId('terminalSidebarHeading');if(heading&&heading.textContent!==tabTitle(tab))heading.textContent=tabTitle(tab);
  for(const name of sidebarTabs){
-  const button=byId('terminalSidebarTab'+tabTitle(name)),panel=byId('terminalSidebar'+tabTitle(name)),selected=name===tab,unavailable=limited&&name!=='macros'||name==='files'&&!filesSupported,
-   noSFTP=name==='files'&&!selected&&root.NetworkToolkitTerminalSFTP?.offered?.(current)===false;
-  // A device that offers no SFTP has no SFTP tab; the open tab keeps its note until another tab is chosen.
-  if(button){button.hidden=unavailable||noSFTP;button.disabled=unavailable;button.tabIndex=selected?0:-1;button.setAttribute('aria-selected',String(selected));button.setAttribute('aria-disabled',String(unavailable));button.title=(collapsed||!selected?'Open ':'Close ')+tabTitle(name);button.setAttribute('aria-expanded',String(selected&&!collapsed));}
+  const button=byId('terminalSidebarTab'+tabTitle(name)),panel=byId('terminalSidebar'+tabTitle(name)),selected=name===tab,unavailable=limited&&name!=='macros'||name==='files'&&!filesSupported;
+  if(button){button.hidden=unavailable;button.disabled=unavailable;button.tabIndex=selected?0:-1;button.setAttribute('aria-selected',String(selected));button.setAttribute('aria-disabled',String(unavailable));button.title=(collapsed||!selected?'Open ':'Close ')+tabTitle(name);button.setAttribute('aria-expanded',String(selected&&!collapsed));}
   if(panel)panel.hidden=collapsed||!selected||unavailable;
  }
  const searchGroup=byId('sessionLibrarySearchGroup'),settings=byId('sessionLibrarySettings');if(searchGroup)searchGroup.hidden=!['saved','recent'].includes(tab);if(settings)settings.hidden=!['saved','recent'].includes(tab);
@@ -350,7 +349,7 @@ document.addEventListener('keydown',event=>{
  const tab=event.target.closest?.('[data-session-tab]');
  if(tab&&['ArrowUp','ArrowDown','Home','End','Enter',' '].includes(event.key)){
   event.preventDefault();event.stopImmediatePropagation();
-  const available=sidebarTabs.filter(name=>(!restricted()||name==='macros')&&(name!=='files'||tab.dataset.sessionTab==='files'||root.NetworkToolkitTerminalSFTP?.available?.(typeof currentTerminal==='function'?currentTerminal():null)&&root.NetworkToolkitTerminalSFTP?.offered?.(typeof currentTerminal==='function'?currentTerminal():null)!==false)),at=available.indexOf(tab.dataset.sessionTab),next=event.key==='Home'?available[0]:event.key==='End'?available[available.length-1]:event.key==='ArrowUp'?available[(at+available.length-1)%available.length]:event.key==='ArrowDown'?available[(at+1)%available.length]:tab.dataset.sessionTab;
+  const available=sidebarTabs.filter(name=>(!restricted()||name==='macros')&&(name!=='files'||root.NetworkToolkitTerminalSFTP?.available?.(typeof currentTerminal==='function'?currentTerminal():null)&&root.NetworkToolkitTerminalSFTP?.offered?.(typeof currentTerminal==='function'?currentTerminal():null)!==false)),at=available.indexOf(tab.dataset.sessionTab),next=event.key==='Home'?available[0]:event.key==='End'?available[available.length-1]:event.key==='ArrowUp'?available[(at+available.length-1)%available.length]:event.key==='ArrowDown'?available[(at+1)%available.length]:tab.dataset.sessionTab;
   activateTab(next,{toggle:event.key==='Enter'||event.key===' '});byId('terminalSidebarTab'+tabTitle(next))?.focus({preventScroll:true});return;
  }
  const entry=event.target.closest?.('[data-session-entry]');

@@ -1,0 +1,14 @@
+Network Toolkit 1.21.131
+
+## What's New
+
+- The Terminal shows its SFTP tab only for devices that offer SFTP. Switches, routers and other devices not known to have it get no SFTP tab at all.
+- For such a device, Browse SFTP checks once: if the device does offer SFTP, the tab opens; if not, a short message says so.
+
+## Additional Details
+
+- The app reads the SSH server's software name, which every server sends when it connects. OpenSSH, Bitvise, SFTPGo, AWS Transfer and other SFTP servers get the tab from the start. Cisco, Mocana (ProCurve / Aruba OS-Switch), RomSShell, Comware, Dropbear and other device software do not.
+- The app still never checks for SFTP on its own, because some switches drop the whole connection when asked for SFTP.
+- If a server that usually has SFTP answers that it has none, its tab disappears as soon as it answers, with a message.
+- While the app runs it remembers each device's answer (by address and port), so later sessions to it show or hide the tab without asking again.
+- Saved targets, connection profiles, credential vault, macros, unsaved documents, sessions and settings are kept.

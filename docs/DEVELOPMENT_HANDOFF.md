@@ -1,3 +1,10 @@
+# v1.21.131 Beta 1 - SFTP tab only for servers that offer SFTP
+
+The Terminal's SFTP tab shows only for SSH servers whose software offers SFTP as a rule (from the server's identification line, `terminal.SFTPLikely`), devices that offered it when checked, or a terminal opened on an SFTP connection. Other devices get Browse SFTP, which checks once. Native and Classic. See CHANGELOG.md.
+
+Release channel: `beta` (unchanged).
+
+Known limits: an OpenSSH-based device without SFTP still shows the tab until its first check (then it goes away with a message); an SFTP server with unlisted software needs Browse SFTP once per app run; answers are remembered in memory only. Tested with fixtures, not a real switch.
 # v1.21.130 Beta 1 - Smooth update progress in the native interface
 
 The native update progress bar slides smoothly and keeps moving while the update installs, and the update notice's buttons sit at the right as in Classic. See CHANGELOG.md.

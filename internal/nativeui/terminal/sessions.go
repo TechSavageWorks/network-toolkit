@@ -30,6 +30,8 @@ type SessionInfo struct {
 	SSHCompatibility       string  `json:"sshCompatibility,omitempty"`
 	SSHAutoContinueNotices bool    `json:"sshAutoContinueNotices"`
 	SerialPort             string  `json:"serialPort,omitempty"`
+	SSHServer              string  `json:"sshServer,omitempty"`
+	SFTPLikely             bool    `json:"sftpLikely,omitempty"`
 	State                  string  `json:"state"`
 	CreatedAt              string  `json:"createdAt"`
 	UpdatedAt              string  `json:"updatedAt"`
