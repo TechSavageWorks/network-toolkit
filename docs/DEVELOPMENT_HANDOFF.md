@@ -1,3 +1,32 @@
+# Takeover brief (read first; updated 2026-12-06)
+
+For any AI tool picking this repository up (Claude Code, ChatGPT/Codex). Read `AGENTS.md` first; this brief only adds what is in flight. Takeover prompt: "Continue this PR from its latest pushed branch. Read the existing handoff, verify CI for the exact commit, and pick up at the next step."
+
+**State.** `main` is at v1.21.133 (`18cdb4f`). Releases are betas on the `beta` channel, published by `.github/workflows/release.yml` on a version bump merged to main, signed with Azure Artifact Signing (`sign-package`, OIDC in the `release` environment; nothing to set up). Repository: `TechSavageWorks/network-toolkit` (moved from TechSavage1989 on 2026-12-05; copies up to 1.21.114 cannot self-update and are updated by hand once).
+
+**Owner's standing rules** (also in AGENTS.md):
+- Merge and publish once checks pass. Never ask for approval, never hold a green PR for the owner to test.
+- Quick gate on push/PR (`check`, `dependency-security`, `windows-browser-window`); full suite nightly on main (07:00 UTC) or by dispatch. Fix a failed nightly in the next change.
+- Take the next free version right before merging (highest release tag + 1); never reserve one. Open PRs that say 1.21.133 must be renumbered.
+- The native interface (default on Windows since 1.21.117, `internal/nativeui`) must look and work exactly like Classic (the web page). Take sizes from Classic's computed styles; compare with `TestParityScreens` (`internal/nativeui/tools/parity_test.go`) and `scripts/parity-shots.browser.cjs`, or `.github/workflows/parity.yml` on Windows (artifact `parity-screens`, Classic drawn in real Edge).
+- Oldest supported Windows: Server 2016 / Windows 10.
+- Messages to the owner start with **⚠️ ACTION NEEDED:** or **🚀 PUBLISHED:** when they need to act or a release is live, and end with a short status.
+
+**In flight** (each PR's own branch; one writer per branch, resume it rather than opening a competing PR):
+- [PR 309](https://github.com/TechSavageWorks/network-toolkit/pull/309) `claude/project-thread-snkwxy`: the native window remembers its size and position (`Network_Toolkit.window.json`, as Classic). Checks green at its head. Next: merge main, renumber to the next free version, merge, confirm the release.
+- [PR 312](https://github.com/TechSavageWorks/network-toolkit/pull/312) `claude/project-thread-0fppd3`: the Terminal's SFTP tab shows only for servers whose SSH identification offers SFTP (`terminal.SFTPLikely`). Checks green at its head. Next: same as PR 309 (one number after it).
+- [PR 313](https://github.com/TechSavageWorks/network-toolkit/pull/313) `chore/shared-agent-handoff`: shared Cross-agent handoff workflow and the "Cloud agent handoffs" section of AGENTS.md. Docs/CI only, no version bump. Merge when green.
+- PR 311 (documents named by the updater) shipped as v1.21.133.
+- Old drafts 129, 176, 178 and 242 (native foundation, superseded by main) are stale; close or leave them.
+
+**Remaining native vs Classic parity** (confirm on the owner's machine, which no cloud check can do):
+- Native text is measured with GDI, which is wider than Chromium, so some long lines wrap earlier than in Classic.
+- The native Text Editor refuses the tab hand-over ("documents") to the standalone Text Editor; Classic hands tabs over.
+- Detached native Terminal windows and 1.21.117+ native layouts are checked by renders and tests only.
+- Keep comparing page by page in both themes at 1280×800 and fix what differs.
+
+**Build and test** (see AGENTS.md "Build and test"): `go vet -mod=vendor ./...`, `go test -mod=vendor ./...`, `node --test scripts/*.test.cjs`, `python3 -m unittest discover -s scripts -p '*_test.py'`, `sh ./build.sh`. Windows-only checks run in hosted Actions; never claim real-Windows or live-device results from synthetic tests.
+
 # v1.21.133 Beta 1 - Updates name the documents a restart would lose
 
 Installing an update no longer refuses because Text Editor documents are open when the session keeps them; only documents that would lose unsaved changes (or are still opening or saving) block it, by name, in the install prompt and the error. Both interfaces. See CHANGELOG.md.
