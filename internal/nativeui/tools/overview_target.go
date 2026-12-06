@@ -26,7 +26,7 @@ func newOverviewTarget(e *env) *overviewTarget {
 	def := diagTools[tool]
 	o.config = &diagConfig{p: &diagPage{e: e, tool: tool, def: def}, idleHint: true}
 	o.input = ui.NewTextField(orText(def.Target, "Hostname or IP address"), func(v string) { e.setCurrentTarget(tool, v) })
-	o.input.Mono, o.input.FontSize, o.input.Height, o.input.Clear = true, 13, 40, true
+	o.input.Mono, o.input.FontSize, o.input.Height, o.input.Clear = true, 13, 42, true
 	o.input.Label = "Current target"
 	o.input.SetValue(e.currentTarget(tool))
 	o.input.OnEnter = o.start
@@ -37,9 +37,10 @@ func newOverviewTarget(e *env) *overviewTarget {
 	save.Label = "Save current target"
 	hint := &ui.Label{Text: "Enter to run", Size: 11, Tone: ui.ToneFaint}
 	hintBox := ui.VBox(0, hint)
-	hintBox.Style.Padding = ui.Insets{Bottom: 12}
-	o.run = newXbtn(orText(def.Run, "Run device check"), "play", "primary", 13, 16, 40, o.start)
-	o.run.Gap = 8
+	// #targetActions: the page's .btn.primary (12 px, 8px 12px, 36 px),
+	// bottom-aligned with the field like the hint.
+	o.run = newXbtn(orText(def.Run, "Run device check"), "play", "primary", 12, 12, 36, o.start)
+	o.run.IconSz = 18
 	entry := ui.HBox(10, field, save, hintBox, o.run)
 	entry.Align = ui.AlignEnd
 	o.w = ui.VBox(16, entry, o.config.sourceControl())

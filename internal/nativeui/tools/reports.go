@@ -179,23 +179,14 @@ func (p *reportsPage) listConfig() *ListConfig {
 		{ID: "tool", Name: "Tool", Value: func(r any) any { return jobTitle(r.(*appstate.Job)) }, Bold: true,
 			Glyph: func(r any) string { return jobIcon(r.(*appstate.Job).Tool) }},
 		{ID: "target", Name: "Target", Type: "ip", Mono: true, Value: func(r any) any { return orText(r.(*appstate.Job).Target, "Local computer") },
-			Copy: func(r any) string { return r.(*appstate.Job).Target }},
+			Copy: func(r any) string { return r.(*appstate.Job).Target }, CopyAtEnd: true},
 		{ID: "started", Name: "Started", Type: "date", Value: func(r any) any { return r.(*appstate.Job).Started },
 			Text: func(r any) string { return dateTime(r.(*appstate.Job).Started) },
-			Copy: func(r any) string { return dateTime(r.(*appstate.Job).Started) }},
+			Copy: func(r any) string { return dateTime(r.(*appstate.Job).Started) }, CopyAtEnd: true},
 		{ID: "status", Name: "Status", Value: func(r any) any { return r.(*appstate.Job).Status },
 			Pill: func(r any) (string, string) { s := r.(*appstate.Job).Status; return s, "" }},
-		{ID: "summary", Name: "Summary", Value: func(r any) any {
-			j := r.(*appstate.Job)
-			switch {
-			case j.Error != "":
-				return j.Error
-			case j.Result != nil && j.Result.Summary != "":
-				return j.Result.Summary
-			case j.Running():
-				return "In progress"
-			}
-			return "No summary"
+		{ID: "summary", Name: "Summary", CopyAtEnd: true, Copy: func(r any) string { return reportSummary(r.(*appstate.Job)) }, Value: func(r any) any {
+			return reportSummary(r.(*appstate.Job))
 		}},
 		{ID: "actions", Name: "Actions", NoSort: true, Value: func(any) any { return "" },
 			Button: func(r any) (string, func()) { j := r.(*appstate.Job); return "View", func() { p.detail(j) } },
@@ -735,4 +726,18 @@ func isEmptyJS(v jv) bool {
 		return x == ""
 	}
 	return false
+}
+
+// reportSummary is the Summary cell: the error, the result's summary, In
+// progress or No summary.
+func reportSummary(j *appstate.Job) string {
+	switch {
+	case j.Error != "":
+		return j.Error
+	case j.Result != nil && j.Result.Summary != "":
+		return j.Result.Summary
+	case j.Running():
+		return "In progress"
+	}
+	return "No summary"
 }

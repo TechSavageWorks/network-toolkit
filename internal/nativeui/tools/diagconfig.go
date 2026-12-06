@@ -938,7 +938,8 @@ type diagConfigBody struct {
 }
 
 func (b *diagConfigBody) cols(w float64) (float64, float64) {
-	inner := w - 22
+	// Padding 10px 11px and the thin scroll bar's stable gutter (10 px).
+	inner := w - 22 - 10
 	if !b.roomy {
 		return inner, inner
 	}

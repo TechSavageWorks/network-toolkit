@@ -137,6 +137,8 @@ func newSpeedTestPage(e *env) ui.Widget {
 		t := ui.NewTextField("", func(string) { p.changed() })
 		t.SetValue(strconv.Itoa(v))
 		t.OnEnter = enter
+		// The page's inputs: 40 px with a Clear button (input-clear.js).
+		t.Height, t.Clear = 40, true
 		return t
 	}
 	p.seconds = number(f.Seconds, p.start)
@@ -547,7 +549,11 @@ func (p *speedTestPage) paint(force bool) {
 	p.serverPort.Disabled = p.busy
 	p.estimate.Text = speedHelpText(p.readForm())
 
-	var kids []ui.Widget
+	// The page actions' Reset layout (#toolLayoutReset), as on the other
+	// local pages.
+	reset := newXbtn("Reset layout", "refresh", "ghost", 12, 10, 32, func() { (&diagPage{e: p.e, tool: "speedtest"}).resetLayout() })
+	reset.Gap = 6
+	kids := []ui.Widget{marginBottom(ui.HBox(0, reset), 6)}
 	if p.err != "" {
 		kids = append(kids, marginBottom(notice("bad", "alert", "", p.err), 16))
 	}
@@ -708,7 +714,8 @@ func speedField(label string, w ui.Widget, width float64) ui.Widget {
 // run button pushed to the right, wrapping when narrow.
 func (p *speedTestPage) options(running bool, label string) ui.Widget {
 	dirs := ui.HBox(14, p.download, p.upload)
-	dirs.Align = ui.AlignCenter
+	// The checks sit on the row's bottom edge, level with the inputs.
+	dirs.Align = ui.AlignEnd
 	dirs.Style.Padding.Right = 4
 	measure := ui.VBox(6, fieldLabel("Measure", 11), withMinH(dirs, 38))
 	var run ui.Widget
@@ -930,13 +937,10 @@ func resultView(run *speedRun) ui.Widget {
 	if r != nil && r.LatencyLost > 0 {
 		jitFoot = strconv.Itoa(r.LatencyLost) + " of " + strconv.Itoa(r.LatencySamples+r.LatencyLost) + " replies missing"
 	}
-	tiles := &Grid{Cols: repeatCols(4), Gap: 15}
+	tiles := &Grid{Cols: repeatCols(4), Gap: 6}
 	tiles.Responsive = func(g *Grid, w float64) {
+		// .content .stats-grid: 6 px at every width.
 		v := viewport(w)
-		g.Gap = 15
-		if v <= 1200 {
-			g.Gap = 11
-		}
 		g.Cols = repeatCols(4)
 		if v <= 1000 {
 			g.Cols = repeatCols(2)
@@ -1052,7 +1056,7 @@ func speedTile(id, label, icon, value, foot string, live bool) ui.Widget {
 	top.Grow = 1
 	head := ui.HBox(10, top, ic)
 	head.Align = ui.AlignCenter
-	v := &ui.Label{Text: value, Size: 25, Weight: ui.WeightBold, Tone: ui.ToneText, Spacing: -0.7, LineHeight: 1.3}
+	v := &ui.Label{Text: value, Size: 25, Weight: ui.WeightBold, Tone: ui.ToneText, Spacing: -0.7, LineHeight: 1.52}
 	v.ID = "speed-" + id
 	f := &ui.Label{Text: foot, Size: 10, Tone: ui.ToneFaint, Wrap: true, LineHeight: 1.45}
 	b := ui.VBox(0, head, marginTop(v, 7), marginTop(f, 2))

@@ -46,7 +46,8 @@ func (s *Select) text() string {
 
 func (s *Select) font(x *Ctx) Font {
 	if s.Mono {
-		return x.Theme.MonoFont(onSize(s.Small || s.Compact), WeightNormal)
+		// #subnetPrefix{font-size:11px}, its only user.
+		return x.Theme.MonoFont(11, WeightNormal)
 	}
 	if s.Small || s.Compact {
 		return x.Theme.SansFont(11, WeightNormal)

@@ -201,7 +201,7 @@ func newSrvView(p *transferPage, proto string) *srvView {
 		s.ActivityHeight = 0
 		v.setSidebar(s)
 	}, step: 12}
-	v.primary = ui.VBox(8, v.card, v.files, v.actDiv, v.logs)
+	v.primary = ui.VBox(6, v.card, v.files, v.actDiv, v.logs)
 	v.primary.Align = ui.AlignStretch
 	sideBox := styled(ui.AxisRow, 0, func(t ui.Theme) ui.Style {
 		return ui.Style{Background: t.Panel, Border: t.Border, BorderW: 1, Radius: 8}
@@ -357,14 +357,17 @@ func (v *srvView) buildSidebar() {
 		v.setSidebar(s)
 	})
 	v.rail = styled(ui.AxisColumn, 2, func(t ui.Theme) ui.Style {
-		return ui.Style{Padding: ui.Sym(5, 2), Border: t.Line, BorderW: 1, BorderSides: ui.Sides(false, true, false, false)}
+		return ui.Style{Padding: ui.Sym(4, 0), Border: t.Line, BorderW: 1, BorderSides: ui.Sides(false, true, false, false)}
 	}, v.connectB, ui.Spacer(), swap)
+	// .transfer-server-sidebar-rail: 43 px and its rule.
 	v.rail.Align = ui.AlignCenter
-	v.rail.FixedW = 50
+	v.rail.FixedW = srvRailW
+	v.rail.Gap = 3
 
 	v.sideHead = ui.Text(strings.ToUpper(p)+" settings", 13, ui.WeightBold, ui.ToneText)
 	head := styled(ui.AxisRow, 0, func(t ui.Theme) ui.Style {
-		return ui.Style{Padding: ui.Sym(10, 12)}
+		// .transfer-server-sidebar-body padding 10, the header's 7 below.
+		return ui.Style{Padding: ui.Insets{Top: 10, Right: 10, Bottom: 7, Left: 10}}
 	}, v.sideHead)
 
 	v.bindSel = ui.NewSelect(nil, v.cfg.Bind, func(s string) { v.cfg.Bind = s; v.changed() })
@@ -444,7 +447,7 @@ func (v *srvView) buildSidebar() {
 	items = append(items, v.helpLine)
 	v.fields = ui.VBox(10, items...)
 	v.fields.Align = ui.AlignStretch
-	v.fields.Style.Padding = ui.Insets{Top: 2, Right: 12, Bottom: 12, Left: 12}
+	v.fields.Style.Padding = ui.Insets{Top: 8, Right: 10, Bottom: 10, Left: 10}
 	scroll := ui.NewScroll(v.fields)
 	scroll.Grow = 1
 	v.sideBody = ui.VBox(0, head, scroll)
@@ -541,8 +544,9 @@ func (v *srvView) changed() {
 
 func (v *srvView) buildCard() {
 	t := srvTitles[v.proto]
-	title := ui.Text(t[0]+" server", 16, ui.WeightBold, ui.ToneText)
-	sub := para(t[1], 12, ui.ToneMuted)
+	// h2 15 px at 650, the .help-line 11 px faint.
+	title := ui.Text(t[0]+" server", 15, ui.WeightBold, ui.ToneText)
+	sub := para(t[1], 11, ui.ToneFaint)
 	left := ui.VBox(3, title, sub)
 	left.Grow = 1
 	v.pillTxt = ui.Text("Stopped", 11, ui.WeightSemibold, ui.ToneText)
@@ -571,31 +575,37 @@ func (v *srvView) buildCard() {
 	head := ui.HBox(8, left, actions)
 	head.Align = ui.AlignStart
 
-	v.rootTxt = ui.Text("Not selected", 12, ui.WeightBold, ui.ToneText)
+	// .transfer-server-summary: small 10 px muted labels over 11 px 600
+	// values, four minmax columns (2.6fr, 1.5fr, 1fr, .7fr), gap 8.
+	v.rootTxt = ui.Text("Not selected", 11, ui.WeightSemibold, ui.ToneText)
 	v.rootTxt.Mono = true
+	v.rootTxt.Wrap = true
 	v.rootCopy = ui.NewButton("", "copy", ui.BtnGhost, func() { v.copyText(v.currentRoot(), "Server root path copied") })
 	v.rootCopy.Small = true
 	v.rootCopy.Tooltip, v.rootCopy.Label = "Copy server root path", "Copy server root path"
-	v.addrTxt = ui.Text("", 12, ui.WeightBold, ui.ToneText)
+	v.addrTxt = ui.Text("", 11, ui.WeightSemibold, ui.ToneText)
 	v.addrTxt.Mono = true
+	v.addrTxt.Wrap = true
 	copyAddr := smallBtn("Copy addresses", "copy", ui.BtnGhost, func() { v.copyLocation("", true) })
 	copyAddr.Label = "Copy server addresses"
-	v.accTxt = ui.Text("", 12, ui.WeightBold, ui.ToneText)
-	v.actTxt = ui.Text("0", 12, ui.WeightBold, ui.ToneText)
+	v.accTxt = ui.Text("", 11, ui.WeightSemibold, ui.ToneText)
+	v.accTxt.Wrap = true
+	v.actTxt = ui.Text("0", 11, ui.WeightSemibold, ui.ToneText)
 	cell := func(label string, w ...ui.Widget) *ui.Box {
-		b := ui.VBox(4, append([]ui.Widget{para(label, 11, ui.ToneMuted)}, w...)...)
+		b := ui.VBox(3, append([]ui.Widget{para(label, 10, ui.ToneMuted)}, w...)...)
+		b.Align = ui.AlignStart
 		return b
 	}
 	rootCell := cell("Server root folder", ui.HBox(4, v.rootTxt, v.rootCopy))
-	rootCell.Grow = 1
-	addrCell := cell("Listening address", v.addrTxt, ui.HBox(0, copyAddr))
+	addrCell := cell("Listening address", v.addrTxt, copyAddr)
+	addrCell.Align = ui.AlignStretch
 	accCell := cell("Remote permissions", v.accTxt)
-	accCell.FixedW = 135
-	actCell := ui.VBox(4, ui.Text("Active sessions / transfers", 11, ui.WeightNormal, ui.ToneMuted), v.actTxt)
-	v.summary = styled(ui.AxisRow, 14, func(t ui.Theme) ui.Style {
-		return ui.Style{Background: t.Panel2, Border: t.Line, BorderW: 1, Radius: 8, Padding: ui.Uniform(10)}
-	}, rootCell, addrCell, accCell, actCell)
-	v.summary.Align = ui.AlignStart
+	actCell := cell("Active sessions / transfers", v.actTxt)
+	grid := newFrRow(8, []float64{2.6, 1.5, 1, 0.7}, []float64{200, 145, 115, 86}, rootCell, addrCell, accCell, actCell)
+	v.summary = styled(ui.AxisColumn, 0, func(t ui.Theme) ui.Style {
+		return ui.Style{Background: t.Panel2, Border: t.Border, BorderW: 1, Radius: 8, Padding: ui.Sym(7, 9)}
+	}, grid)
+	v.summary.Align = ui.AlignStretch
 	v.feedback = para("", 12, ui.ToneText)
 	v.feedback.ColorFn = func(x *ui.Ctx) ui.Color {
 		switch v.kind {
@@ -706,13 +716,13 @@ func (v *srvView) update() {
 	v.feedback.Hidden = v.note == ""
 	var hints []ui.Widget
 	if v.currentBind() == "127.0.0.1" {
-		hints = append(hints, para("Loopback selected. Devices elsewhere on the network cannot connect. Choose a LAN adapter in Server settings.", 11, ui.ToneMuted))
+		hints = append(hints, para("Loopback selected. Devices elsewhere on the network cannot connect. Choose a LAN adapter in Server settings.", 10, ui.ToneMuted))
 	}
 	if v.proto == "tftp" {
-		hints = append(hints, para("TFTP uses UDP without encryption or authentication. The server opens additional transfer ports. Use trusted networks only.", 11, ui.ToneMuted))
+		hints = append(hints, para("TFTP uses UDP without encryption or authentication. The server opens additional transfer ports. Use trusted networks only.", 10, ui.ToneMuted))
 	}
 	if v.proto == "ftp" {
-		hints = append(hints, para("Plain FTP is unencrypted. Explicit FTPS protects the control and data channels. Firewall rules must also permit passive data ports.", 11, ui.ToneMuted))
+		hints = append(hints, para("Plain FTP is unencrypted. Explicit FTPS protects the control and data channels. Firewall rules must also permit passive data ports.", 10, ui.ToneMuted))
 	}
 	v.hints.Children = hints
 	v.hints.Hidden = len(hints) == 0
@@ -1065,7 +1075,7 @@ func (v *srvView) buildFiles() {
 	back.Label = "Back to previous shared folder"
 	v.address = ui.NewTextField("Shared-root relative path", nil)
 	v.address.Label = "Folder relative to shared root"
-	v.address.Mono = true
+	// #transferSharedAddress is a plain (Segoe UI) input.
 	v.address.Grow = 1
 	v.address.OnEnter = func() { v.loadFiles(v.address.Value, false) }
 	goB := smallBtn("Go", "", ui.BtnGhost, func() { v.loadFiles(v.address.Value, false) })
@@ -1908,6 +1918,9 @@ func (v *srvView) activityBounds() (float64, float64) {
 	return 120, math.Max(120, math.Min(1200, math.Floor(space)))
 }
 
+// srvRailW is the settings rail with its rule.
+const srvRailW = 44.0
+
 func (v *srvView) Measure(_ *ui.Ctx, avail ui.Size) ui.Size {
 	return ui.Size{W: avail.W, H: math.Max(560, avail.H)}
 }
@@ -1916,11 +1929,11 @@ func (v *srvView) Layout(x *ui.Ctx, r ui.Rect) {
 	v.Bounds = r
 	s := v.sidebar()
 	v.applySidebar()
-	const gap = 8
-	railW := 50.0
-	sideW := float64(s.Width) + railW
+	// The aside is the saved width, its rail included; the splitter 6 px.
+	const gap = 6
+	sideW := float64(s.Width)
 	if s.Collapsed {
-		sideW = railW
+		sideW = srvRailW
 	}
 	side := v.Children[0]
 	mainW := math.Max(320, r.W-sideW-gap)

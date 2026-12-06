@@ -100,7 +100,7 @@ func TestReportsExportAndImport(t *testing.T) {
 	})
 	defer app.SetTestFileDialog(nil)
 	h.shell.Show("reports")
-	h.pump(func() bool { return strings.Contains(h.painted(), "192.0.2.10") })
+	h.pump(func() bool { return strings.Contains(h.painted(), "Ping") })
 	// The file name comes from the saved report label: wait until /api/state
 	// has loaded it, or Export may fall back to the default name.
 	h.pump(func() bool { return envOf(h.shell).app.State.String("reportLabel", "") != "" })

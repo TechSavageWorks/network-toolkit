@@ -198,7 +198,8 @@ func (o *overview) arrange() {
 			next = shown[i+1]
 		}
 		if (id == "adapters" && next == "activity") || (id == "activity" && next == "adapters") {
-			g := &Grid{Cols: []GridCol{{Fr: 1.6}, {Fr: 1, Min: 270}}, Gap: 16}
+			// .content .columns: gap var(--workspace-gap), 6 px.
+			g := &Grid{Cols: []GridCol{{Fr: 1.6}, {Fr: 1, Min: 270}}, Gap: 6}
 			g.Responsive = columnsResponsive
 			g.Children = []ui.Widget{o.sections[id], o.sections[next]}
 			o.body.Children = append(o.body.Children, marginTop(g, 16))
@@ -262,13 +263,11 @@ func infoCard(pad ui.Insets, children ...ui.Widget) *ui.Box {
 }
 
 func (o *overview) buildStats() ui.Widget {
-	g := &Grid{Cols: repeatCols(4), Gap: 15}
+	// .content .stats-grid: gap var(--workspace-gap), 6 px at every width
+	// (workspace-layout.css wins over the narrow rules).
+	g := &Grid{Cols: repeatCols(4), Gap: 6}
 	g.Responsive = func(g *Grid, w float64) {
 		v := viewport(w)
-		g.Gap = 15
-		if v <= 1200 {
-			g.Gap = 11
-		}
 		g.Cols = repeatCols(4)
 		if v <= 1000 {
 			g.Cols = repeatCols(2)
@@ -505,7 +504,7 @@ func (o *overview) buildNetwork() ui.Widget {
 	o.gwCard, o.gwVal = contextCard(o.e, "route", "Default gateways")
 	o.dnsCard, o.dnsVal = contextCard(o.e, "dns", "Configured DNS servers")
 	o.dhcpCard, o.dhcpVal = contextCard(o.e, "server", "DHCP server")
-	o.network = &Grid{AutoMin: 260, Gap: 16}
+	o.network = &Grid{AutoMin: 260, Gap: 15}
 	o.network.Responsive = func(g *Grid, w float64) {
 		g.AutoMin = 260
 		if viewport(w) <= 760 {

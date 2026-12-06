@@ -214,11 +214,14 @@ func newWifiPanel(e *env) *wifiPanel {
 	title := ui.VBox(2, ui.Text("Wi-Fi connections and saved profiles", 13, ui.WeightBold, ui.ToneText),
 		&ui.Label{Text: "Inspect current connections and reveal a selected saved network key.", Size: 10, Tone: ui.ToneMuted})
 	title.Grow = 1
-	w.reload = newXbtn("Reload", "refresh", "ghost", 11, 10, 29, func() { w.load() })
-	w.reload.Gap = 6
-	bar := ui.HBox(8, title, w.reload)
+	// .local-config-toolbar, as the IP configuration's.
+	w.reload = newXbtn("Reload", "refresh", "ghost", 11, 8, 28, func() { w.load() })
+	w.reload.IconSz = 18
+	bar := ui.HBox(6, title, w.reload)
 	bar.Align = ui.AlignCenter
-	bar.Style.Padding = ui.Sym(8, 9)
+	bar.StyleFn = func(x *ui.Ctx) ui.Style {
+		return ui.Style{Padding: ui.Sym(5, 8), Border: x.Theme.Line, BorderW: 1, BorderSides: ui.Sides(false, false, true, false)}
+	}
 	w.body = ui.VBox(0)
 	w.body.Align = ui.AlignStretch
 	w.body.Style.Padding = ui.Sym(14, 14)

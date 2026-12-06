@@ -344,7 +344,7 @@ func paintPill(x *ui.Ctx, c ui.Canvas, r ui.Rect, status, text string) {
 
 // emptyState is .empty (with .small): an icon tile, a heading and a line.
 func emptyState(icon, title, desc string, small bool) ui.Widget {
-	h := ui.Text(title, 14, ui.WeightBold, ui.ToneText)
+	h := ui.Text(title, 14, ui.WeightBold, ui.ToneMuted) // .empty h3 inherits --muted
 	p := &ui.Label{Text: desc, Size: 12, Tone: ui.ToneMuted, Wrap: true}
 	p.MaxW = 420
 	kids := []ui.Widget{}
