@@ -84,6 +84,9 @@ func TestTerminalReconnectAPIKeepsIDAndRejectsOldTransportInput(t *testing.T) {
 	if body.Session.ID != session.ID || body.Session.CreatedAt != session.CreatedAt || len(a.terminals.List()) != 1 {
 		t.Fatal("reconnect replaced the session instead of its transport")
 	}
+	if body.Session.Cols != session.Cols || body.Session.Rows != session.Rows {
+		t.Fatal("reconnect with an empty object changed the stored dimensions")
+	}
 	viewTestWait(t, func() bool { info, _ := a.terminalSession(session.ID); return info.State == "connected" })
 	input := map[string]string{"data": base64.StdEncoding.EncodeToString([]byte{3, 23, 26})}
 	if response := viewTestRequest(a, a.token, "POST", "/api/terminals/"+session.ID+"/input", input, &zero); response.Code != http.StatusConflict {
@@ -94,6 +97,62 @@ func TestTerminalReconnectAPIKeepsIDAndRejectsOldTransportInput(t *testing.T) {
 	}
 	if response := viewTestRequest(a, a.token, "POST", path, map[string]any{}, &zero); response.Code != http.StatusConflict {
 		t.Fatal("a delayed duplicate reconnect restarted the replacement again")
+	}
+}
+
+func TestTerminalReconnectAPIValidatesSizeBeforeReplacingTransport(t *testing.T) {
+	a := testApplication(t)
+	session := reconnectTestSession(t, a)
+	path := "/api/terminals/" + session.ID + "/reconnect"
+	for _, body := range []string{
+		`{"cols":132}`, `{"rows":27}`, `{"cols":0,"rows":27}`,
+		`{"cols":501,"rows":27}`, `{"cols":132,"rows":301}`,
+		`{"cols":132.5,"rows":27}`, `{"cols":"132","rows":27}`,
+		`{"cols":null,"rows":null}`, `{"cols":132,"rows":27,"password":"replacement"}`,
+	} {
+		response := requestApp(a, http.MethodPost, path, body, true)
+		if response.Code != http.StatusBadRequest {
+			t.Fatalf("invalid size request %s: %d %s", body, response.Code, response.Body.String())
+		}
+		current, ok := a.terminalSession(session.ID)
+		if !ok || current.State != "connected" || current.Cols != session.Cols || current.Rows != session.Rows {
+			t.Fatalf("invalid size request changed the live session: %+v", current)
+		}
+		a.views.mu.Lock()
+		owner := a.views.ownerLocked(session.ID)
+		a.views.mu.Unlock()
+		if owner.Revision != 0 || owner.ViewID != "" || !owner.Ready {
+			t.Fatal("invalid size request changed terminal ownership or input revision")
+		}
+	}
+	zero, one := uint64(0), uint64(1)
+	response := viewTestRequest(a, a.token, http.MethodPost, "/api/terminals/"+session.ID+"/disconnect", map[string]any{}, &zero)
+	if response.Code != http.StatusOK {
+		t.Fatalf("disconnect: %d %s", response.Code, response.Body.String())
+	}
+	response = viewTestRequest(a, a.token, http.MethodPost, path, map[string]int{"cols": 132, "rows": 27}, &zero)
+	if response.Code != http.StatusOK {
+		t.Fatalf("reconnect at current pane size: %d %s", response.Code, response.Body.String())
+	}
+	var body struct {
+		Session terminal.SessionInfo `json:"session"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Session.ID != session.ID || body.Session.Cols != 132 || body.Session.Rows != 27 {
+		t.Fatalf("reconnect response lost the session or its requested size: %+v", body.Session)
+	}
+	viewTestWait(t, func() bool { info, _ := a.terminalSession(session.ID); return info.State == "connected" })
+	response = viewTestRequest(a, a.token, http.MethodPost, path, map[string]any{}, &one)
+	if response.Code != http.StatusOK {
+		t.Fatalf("legacy reconnect after resizing: %d %s", response.Code, response.Body.String())
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Session.Cols != 132 || body.Session.Rows != 27 {
+		t.Fatal("legacy reconnect discarded the last requested size")
 	}
 }
 
@@ -115,13 +174,14 @@ func TestDetachedTerminalReconnectKeepsSameWindowAndSession(t *testing.T) {
 		t.Fatalf("ready: %d %s", response.Code, response.Body.String())
 	}
 	one := uint64(1)
-	if response := viewTestRequest(a, a.token, "POST", "/api/terminals/"+session.ID+"/reconnect", map[string]any{}, &one); response.Code != http.StatusConflict {
+	size := map[string]int{"cols": 132, "rows": 27}
+	if response := viewTestRequest(a, a.token, "POST", "/api/terminals/"+session.ID+"/reconnect", size, &one); response.Code != http.StatusConflict {
 		t.Fatal("the home window reconnected a session owned by its detached window")
 	}
-	if response := viewTestRequest(a, launch.ViewToken, "POST", "/api/terminals/"+other.ID+"/reconnect", map[string]any{}, &one); response.Code != http.StatusForbidden {
+	if response := viewTestRequest(a, launch.ViewToken, "POST", "/api/terminals/"+other.ID+"/reconnect", size, &one); response.Code != http.StatusForbidden {
 		t.Fatal("the detached window reconnected another pane's session")
 	}
-	response = viewTestRequest(a, launch.ViewToken, "POST", "/api/terminals/"+session.ID+"/reconnect", map[string]any{}, &one)
+	response = viewTestRequest(a, launch.ViewToken, "POST", "/api/terminals/"+session.ID+"/reconnect", size, &one)
 	if response.Code != http.StatusOK {
 		t.Fatalf("reconnect in single detached window: %d %s", response.Code, response.Body.String())
 	}
@@ -134,5 +194,9 @@ func TestDetachedTerminalReconnectKeepsSameWindowAndSession(t *testing.T) {
 	a.views.mu.Unlock()
 	if owner.ViewID != launch.ViewID || !owner.Ready || owner.Revision != 2 {
 		t.Fatal("reconnect did not retain window ownership with a new input revision")
+	}
+	current, ok := a.terminalSession(session.ID)
+	if !ok || current.Cols != 132 || current.Rows != 27 {
+		t.Fatal("detached reconnect did not use its own pane's size")
 	}
 }

@@ -2,13 +2,11 @@ Network Toolkit 1.21.134
 
 ## What's New
 
-- The Terminal shows its SFTP tab only for devices that offer SFTP. Switches, routers and other devices not known to have it get no SFTP tab at all.
-- For such a device, Browse SFTP checks once: if the device does offer SFTP, the tab opens; if not, a short message says so.
+- Switch prompts now start on the bottom row of the terminal pane instead of leaving blank rows underneath after connecting.
+- Reconnect uses the current pane size after resizing the window or changing the font. This works in the native and Classic interfaces, including split panes.
 
 ## Additional Details
 
-- The app reads the SSH server's software name, which every server sends when it connects. OpenSSH, Bitvise, SFTPGo, AWS Transfer and other SFTP servers get the tab from the start. Cisco, Mocana (ProCurve / Aruba OS-Switch), RomSShell, Comware, Dropbear and other device software do not.
-- The app still never checks for SFTP on its own, because some switches drop the whole connection when asked for SFTP.
-- If a server that usually has SFTP answers that it has none, its tab disappears as soon as it answers, with a message.
-- While the app runs it remembers each device's answer (by address and port), so later sessions to it show or hide the tab without asking again.
+- Terminal connection forms and Saved/Recent connections give the device the actual screen size before its first output. Changes in serial controls and connection notices are included in that measurement.
+- Cursor positioning, full-screen terminal applications, copied text and scrollback keep their existing behavior.
 - Saved targets, connection profiles, credential vault, macros, unsaved documents, sessions and settings are kept.

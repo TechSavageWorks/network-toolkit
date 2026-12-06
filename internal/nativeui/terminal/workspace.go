@@ -16,14 +16,15 @@ import (
 
 // session is one terminal tab (the page's terminalSessions entry).
 type session struct {
-	info     SessionInfo
-	cfg      Config
-	view     *View
-	input    *Input
-	answered map[string]bool
-	resize   *time.Timer
-	lastSize [2]int
-	prompt   *promptForm
+	info      SessionInfo
+	cfg       Config
+	view      *View
+	input     *Input
+	answered  map[string]bool
+	resize    *time.Timer
+	resizeSeq uint64 // invalidates a resize callback already posted to the UI
+	lastSize  [2]int
+	prompt    *promptForm
 	// startup is a pending startup-macro check: 1 connect, 2 reconnect.
 	startup int
 	out     *outState
@@ -494,6 +495,12 @@ func (w *Workspace) upsert(info SessionInfo) *session {
 		raw, _ := json.Marshal(info)
 		s = &session{info: info, cfg: SafeConfig(raw), answered: map[string]bool{}, out: newOutState()}
 		s.view = NewView(w.look(), w.termOptions())
+		// The feed can include output before the first layout. Read absolute
+		// cursor addresses using the size the device was actually given.
+		if info.Cols >= 2 && info.Rows >= 2 {
+			s.view.ResizeEmulator(clamp(info.Cols, 2, 500), clamp(info.Rows, 2, 300))
+			s.lastSize = [2]int{info.Cols, info.Rows}
+		}
 		s.view.SetColoring(w.coloring(info.Type, s.view.Look()))
 		s.input = NewInput(w.shell.Engine, w.shell.Post, info.ID)
 		s.input.Rev = w.revision
@@ -659,23 +666,31 @@ func (w *Workspace) resized(id string, cols, rows int) {
 		}
 	}
 	cols, rows = clamp(cols, 2, 500), clamp(rows, 2, 300)
+	s.resizeSeq++
+	seq := s.resizeSeq
+	if s.resize != nil {
+		s.resize.Stop()
+		s.resize = nil
+	}
 	s.view.ResizeEmulator(cols, rows)
 	if s.info.State != "connected" || s.lastSize == [2]int{cols, rows} || !w.canMutate(s) {
 		return
 	}
-	if s.resize != nil {
-		s.resize.Stop()
-	}
 	s.resize = time.AfterFunc(150*time.Millisecond, func() {
 		w.shell.Post(func() {
-			if s.lastSize == [2]int{cols, rows} || w.api.E == nil {
+			if w.sessions[id] != s || s.resizeSeq != seq || s.info.State != "connected" || !w.canMutate(s) || s.busy || s.lastSize == [2]int{cols, rows} || w.api.E == nil {
 				return
 			}
 			s.lastSize = [2]int{cols, rows}
+			// Keep the ownership revision from dispatch time. Work already
+			// queued before reconnect cannot acquire the new transport's revision.
+			api := w.api
+			owned := api.owned(context.Background(), id)
+			api.Rev = nil
 			app.Go(w.shell, func() (struct{}, error) {
-				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+				ctx, cancel := context.WithTimeout(owned, 10*time.Second)
 				defer cancel()
-				return struct{}{}, w.api.Resize(ctx, id, cols, rows)
+				return struct{}{}, api.Resize(ctx, id, cols, rows)
 			}, func(struct{}, error) {})
 		})
 	})
@@ -711,14 +726,36 @@ func (w *Workspace) reconnect(s *session) {
 	}
 	id := s.info.ID
 	s.input.Drop()
+	s.resizeSeq++
+	if s.resize != nil {
+		s.resize.Stop()
+		s.resize = nil
+	}
+	cols, rows := s.view.Emu.Size()
+	for i := 0; i < w.paneCount(); i++ {
+		if w.panes[i] == id {
+			if size, ok := w.prospectivePaneSize(i, s.cfg, s); ok {
+				cols, rows = size[0], size[1]
+			}
+			break
+		}
+	}
+	if s.info.Type == "serial" && s.cfg.SerialWidth != "fit" {
+		cols = 80
+		if s.cfg.SerialWidth == "132" {
+			cols = 132
+		}
+	}
+	s.view.ResizeEmulator(cols, rows)
 	app.Go(w.shell, func() (SessionInfo, error) {
-		return w.api.Reconnect(context.Background(), id)
+		return w.api.Reconnect(context.Background(), id, [2]int{cols, rows})
 	}, func(info SessionInfo, err error) {
 		if err != nil {
 			w.toast("Reconnect failed: " + err.Error())
 			return
 		}
 		if s := w.upsert(info); s != nil {
+			s.lastSize = [2]int{info.Cols, info.Rows}
 			s.startup = 2
 			w.notifyStartup(s)
 		}
@@ -998,7 +1035,16 @@ func (w *Workspace) sync() {
 	}
 	w.status.Text = strings.Join(keep, " · ")
 	w.status.Tooltip = w.status.Text
-	// Notices.
+	w.notices.Children = w.sessionNotices(s)
+	w.syncPrompt()
+	w.syncConsole()
+	w.syncSerial()
+	w.syncDetach()
+	w.sidebar.sync()
+}
+
+func (w *Workspace) sessionNotices(s *session) []ui.Widget {
+	has := s != nil
 	var notes []ui.Widget
 	if w.feedErr != "" {
 		notes = append(notes, ui.Notice("alert", w.feedErr, ui.ToneWarn))
@@ -1021,12 +1067,7 @@ func (w *Workspace) sync() {
 	if has && s.info.State == "error" && s.info.Error != "" {
 		notes = append(notes, ui.Notice("alert", s.info.Error, ui.ToneBad))
 	}
-	w.notices.Children = notes
-	w.syncPrompt()
-	w.syncConsole()
-	w.syncSerial()
-	w.syncDetach()
-	w.sidebar.sync()
+	return notes
 }
 
 func groupDigits(n uint64) string {

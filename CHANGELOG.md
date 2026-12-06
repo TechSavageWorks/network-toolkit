@@ -1,9 +1,15 @@
-## 1.21.134 Beta 1 - SFTP tab only for servers that offer SFTP
+## Unreleased - SFTP availability in Terminal
 
-- Owner report on 1.21.130: "SFTP tab still appearing even when not supported". 1.21.125 hid the tab only after its first check failed; the tab now shows only where SFTP is offered.
-- The engine reports the server's identification line (`SessionInfo.SSHServer`, printable ASCII, at most 128 characters, from `ssh.Client.ServerVersion`) and `sftpLikely` (`terminal.SFTPLikely`, internal/terminal/sftp_hint.go: OpenSSH, `sftp` in the name, Bitvise/FlowSsh, WeOnlyDo, CrushFTP, Serv-U, Maverick, Cerberus, ProFTPD, JSCAPE, Globalscape, Titan, Syncplify, FileZilla, Xlight, Apache SSHD). A terminal opened on a File Transfer SFTP connection (`AdoptFileConnection`) is always `sftpLikely`.
-- Both interfaces (`offered`/`refused`/`check` in terminal-sftp-sidebar.js, `sftpUI.offered`/`refused`/`checkSFTP` in internal/nativeui/terminal/sftp.go) show the tab only for `sftpLikely`, a device that offered SFTP when checked (`yesSFTP`, memory), or a session whose check succeeded; never for a device that answered no (`noSFTP`). Browse SFTP (the tab menu's Browse SFTP in Classic, the Active session bar's in the standalone native Terminal) checks an unknown device once and opens the tab if it works, or says "This device does not offer SFTP file browsing on this connection."; a likely server that answers no loses its tab at once with the same message. Still no check on connect.
-- Checks: `TestSFTPLikelyNamesSFTPServerSoftwareOnly`, `TestCleanServerVersionKeepsPrintableASCII`, `TestSSHPasswordPTYResizeOutputAndDelayedTrust` (reports `SSH-2.0-Go`, not likely), `TestSFTPSidebarUnsupportedAndClosedTerminal`, `TestSFTPBrowseChecksAnUnknownServerAndRemembersIt`, scripts/terminal-sftp-sidebar.test.cjs and scripts/session-sidebar.test.cjs. Browser fixtures mark their synthetic sessions `sftpLikely`, and the native SFTP fixture names itself OpenSSH.
+- The SFTP tab appears for recognized SFTP server software, devices that successfully offered SFTP in this window, and terminals opened from an existing SFTP connection. Other SSH devices keep Browse SFTP so the user can check once without an automatic subsystem probe on connection.
+- Native and Classic hide the tab after a negative response and keep the terminal connection usable. Saved settings and credentials are unchanged.
+- Integrated PR #312 with the released 1.21.134 prompt geometry and reconnect changes. The next release version will be assigned after integration checks.
+
+## 1.21.134 Beta 1 - Switch prompts start on the bottom row
+
+- New terminal connections used an initial 80-by-24 screen and fitted it to the pane only after connection. A switch that positioned its prompt on row 24 kept blank rows below it in a taller pane. Native and Classic now measure the intended pane, font, split, serial controls and transient notices before opening the transport.
+- The native emulator starts at the server-reported dimensions before its first output. Reconnect accepts optional validated dimensions and prepares the display before output can arrive; stale resize callbacks cannot overwrite the replacement transport's geometry.
+- Existing VT cursor addresses, alternate screens, copied output and scrollback are preserved. Classic reconnects in an inactive pane keep the current pane selected.
+- Regression fixtures reproduce the old fixed-size failure and verify first connections, Saved/Recent, larger fonts, unequal splits, serial transitions, error notices, hidden-page connection forms, reconnect timing, selection/copy and alternate screens.
 
 ## 1.21.133 Beta 1 - Updates name the documents a restart would lose
 

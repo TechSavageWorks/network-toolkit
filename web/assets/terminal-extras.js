@@ -265,7 +265,7 @@ function selectReady(entry,item,includeCommands){
 async function capture(entry,includeCommands=prefs(entry).pasteIncludeCommands===true,choice){const item=current(entry,choice);if(!item)return null;const result=await afterCapture(entry,item,()=>output(entry,item,includeCommands)||null);return result?.text?{text:result.text,truncated:!!result.truncated,kind:item.kind||entry?._ntOutputChoice||'last-command'}:null;}
 async function copy(entry,includeCommands=prefs(entry).pasteIncludeCommands===true,choice){const item=current(entry,choice);return afterCapture(entry,item,async()=>{const result=output(entry,item,includeCommands);if(!result?.text){toast('No retained output is available for this block yet.');return false;}const copied=await root.NetworkToolkitTerminalInteraction.copyValue(result.text,{entry});if(copied&&result.truncated)toast('Copied the retained portion. This window received a shortened output archive.');return copied;});}
 function scrollTop(entry){pauseFollow(entry);withoutInput(entry,()=>{entry?.xterm?.scrollToTop?.();entry?.xterm?.focus?.();});}
-function scrollBottom(entry){setFollow(entry,true);withoutInput(entry,()=>{entry?.xterm?.scrollToBottom?.();entry?.xterm?.focus?.();});sync();}
+function scrollBottom(entry,focus=true){setFollow(entry,true);withoutInput(entry,()=>{entry?.xterm?.scrollToBottom?.();if(focus)entry?.xterm?.focus?.();});sync();}
 // Match complete visible pager lines, never prose suffixes or confirmation prompts.
 // In particular, a bare "Press Enter to continue" is ambiguous and is NOT paging.
 function matchPagerLine(text){

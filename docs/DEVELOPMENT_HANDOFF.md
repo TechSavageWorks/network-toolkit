@@ -1,10 +1,25 @@
-# v1.21.134 Beta 1 - SFTP tab only for servers that offer SFTP
+# Unreleased integration - Terminal SFTP availability
 
-The Terminal's SFTP tab shows only for SSH servers whose software offers SFTP as a rule (from the server's identification line, `terminal.SFTPLikely`), devices that offered it when checked, or a terminal opened on an SFTP connection. Other devices get Browse SFTP, which checks once. Native and Classic. See CHANGELOG.md.
+PR #312 is integrated with main at 1.21.134. Native and Classic offer the SFTP tab for recognized server software or a successful check, while unknown devices keep Browse SFTP for one explicit check. Connecting a terminal still opens no additional SFTP channel. The released prompt geometry, reconnect dimensions and ownership safeguards are retained. Version and Windows resources remain at 1.21.134 until the coordinator assigns the next release.
 
-Release channel: `beta` (unchanged).
+Known limits: an OpenSSH-based device with SFTP disabled still shows the tab until its first check; unrecognized SFTP server software needs Browse SFTP once per app run. Capability answers are remembered in memory. No physical switch has been used.
 
-Known limits: an OpenSSH-based device without SFTP still shows the tab until its first check (then it goes away with a message); an SFTP server with unlisted software needs Browse SFTP once per app run; answers are remembered in memory only. Tested with fixtures, not a real switch.
+Integration validation: Go 1.26.11 focused SFTP/SSH, server identification, initial prompt geometry and reconnect tests passed in internal/terminal, internal/nativeui/terminal and cmd/network-toolkit. The six focused JavaScript files (terminal-sftp-sidebar, session-sidebar, terminal-tabs, terminal-fit, terminal-reconnect and terminal-sftp123-native-fixture) passed all 113 tests. No tests of unchanged subsystems were rerun.
+
+# v1.21.134 Beta 1 - Switch prompts start on the bottom row
+
+New connections opened through Terminal's connection form or Saved/Recent use their actual destination pane size before the device draws its first screen. Reconnect also uses the current dimensions, including changes in font size, split panes, serial controls and connection notices. Native and Classic both preserve the device's cursor positioning and terminal text.
+
+Release channel: beta. Local native terminal/emulator suites, reconnect backend tests, focused JavaScript checks and the nine-case real-browser fixture passed. The same first-connection fixtures fail against 1.21.131 because its device receives 80 by 24 instead of the visible grid. Required hosted checks and release verification are pending for this candidate.
+
+Known limits: verified with synthetic switch sessions and application renders, not a physical switch or the owner's machine. File Transfer's separate promotion of an existing authenticated SFTP connection to a terminal is unchanged.
+
+## Prompt-position validation
+
+- Native: Go 1.26.11, go test -mod=vendor ./internal/nativeui/terminal/... ./internal/nativeui/term; Go vet on the same packages. The new connection fixture checks the actual painted row, copying, Clear scrollback, alternate screens, reconnect and stale resize callbacks.
+- Backend: go test -mod=vendor ./internal/terminal ./cmd/network-toolkit -run Reconnect. Optional dimensions retain the existing owner revision, credential and generation checks; malformed dimensions fail before changing a transport.
+- Classic: scripts/terminal-initial-size.browser.cjs passed all nine cases with Chrome Headless Shell 151.0.7922.34. The first fixture requests 91 columns by 25 rows and paints its prompt on row 25; baseline 1.21.131 requested 80 by 24 and left the prompt on row 24.
+- Native terminal and emulator packages are included in the existing quick Go check. The new browser fixture joins the existing nightly/manual browser-workflows107 job.
 
 # v1.21.133 Beta 1 - Updates name the documents a restart would lose
 
