@@ -1,3 +1,10 @@
+# v1.21.124 Beta 1 - Native settings panels match Classic's sizes
+
+Native diagnostic settings, Packet capture and File Transfer server panels take Classic's computed sizes (selects, checkbox rows, section headers, text boxes, spacing), Network discovery starts with the local network as its scope, and the shared files list shows only its loading line until it loads. See CHANGELOG.md.
+
+Release channel: `beta` (unchanged).
+
+Known limits: compared with Playwright renders of the Classic page and SVG previews of the native one, not on the owner's machine; text widths in the previews are estimates.
 # v1.21.123 Beta 1 - Text Editor colors captured switch sessions
 
 The network configuration lexer now colors a saved CLI session: prompts and show commands, the output of show commands as a report (headings, rules, table first cells, `name : value`, addresses, MACs, numbers, up/down states), and every lowercase command word and ArubaOS-Switch port list in the configuration. Classic and native share the rules (`TestNetworkMatchesThePage`). See docs/NETWORK_CONFIG_EDITOR.md.

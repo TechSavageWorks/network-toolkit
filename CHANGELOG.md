@@ -1,3 +1,12 @@
+## 1.21.124 Beta 1 - Native settings panels match Classic's sizes
+
+- Continues the owner's request "the whole app needs to match the classic mode exactly". Pages were rendered beside Classic at 1280×800 and measured with its computed styles.
+- **Network discovery**: Classic's `renderTargetControls` calls `ensureNetworkSelection()` on every render in network mode, so the scan scopes start with the first local network. The native page only did this from the Overview; `diagPage.refresh` now does it once the system information has interfaces.
+- **Diagnostic settings** (`#toolOptions`): selects 33 px (`Select.Height`), `.toggle-row` checkboxes 15 px with gap 7 in 24 px rows (new `Checkbox.Side/Gap/Height`), section summaries `min-height:34px` with a 3 px row gap and the network section's 18 px icon, the ports box padding 6px 38px 6px 8px and `#globalTarget` 11px/16.5px with `min-height:60px` (new `TextArea.MinH`; `Rows` now counts `Pad`).
+- **Packet capture**: `#packetCaptureSelect` 230 px, step labels 10 px, `.packet-welcome` h3 15px/24px and paragraphs 11px/1.6 up to 820 px, `details` margin-top 12 and summary padding 10px 12px, `#packetCaptureAvailability` padding 4px 9px even when empty. The capture test harness now uses 1280×800.
+- **File Transfer server**: bind picker 11 px/34 px, port 34 px, `.transfer-sidebar-refresh` 10 px/30 px, `h2` 15 px, `.help-line` 11px/1.6 faint, `.transfer-drop-hint` dashed (`dashedBox`), `.transfer-manager-path` with gap 8, padding 8px 0 and a border below, filter 30 px. Until the shared folder loads the list shows only Classic's `<p class="muted">` placeholder (`fileList.bare`) and no breadcrumbs.
+- **Subnet**: `#subnetPrefix` and `#possibleSort` 32 px.
+
 ## 1.21.123 Beta 1 - Text Editor colors captured switch sessions
 
 - Owner request after v1.21.121: a ProCurve 8212 capture (`Running configuration:` then `sh ip`, `sh ip route`, `sh lld inf rem`, `sh int brie`) was recognized as ArubaOS-Switch but most of it had no colors: show output had no rules and the command list missed many ProCurve commands (`module`, `sflow`, `console`, `time`, `loop-protect`, `redistribute`, …).

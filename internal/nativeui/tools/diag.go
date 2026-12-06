@@ -397,6 +397,11 @@ func (p *diagPage) refresh() {
 		p.onRefresh()
 		return
 	}
+	if networkMode(p.tool) && len(p.e.app.System.Interfaces) > 0 {
+		// renderTargetControls: the page fills the scan scopes with the
+		// first local network when none was chosen or cleared.
+		p.e.ensureNetworkSelection()
+	}
 	active := p.runningJob()
 	target := strings.TrimSpace(p.e.currentTarget(p.tool))
 	srcErr := p.e.sourceValidation(p.tool, false)

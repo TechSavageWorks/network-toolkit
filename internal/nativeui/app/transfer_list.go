@@ -26,6 +26,9 @@ type fileList struct {
 	OnKey    func(k ui.Key, ctrl bool) bool
 	OnSelect func()
 	empty    string
+	// bare paints only the empty message, without the table header, while
+	// the list has not loaded (the page's <p class="muted"> placeholder).
+	bare bool
 	// Actions (the shared files table's Actions column): the buttons of a
 	// row and what a press does. NameOpens opens a row with one click on its
 	// name, as the page's name buttons do.
@@ -117,6 +120,11 @@ func (l *fileList) Paint(x *ui.Ctx, c ui.Canvas) {
 	ws := l.widths()
 	c.PushClip(r)
 	c.FillRect(r, th.Panel)
+	if l.bare && len(l.rows()) == 0 {
+		c.Text(th.SansFont(13, ui.WeightNormal), th.Muted, r.X, r.Y+4, l.empty)
+		c.PopClip()
+		return
+	}
 	// Header (thead: 11 px semibold on panel2).
 	c.FillRect(ui.Rect{X: r.X, Y: r.Y, W: r.W, H: fileHeadH}, th.Panel2)
 	c.FillRect(ui.Rect{X: r.X, Y: r.Y + fileHeadH - 1, W: r.W, H: 1}, th.Line)

@@ -326,7 +326,7 @@ func newSubnetTab(e *env) ui.Widget {
 	t.input = monoField("192.168.10.25/26", e.app.State.String("subnetInput", ""), func(string) { t.calculate(false) })
 	t.input.OnEnter = func() { t.calculate(true) }
 	t.prefix = ui.NewSelect(prefixOptions(), strconv.Itoa(e.subnetPrefixState()), func(v string) { t.selectPrefix(v) })
-	t.prefix.Mono = true
+	t.prefix.Mono, t.prefix.Height = true, 32 // #subnetPrefix: 11px, padding 6px 8px, 32 px
 	t.compare = monoField("192.168.10.50", e.app.State.String("subnetCompare", ""), func(string) { t.calculate(false) })
 	t.compare.OnEnter = func() { t.calculate(true) }
 	calc := ui.NewButton("Calculate", "calculator", ui.BtnPrimary, func() { t.calculate(true) })
@@ -523,7 +523,7 @@ func (t *subnetTab) possibleNetworks() *noteDisclosure {
 		subnetPlanState.sort = onOff(v == "desc", "desc", "asc")
 		t.renderPossible()
 	})
-	t.sortSel.Small = true
+	t.sortSel.Small, t.sortSel.Height = true, 32 // #possibleSort: 32 px
 	controls := &Grid{Cols: []GridCol{{Fr: 1}, {Min: 115}}, Gap: 8}
 	controls.Children = []ui.Widget{formField("Find by IPv4 address or overlapping CIDR", t.filter, ""), formField("Network order", t.sortSel, "")}
 	t.planErr = &ui.Label{Size: 11, Tone: ui.ToneBad, Wrap: true}

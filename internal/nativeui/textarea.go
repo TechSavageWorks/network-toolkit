@@ -46,6 +46,8 @@ type TextArea struct {
 	// still scrolls with the caret, keys and wheel.
 	Pad   *Insets
 	NoBar bool
+	// MinH is the smallest measured height (CSS min-height).
+	MinH float64
 
 	runes  []rune
 	caret  int
@@ -143,9 +145,13 @@ func (a *TextArea) Measure(x *Ctx, avail Size) Size {
 	}
 	h := 82.0
 	if a.Rows > 0 {
-		h = float64(a.Rows)*LineHeight(a.font(x)) + 18 + 2
+		pad := 18.0
+		if a.Pad != nil {
+			pad = a.Pad.Top + a.Pad.Bottom - 2
+		}
+		h = float64(a.Rows)*LineHeight(a.font(x)) + pad + 2
 	}
-	return Size{w, h}
+	return Size{w, math.Max(h, a.MinH)}
 }
 
 func (a *TextArea) Layout(x *Ctx, r Rect) {

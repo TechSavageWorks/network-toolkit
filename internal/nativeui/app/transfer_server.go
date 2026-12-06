@@ -372,6 +372,8 @@ func (v *srvView) buildSidebar() {
 
 	v.bindSel = ui.NewSelect(nil, v.cfg.Bind, func(s string) { v.cfg.Bind = s; v.changed() })
 	v.bindSel.Label = "Listen on adapter"
+	// .transfer-bind-picker: 11 px, padding 5px 7px, 34 px tall like the port box.
+	v.bindSel.Small, v.bindSel.Height = true, 34
 	v.portF = ui.NewTextField("", func(s string) {
 		n, err := strconv.Atoi(strings.TrimSpace(s))
 		if err != nil {
@@ -383,9 +385,12 @@ func (v *srvView) buildSidebar() {
 	v.portF.SetValue(strconv.Itoa(v.cfg.Port))
 	v.portF.Label = "Listening port"
 	v.portF.FixedW = 88
+	v.portF.Height = 34
 	bindField := ui.Field("Listen on adapter", v.bindSel, "")
 	bindField.Grow = 1
 	refreshAdapters := smallBtn("Refresh adapters", "refresh", ui.BtnGhost, func() { v.refreshAdapters() })
+	// .transfer-sidebar-refresh: 10 px text, padding 3px 5px, 30 px tall.
+	refreshAdapters.FontSize, refreshAdapters.PadX, refreshAdapters.Height = 10, 5, 30
 	bindField.Children = append(bindField.Children, ui.HBox(0, refreshAdapters))
 	portField := ui.Field("Listening port", v.portF, "")
 	bindRow := ui.HBox(8, bindField, portField)
@@ -1051,8 +1056,10 @@ func (v *srvView) openFiles() {
 
 func (v *srvView) buildFiles() {
 	p := v.proto
-	title := ui.Text("Shared files", 16, ui.WeightBold, ui.ToneText)
-	help := para("Local files shared by this server — not a remote client. Drop regular files to copy, or select Add files.", 12, ui.ToneMuted)
+	// h2 15px 650; .help-line 11px/1.6 in the faint colour.
+	title := ui.Text("Shared files", 15, ui.WeightBold, ui.ToneText)
+	help := para("Local files shared by this server — not a remote client. Drop regular files to copy, or select Add files.", 11, ui.ToneFaint)
+	help.LineHeight = 1.6
 	openRoot := smallBtn("Open in Explorer", "folder", ui.BtnGhost, func() {
 		Go(v.page.shell, func() (any, error) {
 			return nil, v.post("/api/transfer/open-root", map[string]any{"protocol": p}, nil)
@@ -1092,13 +1099,18 @@ func (v *srvView) buildFiles() {
 	v.filter = ui.NewTextField("Filter filenames", func(s string) { v.shared.filter = s; v.page.layout() })
 	v.filter.Label = "Filter shared files"
 	v.filter.FixedW = 180
-	pathRow := ui.HBox(6, up, v.pathTxt, copyFolder, v.filter)
-	pathRow.Align = ui.AlignCenter
+	v.filter.Height = 30 // .transfer-manager-path input{height:30px}
+	// .transfer-manager-path: gap 8, padding 8px 0, a border below.
+	pathRow := styled(ui.AxisRow, 8, func(t ui.Theme) ui.Style {
+		return ui.Style{Padding: ui.Sym(8, 0), Border: t.Border, BorderW: 1, BorderSides: ui.Sides(false, false, true, false)}
+	}, up, v.pathTxt, copyFolder, v.filter)
 	v.dropHint = para("Select a shared root before adding files.", 12, ui.ToneText)
-	hintBox := styled(ui.AxisRow, 0, func(t ui.Theme) ui.Style {
-		return ui.Style{Border: t.Border, BorderW: 1, Radius: 6, Padding: ui.Sym(8, 9)}
-	}, v.dropHint)
-	hintBox.Align = ui.AlignStretch
+	v.dropHint.LineHeight = 1.5
+	// .transfer-drop-hint: 12px/18px, padding 8px, 1px dashed border.
+	hintBox := &dashedBox{}
+	hintBox.Axis, hintBox.Align = ui.AxisRow, ui.AlignStretch
+	hintBox.Style.Padding = ui.Uniform(8)
+	hintBox.Children = []ui.Widget{v.dropHint}
 	v.dropHint.Grow = 1
 	v.list = &fileList{pane: v.shared, NameOpens: true}
 	v.list.Focusable = true
@@ -1246,6 +1258,10 @@ func (v *srvView) updateFiles() {
 	default:
 		v.list.empty = "This folder is empty. Use Add files or New folder."
 	}
+	// Not loaded: the page shows only its placeholder, without breadcrumbs
+	// or the table header.
+	v.list.bare = !v.loaded || v.listErr != ""
+	v.crumbs.Hidden = !v.loaded
 	// Breadcrumbs: Shared root / part / part.
 	v.crumbs.Children = nil
 	add := func(value, label string) {
@@ -1795,7 +1811,7 @@ func (v *srvView) fillRootPicker(body *ui.Box, l *srvLocal, hist *[]string, open
 // ---- Live server activity (.transfer-log-panel) ----
 
 func (v *srvView) buildLogs() {
-	v.logCount = ui.Text("Live server activity 0", 16, ui.WeightBold, ui.ToneText)
+	v.logCount = ui.Text("Live server activity 0", 15, ui.WeightBold, ui.ToneText)
 	title := v.logCount
 	copyB := smallBtn("Copy output", "copy", ui.BtnGhost, func() {
 		var lines []string
@@ -1842,7 +1858,7 @@ func (v *srvView) updateLogs() {
 	}
 	v.logCount.Text = "Live server activity " + strconv.Itoa(len(logs))
 	if len(logs) == 0 {
-		v.logList.Children = []ui.Widget{para("No activity recorded. Connection attempts and transfers appear here after the server starts.", 12, ui.ToneMuted)}
+		v.logList.Children = []ui.Widget{para("No activity recorded. Connection attempts and transfers appear here after the server starts.", 11, ui.ToneMuted)}
 		return
 	}
 	rows := make([]ui.Widget, 0, len(logs))
@@ -1971,3 +1987,29 @@ func (v *srvView) Layout(x *ui.Ctx, r ui.Rect) {
 
 func (v *srvView) Paint(x *ui.Ctx, c ui.Canvas)  { ui.PaintChildren(x, c, &v.Node) }
 func (v *srvView) Event(*ui.Ctx, *ui.Event) bool { return false }
+
+// dashedBox is a box with a 1 px dashed border in the border colour and
+// 6 px corners (border:1px dashed var(--border)).
+type dashedBox struct{ ui.Box }
+
+func (d *dashedBox) Paint(x *ui.Ctx, c ui.Canvas) {
+	d.Box.Paint(x, c)
+	r, col := d.Bounds, x.Theme.Border
+	const dash, gap, rad = 3.0, 3.0, 6.0
+	for px := r.X + rad; px < r.Right()-rad; px += dash + gap {
+		w := min(dash, r.Right()-rad-px)
+		c.FillRect(ui.Rect{X: px, Y: r.Y, W: w, H: 1}, col)
+		c.FillRect(ui.Rect{X: px, Y: r.Bottom() - 1, W: w, H: 1}, col)
+	}
+	for py := r.Y + rad; py < r.Bottom()-rad; py += dash + gap {
+		h := min(dash, r.Bottom()-rad-py)
+		c.FillRect(ui.Rect{X: r.X, Y: py, W: 1, H: h}, col)
+		c.FillRect(ui.Rect{X: r.Right() - 1, Y: py, W: 1, H: h}, col)
+	}
+	// Corners: quarter arcs drawn as a clipped rounded outline.
+	for _, k := range []ui.Rect{{X: r.X, Y: r.Y, W: rad, H: rad}, {X: r.Right() - rad, Y: r.Y, W: rad, H: rad}, {X: r.X, Y: r.Bottom() - rad, W: rad, H: rad}, {X: r.Right() - rad, Y: r.Bottom() - rad, W: rad, H: rad}} {
+		c.PushClip(k)
+		c.StrokeRoundRect(r, rad, 1, col)
+		c.PopClip()
+	}
+}

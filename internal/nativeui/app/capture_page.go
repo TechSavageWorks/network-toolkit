@@ -280,6 +280,13 @@ func smallSelect(opts []ui.Option, value string, fn func(string)) *ui.Select {
 	return s
 }
 
+// spaceAbove is margin-top: a stretching column box with that much space above w.
+func spaceAbove(w ui.Widget, m float64) *ui.Box {
+	b := &ui.Box{Axis: ui.AxisColumn, Align: ui.AlignStretch, Style: ui.Style{Padding: ui.Insets{Top: m}}}
+	b.Children = []ui.Widget{w}
+	return b
+}
+
 func fieldBox(label string, control ui.Widget) *ui.Box {
 	return ui.VBox(4, ui.Text(label, 10, ui.WeightMedium, ui.ToneMuted), control)
 }
@@ -291,7 +298,7 @@ func (p *capturePage) build() {
 	title := ui.HBox(6, iconGlyph("activity", 16, toneColor(ui.ToneText)), ui.Text("Packet capture", 12, ui.WeightBold, ui.ToneText))
 	title.Hidden = true
 	p.picker = smallSelect([]ui.Option{{Value: "", Text: "New capture"}}, "", func(v string) { p.selectCapture(v, true); p.refresh(true) })
-	p.picker.MaxW = 230
+	p.picker.FixedW = 230 // #packetCaptureSelect: width 230px
 	p.picker.Label = "Retained capture"
 	p.startBtn = smallBtn("Start capture", "play", ui.BtnPrimary, p.start)
 	p.stopBtn = smallBtn("Stop capture", "stop", ui.BtnDanger, p.stop)
@@ -402,15 +409,20 @@ func (p *capturePage) build() {
 	advBody := ui.VBox(8, adv, para("Recording filters discard nonmatching packets. Leave them open for general troubleshooting. Display filters below only hide packets and can be cleared later. Compatibility mode records a bounded circular file and applies recording filters after Stop.", 10, ui.ToneFaint))
 	advBody.Style.Padding = ui.Insets{Top: 8}
 	p.advanced = newDisclosure("Advanced capture settings and limits", false, advBody)
-	advWrap := detailsCard(p.advanced, ui.Sym(6, 10))
+	// details>summary: padding 10px 12px; details: margin-top 12px.
+	p.advanced.SummaryPad = ui.Sym(10, 12)
+	advWrap := spaceAbove(detailsCard(p.advanced, ui.Sym(6, 10)), 12)
 
 	setupBody := ui.VBox(0, workflowBox, guided, startRow, advWrap)
 	p.setup = newDisclosure("Set up a new capture", true, setupBody)
 	p.setup.SummaryPad, p.setup.SummaryBorder, p.setup.SummaryBg = ui.Sym(7, 10), true, true
-	setupCard := detailsBox(p.setup, ui.Insets{})
+	setupCard := spaceAbove(detailsBox(p.setup, ui.Insets{}), 12)
 	p.setup.OnToggle = func(bool) { p.setupManual = true }
 
 	p.availability = para("", 10, ui.ToneFaint)
+	// #packetCaptureAvailability: padding 4px 9px, also while empty.
+	availBox := &ui.Box{Axis: ui.AxisColumn, Style: ui.Style{Padding: ui.Sym(4, 9)}}
+	availBox.Children = []ui.Widget{p.availability}
 	p.errLbl = para("", 11, ui.ToneBad)
 	errBox := &ui.Box{Axis: ui.AxisColumn, Style: ui.Style{Padding: ui.Sym(6, 9)}}
 	errBox.Children = []ui.Widget{p.errLbl}
@@ -453,9 +465,10 @@ func (p *capturePage) build() {
 	displayBody := ui.VBox(6, filterRow, presets, p.filterHint)
 	displayBody.Style.Padding = ui.Insets{Top: 8}
 	p.display = newDisclosure("Find or filter packets", false, displayBody)
-	displayWrap := detailsCard(p.display, ui.Sym(6, 10))
+	p.display.SummaryPad = ui.Sym(10, 12)
+	displayWrap := spaceAbove(detailsCard(p.display, ui.Sym(6, 10)), 12)
 
-	p.regionBox = ui.VBox(0, setupCard, p.availability, errBox, p.statusBox, p.coach, displayWrap)
+	p.regionBox = ui.VBox(0, setupCard, availBox, errBox, p.statusBox, p.coach, displayWrap)
 	p.regionBox.Align = ui.AlignStretch
 	p.region = ui.NewScroll(p.regionBox)
 	p.region.Grow = 0
@@ -524,12 +537,12 @@ func stepLabel(n int, text, optional string) *ui.Box {
 		w := c.MeasureText(f, s).W
 		ui.TextCentered(c, f, x.Theme.Accent, r.X+(r.W-w)/2, r, s)
 	}}
-	// .packet-guided-setup .field label: 11 px, 650, text colour, 7 px gap;
+	// .packet-guided-setup .field label: 10 px, 650, text colour, 7 px gap;
 	// .packet-optional is 400 muted.
-	row := ui.HBox(7, num, ui.Text(text, 11, ui.WeightBold, ui.ToneText))
+	row := ui.HBox(7, num, ui.Text(text, 10, ui.WeightBold, ui.ToneText))
 	row.Align = ui.AlignCenter
 	if optional != "" {
-		row.Children = append(row.Children, ui.Text(optional, 11, ui.WeightNormal, ui.ToneMuted))
+		row.Children = append(row.Children, ui.Text(optional, 10, ui.WeightNormal, ui.ToneMuted))
 	}
 	return row
 }
