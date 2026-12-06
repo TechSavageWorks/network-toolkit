@@ -29,6 +29,14 @@ type Options struct {
 	OnClose func() bool
 	// Ready runs on the UI thread once the window exists.
 	Ready func(w *Window)
+	// Placement, when valid, is where the window opens (a placement it
+	// reported before, already fitted to a monitor); Width and Height are
+	// used otherwise.
+	Placement Placement
+	// OnPlacement receives the window's placement when the user finishes
+	// moving or resizing it, maximizes or restores it, when Windows ends the
+	// session and when the window closes (only when it changed).
+	OnPlacement func(Placement)
 }
 
 // Window is one top-level window that hosts a nativeui.UI. All methods except
@@ -61,8 +69,12 @@ type Window struct {
 		count  int
 	}
 	highSurrogate uint16
-	mu            sync.Mutex
-	posted        []func()
+	// placement is the last normal frame and maximized state (placed once
+	// the frame is known); reported is what OnPlacement last received.
+	placement, reported Placement
+	placed, shown       bool
+	mu                  sync.Mutex
+	posted              []func()
 }
 
 var (
@@ -134,8 +146,14 @@ func Run(opts Options, theme nativeui.Theme, root nativeui.Widget) error {
 	windowsMu.Lock()
 	creating = w
 	windowsMu.Unlock()
+	x, y, cw, ch := uintptr(cwUseDefault), uintptr(cwUseDefault), uintptr(cwUseDefault), uintptr(cwUseDefault)
+	restored := opts.Placement.valid()
+	if restored {
+		p := opts.Placement
+		x, y, cw, ch = uintptr(p.Left), uintptr(p.Top), uintptr(p.Right-p.Left), uintptr(p.Bottom-p.Top)
+	}
 	hwnd := call(pCreateWindowExW, 0, uintptr(unsafe.Pointer(className)), uintptr(unsafe.Pointer(u16(opts.Title))),
-		wsOverlappedWindow|wsClipChildren, cwUseDefault, cwUseDefault, cwUseDefault, cwUseDefault, 0, 0, inst, 0)
+		wsOverlappedWindow|wsClipChildren, x, y, cw, ch, 0, 0, inst, 0)
 	windowsMu.Lock()
 	creating = nil
 	windowsMu.Unlock()
@@ -143,7 +161,7 @@ func Run(opts Options, theme nativeui.Theme, root nativeui.Widget) error {
 		return errors.New("the window could not be created")
 	}
 	w.setDPI(w.dpi())
-	if opts.Width > 0 && opts.Height > 0 {
+	if !restored && opts.Width > 0 && opts.Height > 0 {
 		w.sizeClient(opts.Width, opts.Height)
 	}
 	if opts.IconResource > 0 {
@@ -158,8 +176,18 @@ func Run(opts Options, theme nativeui.Theme, root nativeui.Widget) error {
 		}
 	}
 	w.SetDark(opts.Dark)
-	call(pShowWindow, hwnd, swShowNormal)
+	// The normal frame is known before a maximized start, so Restore
+	// returns to it.
+	w.trackPlacement()
+	show := uintptr(swShowNormal)
+	if restored && opts.Placement.Maximized {
+		show = swShowMaximized
+	}
+	call(pShowWindow, hwnd, show)
 	call(pUpdateWindow, hwnd)
+	w.trackPlacement()
+	w.shown = true
+	w.reported = w.placement
 	if opts.Ready != nil {
 		opts.Ready(w)
 	}
@@ -529,10 +557,33 @@ func wndProc(hwnd uintptr, m uint32, wp, lp uintptr) uintptr {
 	case wmEraseBkgnd:
 		return 1
 	case wmSize:
+		switch wp {
+		case sizeRestored:
+			w.placement.Maximized = false
+			w.trackPlacement()
+			// Restoring from maximized is saved at once. WM_MOVE comes
+			// first and already tracked the frame, so compare with what
+			// was last reported, not with the tracked state.
+			if w.reported.Maximized {
+				w.reportPlacement()
+			}
+		case sizeMaximized:
+			w.placement.Maximized = true
+			w.reportPlacement()
+		}
 		cw, ch := float64(lp&0xFFFF), float64((lp>>16)&0xFFFF)
 		w.UI.Resize(nativeui.Size{W: cw / w.scale, H: ch / w.scale})
 		w.Invalidate()
 		return 0
+	case wmMove:
+		w.trackPlacement()
+	case wmExitSizeMove:
+		w.trackPlacement()
+		w.reportPlacement()
+	case wmQueryEndSession:
+		w.trackPlacement()
+		w.reportPlacement()
+		return 1
 	case wmDpiChanged:
 		w.setDPI(uint32(wp & 0xFFFF))
 		r := (*rect)(ptrOf(lp))
@@ -643,6 +694,8 @@ func wndProc(hwnd uintptr, m uint32, wp, lp uintptr) uintptr {
 		}
 		return 0
 	case wmDestroy:
+		w.trackPlacement()
+		w.reportPlacement()
 		w.freeBack()
 		w.paint.dropFonts()
 		w.measure.dropFonts()
