@@ -292,3 +292,34 @@ func TestRepeatAndReverseIndex(t *testing.T) {
 		t.Fatalf("%q", screen(e))
 	}
 }
+
+// TestClearConsoleKeepsThePromptRow: Clear scrollback drops the scrollback
+// and blanks the rows above the cursor; the prompt row and the cursor stay,
+// so a ProCurve echo positioned on the bottom row lands beside the prompt.
+func TestClearConsoleKeepsThePromptRow(t *testing.T) {
+	e := New(20, 4, Options{Scrollback: 100})
+	for i := 0; i < 10; i++ {
+		e.WriteString("line\r\n")
+	}
+	e.WriteString("switch# ")
+	x, y := e.Cursor()
+	e.ClearConsole()
+	if e.Lines() != 4 {
+		t.Fatalf("scrollback kept: %d lines", e.Lines())
+	}
+	for r := 0; r < y; r++ {
+		if got := e.ScreenLine(r).Text(0, 20); strings.TrimSpace(got) != "" {
+			t.Fatalf("row %d not blank: %q", r, got)
+		}
+	}
+	if got := e.ScreenLine(y).Text(0, 20); !strings.HasPrefix(got, "switch# ") {
+		t.Fatalf("prompt row %q", got)
+	}
+	if nx, ny := e.Cursor(); nx != x || ny != y {
+		t.Fatalf("cursor moved to %d,%d from %d,%d", nx, ny, x, y)
+	}
+	e.WriteString("\x1b[4;9Hshow ver")
+	if got := e.ScreenLine(3).Text(0, 20); !strings.HasPrefix(got, "switch# show ver") {
+		t.Fatalf("echo %q", got)
+	}
+}

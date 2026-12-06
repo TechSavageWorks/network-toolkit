@@ -885,7 +885,7 @@ func (w *Workspace) rightClick(x *ui.Ctx, at ui.Point, shift bool) {
 		{Text: "Paste", Icon: "clipboard", Hint: "Ctrl+V", Disabled: s.info.State != "connected", Action: w.pasteClipboard},
 		{Divider: true},
 		{Text: "Select all", Icon: "selectAll", Action: func() { s.view.SelectAll() }},
-		{Text: "Clear scrollback", Icon: "trash", Action: func() { s.view.Emu.ClearScrollback(); s.view.ScrollToBottom() }},
+		{Text: "Clear scrollback", Icon: "trash", Action: w.clearScrollback},
 	}, 200)
 }
 

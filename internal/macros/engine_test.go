@@ -711,6 +711,10 @@ func TestAnsiDecoderKeepsLineStartsOfPagerErasure(t *testing.T) {
 			" --More-- \r          \rinterface Gi0/2\r\n"},
 		{"backspace mid line", "sh rn\b\bun", "sh rnun"},
 		{"unicode columns", "红色\b\bnext", "红色\rnext"},
+		{"prompt then home", "Barnstable-Core-8212# \x1b[24;1H", "Barnstable-Core-8212# "},
+		{"prompt then home then column", "switch# \x1b[24;1H\x1b[24;9H", "switch# "},
+		{"home then column then text", "abc\x1b[5;1H\x1b[5;4Hdef", "abcdef"},
+		{"backspaced to the start, nothing after", "abc\b\b\b", "abc"},
 	}
 	for _, c := range cases {
 		var d ansiDecoder
@@ -725,5 +729,27 @@ func TestAnsiDecoderKeepsLineStartsOfPagerErasure(t *testing.T) {
 		if got := whole.decode([]byte(c.in)); got != c.want {
 			t.Errorf("%s (one read): decode %q, want %q", c.name, got, c.want)
 		}
+	}
+}
+
+// TestEngineProCurvePromptBeforeAHomePositionCompletesEachStep: ProCurve
+// draws its prompt and then moves the cursor to column 1 of the prompt row;
+// the run must see the prompt and go on to the next command (owner report on
+// v1.21.117: only the first command ran, then the step timed out).
+func TestEngineProCurvePromptBeforeAHomePositionCompletesEachStep(t *testing.T) {
+	e, b := engineFixture(t, "a")
+	def := definition("show clock", "show users")
+	def.TimeoutMs = 3000
+	b.onWrite = func(w written) {
+		go b.emit(w.id, "\r\n10:00\r\n\x1b[24;1H\x1b[2KBarnstable-Core-8212# \x1b[24;1H\x1b[24;23H")
+	}
+	run, err := e.Start(StartRequest{Macro: def, Targets: refs("a")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	awaitWrite(t, b, "a", "show clock\r")
+	awaitWrite(t, b, "a", "show users\r")
+	if result := awaitRun(t, e, run.ID, finished); result.State != "completed" {
+		t.Fatal(result)
 	}
 }
