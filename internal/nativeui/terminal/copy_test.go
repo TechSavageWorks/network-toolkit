@@ -1,0 +1,131 @@
+package terminal
+
+import (
+	"strings"
+	"testing"
+
+	ui "networktoolkit/internal/nativeui"
+	"networktoolkit/internal/nativeui/nativeuitest"
+	"networktoolkit/internal/nativeui/term"
+)
+
+func copyFixture(theme ui.Theme, host ui.Host) (*View, *ui.UI) {
+	v := NewView(DefaultLook(theme.Name), term.Options{Scrollback: 20})
+	v.CopyOnClick = true
+	color := ui.Hex("#4488ff")
+	v.SetColoring(Coloring{On: true, Underlines: true, Colors: map[string]ui.Color{
+		"address": color, "mac": color, "interface": color, "warning": color, "error": color, "success": color,
+	}})
+	u := ui.NewUI(theme, host, v)
+	u.Resize(ui.Size{W: 760, H: 260})
+	return v, u
+}
+
+func copyPoint(v *View, row, col int) ui.Point {
+	return ui.Point{X: v.inner.X + (float64(col)+.25)*v.cellW, Y: v.inner.Y + (float64(row)+.5)*v.cellH}
+}
+
+type hoverCanvas struct {
+	nullCanvas
+	row ui.Rect
+	color ui.Color
+	found bool
+}
+
+func (h *hoverCanvas) FillRect(r ui.Rect, c ui.Color) {
+	if r == h.row && c == h.color {
+		h.found = true
+	}
+}
+
+func TestClassicTerminalRowHoverInBothThemes(t *testing.T) {
+	for _, theme := range []ui.Theme{ui.Dark, ui.Light} {
+		t.Run(theme.Name, func(t *testing.T) {
+			v, u := copyFixture(theme, nativeuitest.NewHost())
+			v.Write(&u.Ctx, []byte("one\r\ntwo"))
+			p := copyPoint(v, 1, 1)
+			u.Dispatch(&ui.Event{Kind: ui.MouseMove, Pos: p})
+			cols, _ := v.Emu.Size()
+			c := &hoverCanvas{row: ui.Rect{X: v.inner.X, Y: v.inner.Y+v.cellH, W: float64(cols)*v.cellW, H: v.cellH}, color: theme.Accent.WithAlpha(.08)}
+			v.Paint(&u.Ctx, c)
+			if !c.found {
+				t.Fatal("native console did not paint the hovered row")
+			}
+			u.Dispatch(&ui.Event{Kind: ui.MouseLeave})
+			c.found = false
+			v.Paint(&u.Ctx, c)
+			if c.found {
+				t.Fatal("row tint survived pointer leave")
+			}
+			u.Dispatch(&ui.Event{Kind: ui.MouseMove, Pos: p})
+			v.CopyOnClick = false
+			v.Paint(&u.Ctx, c)
+			if c.found {
+				t.Fatal("row tint ignored the setting")
+			}
+		})
+	}
+}
+
+func TestClassicTerminalValueClickIsLocalAndPreservesSelection(t *testing.T) {
+	h := nativeuitest.NewHost()
+	v, u := copyFixture(ui.Dark, h)
+	var sent strings.Builder
+	v.OnInput = func(s, origin string) { sent.WriteString(s) }
+	v.OnCopyValue = func(s, label string) { h.SetClipboardText(s) }
+	v.Write(&u.Ctx, []byte("IP 192.0.2.8/24  IPv6 2001:db8::2/64  MAC 00:11:22:33:44:55\r\n"))
+	v.Emu.FocusEvents = true
+	v.SelectAll()
+	old := v.SelectionText()
+	for _, tc := range []struct{ col int; want string }{{4, "192.0.2.8/24"}, {22, "2001:db8::2/64"}, {43, "00:11:22:33:44:55"}} {
+		p := copyPoint(v, 0, tc.col)
+		u.Dispatch(&ui.Event{Kind: ui.MouseDown, Button: ui.ButtonLeft, Pos: p})
+		u.Dispatch(&ui.Event{Kind: ui.MouseUp, Button: ui.ButtonLeft, Pos: p})
+		got, _ := h.ClipboardText()
+		if got != tc.want {
+			t.Fatalf("clicked at column %d: copied %q, want %q", tc.col, got, tc.want)
+		}
+	}
+	if sent.Len() != 0 || u.Focus() != nil || v.SelectionText() != old {
+		t.Fatalf("copy click sent input %q, changed focus, or disrupted selection", sent.String())
+	}
+}
+
+func TestClassicTerminalValueClickRejectsDragMouseModeAndStaleContent(t *testing.T) {
+	v, u := copyFixture(ui.Dark, nativeuitest.NewHost())
+	copied := 0
+	v.OnCopyValue = func(s, label string) { copied++ }
+	v.OnInput = func(s, origin string) {}
+	put := func(s string) { v.Write(&u.Ctx, []byte("\r\x1b[2K"+s)) }
+	put("IP 192.0.2.8/24")
+	p := copyPoint(v, 0, 5)
+	down := func() { u.Dispatch(&ui.Event{Kind: ui.MouseDown, Button: ui.ButtonLeft, Pos: p}) }
+	up := func(at ui.Point) { u.Dispatch(&ui.Event{Kind: ui.MouseUp, Button: ui.ButtonLeft, Pos: at}) }
+
+	down()
+	put("IP 192.0.2.9/24")
+	up(p)
+	if copied != 0 { t.Fatal("copied changed output") }
+
+	down()
+	to := copyPoint(v, 0, 12)
+	u.Dispatch(&ui.Event{Kind: ui.MouseMove, Pos: to})
+	up(to)
+	if copied != 0 || !v.HasSelection() { t.Fatal("dragging did not stay an ordinary selection") }
+
+	v.Emu.Mouse = term.MouseAny
+	down()
+	up(p)
+	if copied != 0 { t.Fatal("copied while a remote program owns the mouse") }
+	v.Emu.Mouse = term.MouseOff
+
+	put("IP \x1b[8m192.0.2.8/24\x1b[0m")
+	if hit := v.valueAt(p); hit.text != "" || strings.Contains(v.copyLine(v.top).text, "192.0.2.8") {
+		t.Fatal("hidden terminal output was exposed to copy")
+	}
+	put("IP 192.0.2.8/24")
+	v.CopyOnClick = false
+	down()
+	up(p)
+	if copied != 0 { t.Fatal("copied while click-to-copy was disabled") }
+}
