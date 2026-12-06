@@ -101,3 +101,17 @@ func TestParseUIScaleChoice(t *testing.T) {
 		}
 	}
 }
+
+func TestUIZoom(t *testing.T) {
+	for _, c := range []struct {
+		env, choice string
+		w, h, want  float64
+	}{
+		{"", "auto", 1280, 760, 1}, {"", "auto", 1024, 728, .8}, {"", "90", 1920, 1040, .9},
+		{"1", "75", 1024, 728, 1}, {"", "x", 0, 0, 1}, {"", "auto", 800, 560, .75},
+	} {
+		if got := UIZoom(c.env, c.choice, c.w, c.h); math.Abs(got-c.want) > 1e-9 {
+			t.Errorf("UIZoom(%q, %q, %v, %v) = %v, want %v", c.env, c.choice, c.w, c.h, got, c.want)
+		}
+	}
+}

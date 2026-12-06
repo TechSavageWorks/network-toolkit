@@ -34,13 +34,17 @@ type Options struct {
 // Window is one top-level window that hosts a nativeui.UI. All methods except
 // Post must be called on the window's thread.
 type Window struct {
-	hwnd    uintptr
-	UI      *nativeui.UI
-	opts    Options
-	scale   float64
-	paint   *canvas
-	measure *canvas
-	back    struct {
+	hwnd  uintptr
+	UI    *nativeui.UI
+	opts  Options
+	scale float64
+	// dpiScale is the monitor's DIP-to-pixel factor; scale is dpiScale times
+	// zoom, the user's Interface size (1 = full size).
+	dpiScale float64
+	zoom     float64
+	paint    *canvas
+	measure  *canvas
+	back     struct {
 		dc, bmp, old uintptr
 		bits         unsafe.Pointer
 		w, h         int32
@@ -121,7 +125,7 @@ func Run(opts Options, theme nativeui.Theme, root nativeui.Widget) error {
 	if err := register(); err != nil {
 		return err
 	}
-	w := &Window{opts: opts, scale: 1, timers: map[uintptr]func(){}, nextTimer: 1}
+	w := &Window{opts: opts, scale: 1, dpiScale: 1, zoom: 1, timers: map[uintptr]func(){}, nextTimer: 1}
 	w.paint = newCanvas(1)
 	w.measure = newCanvas(1)
 	w.measure.dc = call(pCreateCompatibleDC, 0)
@@ -181,13 +185,62 @@ func (w *Window) dpi() uint32 {
 }
 
 func (w *Window) setDPI(dpi uint32) {
-	w.scale = float64(dpi) / 96
+	w.dpiScale = float64(dpi) / 96
+	w.applyScale()
+}
+
+func (w *Window) applyScale() {
+	w.scale = w.dpiScale * w.zoom
 	w.paint.setScale(w.scale)
 	w.measure.setScale(w.scale)
+	w.UI.Zoom = w.zoom
 }
 
 // Scale is the current DIP-to-pixel factor.
 func (w *Window) Scale() float64 { return w.scale }
+
+// Zoom is the Interface size in use (1 = full size).
+func (w *Window) Zoom() float64 { return w.zoom }
+
+// SetZoom draws the whole interface at zoom times its size (Interface size,
+// owner request after v1.21.91): the layout sees a window 1/zoom times larger,
+// as a browser's zoom does, so a small display leaves more room for content.
+// The window keeps its size on screen.
+func (w *Window) SetZoom(zoom float64) {
+	if !(zoom >= 0.25 && zoom <= 4) || math.Abs(zoom-w.zoom) < 0.001 {
+		return
+	}
+	w.zoom = zoom
+	w.applyScale()
+	var cr rect
+	call(pGetClientRect, w.hwnd, ptr(&cr))
+	w.UI.Resize(nativeui.Size{W: float64(cr.Right-cr.Left) / w.scale, H: float64(cr.Bottom-cr.Top) / w.scale})
+	w.Invalidate()
+}
+
+var (
+	pMonitorFromWindow = user32.NewProc("MonitorFromWindow")
+	pGetMonitorInfoW   = user32.NewProc("GetMonitorInfoW")
+)
+
+// WorkArea is the size of the work area (screen less the taskbar) of the
+// window's monitor in DIPs, without the zoom; 0, 0 when unknown.
+func (w *Window) WorkArea() (float64, float64) {
+	mon := call(pMonitorFromWindow, w.hwnd, 2 /* MONITOR_DEFAULTTONEAREST */)
+	if mon == 0 {
+		return 0, 0
+	}
+	var mi struct {
+		Size          uint32
+		Monitor, Work rect
+		Flags         uint32
+	}
+	mi.Size = uint32(unsafe.Sizeof(mi))
+	if call(pGetMonitorInfoW, mon, ptr(&mi)) == 0 {
+		return 0, 0
+	}
+	return float64(mi.Work.Right-mi.Work.Left) / w.dpiScale, float64(mi.Work.Bottom-mi.Work.Top) / w.dpiScale
+}
 
 // HWND is the native handle.
 func (w *Window) HWND() uintptr { return w.hwnd }
@@ -198,7 +251,7 @@ func (w *Window) sizeClient(cw, ch float64) {
 	getWindowRect(w.hwnd, &wr)
 	fw := (wr.Right - wr.Left) - (cr.Right - cr.Left)
 	fh := (wr.Bottom - wr.Top) - (cr.Bottom - cr.Top)
-	call(pSetWindowPos, w.hwnd, 0, 0, 0, uintptr(int32(math.Round(cw*w.scale))+fw), uintptr(int32(math.Round(ch*w.scale))+fh), swpNoZOrder|swpNoActivate|0x0002 /* SWP_NOMOVE */)
+	call(pSetWindowPos, w.hwnd, 0, 0, 0, uintptr(int32(math.Round(cw*w.dpiScale))+fw), uintptr(int32(math.Round(ch*w.dpiScale))+fh), swpNoZOrder|swpNoActivate|0x0002 /* SWP_NOMOVE */)
 }
 
 var pGetWindowRect = user32.NewProc("GetWindowRect")
@@ -494,7 +547,7 @@ func wndProc(hwnd uintptr, m uint32, wp, lp uintptr) uintptr {
 			getWindowRect(hwnd, &wr)
 			fw := (wr.Right - wr.Left) - (cr.Right - cr.Left)
 			fh := (wr.Bottom - wr.Top) - (cr.Bottom - cr.Top)
-			mm.MinTrackSize = point{int32(math.Round(w.opts.MinWidth*w.scale)) + fw, int32(math.Round(w.opts.MinHeight*w.scale)) + fh}
+			mm.MinTrackSize = point{int32(math.Round(w.opts.MinWidth*w.dpiScale)) + fw, int32(math.Round(w.opts.MinHeight*w.dpiScale)) + fh}
 		}
 		return 0
 	case wmSetCursor:

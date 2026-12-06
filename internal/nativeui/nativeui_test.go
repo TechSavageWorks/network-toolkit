@@ -390,3 +390,36 @@ func TestWithOpacityUsesTheLayerWhenThereIsOne(t *testing.T) {
 		t.Fatal("no fallback")
 	}
 }
+
+// A wrapping label beside other widgets in a row gets the width the row
+// leaves it and is as tall as its lines there, in Measure and in Layout
+// (owner reports on 1.21.117: the What's new bullets ran past the panel and
+// the Timestamps preview was cut off below wrapped text).
+func TestRowWrapsLabelInTheWidthLeft(t *testing.T) {
+	text := &Label{Text: strings.Repeat("word ", 40), Size: 12, Wrap: true}
+	dot := Text("•", 12, WeightNormal, ToneText)
+	fixed := &Fixed{Node: Node{FixedW: 100, FixedH: 10}}
+	row := HBox(8, dot, text, fixed)
+	row.Align = AlignStart
+	col := VBox(0, row, Text("below", 12, WeightNormal, ToneText))
+	col.Align = AlignStretch
+	u, _ := newTestUI(col)
+	u.Resize(Size{W: 400, H: 600})
+	x := &u.Ctx
+	if text.Bounds.Right() > fixed.Bounds.X {
+		t.Fatalf("label %v runs into %v", text.Bounds, fixed.Bounds)
+	}
+	if fixed.Bounds.W != 100 || fixed.Bounds.Right() > 400.5 {
+		t.Fatalf("fixed child %v", fixed.Bounds)
+	}
+	lines := len(text.lines)
+	if lines < 2 || text.Bounds.H < LineHeight(text.font(x))*float64(lines)-0.5 {
+		t.Fatalf("label %v holds %d lines", text.Bounds, lines)
+	}
+	if h := MeasureOf(x, row, Size{W: 400, H: math.Inf(1)}).H; h < text.Bounds.H-0.5 {
+		t.Fatalf("row measures %v, label needs %v", h, text.Bounds.H)
+	}
+	if below := col.Children[1].Base().Bounds; below.Y < text.Bounds.Bottom()-0.5 {
+		t.Fatalf("next widget at %v overlaps the label ending at %v", below.Y, text.Bounds.Bottom())
+	}
+}
