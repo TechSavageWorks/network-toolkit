@@ -451,3 +451,21 @@ func TestTextAreaClearButton(t *testing.T) {
 		t.Fatal("read-only area shows Clear")
 	}
 }
+
+func TestWrapRowPushesSpacedItemToTheEnd(t *testing.T) {
+	a := &Fixed{Node: Node{FixedW: 100, FixedH: 20}}
+	b := &Fixed{Node: Node{FixedW: 300, FixedH: 30}}
+	c := &Fixed{Node: Node{FixedW: 120, FixedH: 27}}
+	row := &Box{Node: Node{Children: []Widget{a, b, Spacer(), c}}, Axis: AxisRow, Gap: 8, RowGap: 4, Wrap: true, Align: AlignCenter}
+	u, _ := newTestUI(VBox(0, row))
+	u.Resize(Size{1000, 400})
+	u.Layout()
+	if c.Bounds.Right() != 1000 || c.Bounds.Y != 1.5 || a.Bounds.Y != 5 {
+		t.Fatalf("wide: a %+v c %+v", a.Bounds, c.Bounds)
+	}
+	u.Resize(Size{500, 400})
+	u.Layout()
+	if c.Bounds.Y != 34 || c.Bounds.Right() != 500 {
+		t.Fatalf("narrow: c %+v", c.Bounds)
+	}
+}
