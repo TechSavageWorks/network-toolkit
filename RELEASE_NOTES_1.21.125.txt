@@ -1,0 +1,12 @@
+Network Toolkit 1.21.125
+
+## What's New
+
+- The Terminal's SFTP tab goes away for a device that does not offer SFTP. The first time you open it you see why; after that the tab and Browse SFTP stay hidden for that device until Network Toolkit restarts.
+
+## Additional Details
+
+- SFTP is still checked only when you open the SFTP tab, never when a session connects, because some switches drop the connection when asked for SFTP.
+- Once a device has answered that it has no SFTP, other sessions to the same address and port are not asked again while the app runs. A check that failed (time-out, lost connection) is not remembered.
+- Works the same in the native interface and the classic interface.
+- Saved targets, connection profiles, credential vault, macros, unsaved documents, sessions and settings are kept.

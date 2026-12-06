@@ -958,7 +958,7 @@ func (w *Workspace) sync() {
 		case "reconnect", "reconnect-more":
 			b.Disabled = !mut || live(s.info.State)
 		case "sftp":
-			b.Disabled = !has || !sftpEligible(s)
+			b.Disabled = !has || !sftpEligible(s) || w.files != nil && !w.files.offered()
 		default:
 			b.Disabled = !has
 		}

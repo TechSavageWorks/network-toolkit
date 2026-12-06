@@ -4,6 +4,11 @@
 (function(root){
 'use strict';
 const sessions=new Map();
+// Devices (host and port) that answered that they offer no SFTP, for as long
+// as this window runs: their SFTP tab stays hidden and they are never asked
+// again (a second channel can close a switch's whole connection).
+const noSFTP=new Set();
+const device=entry=>String(entry?.info?.host||'').toLowerCase()+'|'+entry?.info?.port;
 let contextMenu=null,clipboard=null;
 const byId=id=>document.getElementById(id);
 const safeName=name=>typeof name==='string'&&name&&name!=='.'&&name!=='..'&&name.length<=255&&!/[\\/\0\r\n]/.test(name);
@@ -36,7 +41,7 @@ function sync(entry){
  const id=entry.info.id,key=identity(entry);
  let m=sessions.get(id);
  if(m&&m.identity===key)return true;
- m={id,identity:key,status:'idle',folder:'.',home:'',entries:[],selected:'',filter:'',loading:false,busy:false,error:'',loaded:false,readOnly:typeof DETACHED_TERMINAL!=='undefined'&&DETACHED_TERMINAL};
+ m={id,identity:key,device:device(entry),status:noSFTP.has(device(entry))?'unsupported':'idle',folder:'.',home:'',entries:[],selected:'',filter:'',loading:false,busy:false,error:'',loaded:false,readOnly:typeof DETACHED_TERMINAL!=='undefined'&&DETACHED_TERMINAL};
  sessions.set(id,m);
  return true;
 }
@@ -49,6 +54,8 @@ function probe(m){
  void api('/remote-browser','POST',{protocol:'ssh',action:'probe',sessionId:id}).then(result=>{
   if(sessions.get(id)!==m)return;
   m.status=result.supported===true?'supported':'unsupported';
+  // The device answered: it has no SFTP. A failed check is asked again by the next session.
+  if(m.status==='unsupported')noSFTP.add(m.device);
   m.readOnly=m.readOnly||result.readOnly===true;
  }).catch(()=>{if(sessions.get(id)===m)m.status='unsupported';}).finally(()=>{
   if(sessions.get(id)!==m)return;
@@ -59,6 +66,9 @@ function probe(m){
  });
 }
 function available(entry){return !!current(entry);}
+// offered: SFTP may work here (not checked yet, or the device offered it).
+// A device that offers no SFTP gets no SFTP tab (owner request, 1.21.125).
+function offered(entry){const m=current(entry);return !!m&&m.status!=='unsupported';}
 async function request(id,action,extra={}){
  const m=sessions.get(id);if(!m||m.status!=='supported')throw Error('This SSH session does not support SFTP browsing.');
  if(m.readOnly&&!readOnlyRequests.has(action))throw Error('This detached SFTP browser is read-only. Drag files to Windows Explorer to copy them.');
@@ -311,5 +321,5 @@ document.addEventListener('drop',event=>{const area=event.target.closest?.('#ter
  const payload=dt.getData('application/x-networktoolkit-remote-browser');if(payload){try{const x=JSON.parse(payload);if(x.side==='local'){void Promise.all((x.files||[]).map(file=>{if(file.directory)throw Error('Drag individual files from the local pane');return request(m.id,'upload',{path:join(m.folder,file.name),localPath:file.path,overwrite:false});})).then(()=>load(m.id,m.folder)).catch(e=>message(e.message,true));}}catch(e){message(e.message,true);}return;}
  const source=dt.getData('application/x-networktoolkit-sidebar-sftp');if(source){try{const data=JSON.parse(source);const file=data.files?.[0];if(file&&data.sessionId===m.id){clipboard={path:file.path,directory:!!file.directory,sessionId:m.id,move:false};void paste(m);}}catch(e){message(e.message,true);}}
 },true);
-root.NetworkToolkitTerminalSFTP=Object.freeze({capturePointerFileDrag,validPointerFileDrag,pointerFileDragPayload,finishPointerFileDrag,sync,available,render,load,request,editor,osUpload});
+root.NetworkToolkitTerminalSFTP=Object.freeze({capturePointerFileDrag,validPointerFileDrag,pointerFileDragPayload,finishPointerFileDrag,sync,available,offered,render,load,request,editor,osUpload});
 })(globalThis);

@@ -241,6 +241,44 @@ func TestSFTPSidebarUnsupportedAndClosedTerminal(t *testing.T) {
 	if !strings.Contains(w.files.checkMsg.Text, "does not offer SFTP") || !w.files.browser.Hidden {
 		t.Fatalf("note %q", w.files.checkMsg.Text)
 	}
+	// The open tab keeps its note; once another tab is chosen the SFTP tab
+	// goes away, Browse SFTP is off and the tab cannot be opened again.
+	if w.sidebar.railBtn["files"].Hidden {
+		t.Fatal("the SFTP tab went away while its note was showing")
+	}
+	w.sidebar.show("saved")
+	w.sync()
+	if !w.sidebar.railBtn["files"].Hidden || !w.actionBtns["sftp"].Disabled {
+		t.Fatalf("SFTP tab hidden %v, Browse SFTP disabled %v", w.sidebar.railBtn["files"].Hidden, w.actionBtns["sftp"].Disabled)
+	}
+	w.sidebar.show("files")
+	if w.sidebar.tab != "saved" {
+		t.Fatalf("tab %q", w.sidebar.tab)
+	}
+	// Another session to the same device is never asked again.
+	first := w.current().info
+	probes := func() (n int) {
+		for _, a := range fake.actions() {
+			if a == "probe" {
+				n++
+			}
+		}
+		return
+	}
+	before := probes()
+	again := first
+	again.ID = first.ID + "-again"
+	w.apply(&Batch{Sessions: []SessionInfo{first, again}})
+	w.activate(again.ID)
+	w.sync()
+	w.sidebar.show("files")
+	settle()
+	if w.current() == nil || w.current().info.ID != again.ID {
+		t.Fatalf("active session %+v", w.current())
+	}
+	if probes() != before || !w.sidebar.railBtn["files"].Hidden || w.sidebar.tab == "files" {
+		t.Fatalf("probes %d -> %d, hidden %v, tab %q", before, probes(), w.sidebar.railBtn["files"].Hidden, w.sidebar.tab)
+	}
 	// A terminal that is not a connected SSH session has no SFTP tab.
 	w.apply(&Batch{Sessions: []SessionInfo{{ID: "a", Type: "ssh", Label: "switch-core", Host: "192.0.2.5", State: "disconnected"}, {ID: "b", Type: "ssh", Label: "switch-2", Host: "192.0.2.6", State: "disconnected"}}})
 	w.sync()

@@ -24,7 +24,7 @@ Password manager's **Approval prompts** section lets you turn each prompt off. A
 
 You never have to choose an SSH version or method. **SSH negotiation** in the connection form is **Automatic** by default, as in PuTTY: the app offers modern methods first and older ones (SHA-1 key exchange, `ssh-rsa` and DSA host keys, CBC ciphers) after them, so a device that supports a modern method always gets it and an older switch still connects. Host-key verification works the same either way. Choose **Modern only (strict)** to refuse older methods for a connection; such a connection to an older device stops with **Use Automatic negotiation**. Connections saved by earlier versions (Modern or Legacy devices) are Automatic.
 
-The **Files** tab of an SSH session checks for SFTP only when you open it. Some switches (for example HP ProCurve / Aruba OS-Switch with file transfer turned off) close the whole connection when a client asks for SFTP, so connecting never asks on its own.
+The **Files** tab of an SSH session checks for SFTP only when you open it. Some switches (for example HP ProCurve / Aruba OS-Switch with file transfer turned off) close the whole connection when a client asks for SFTP, so connecting never asks on its own. If the device answers that it has no SFTP, the tab shows that once and is then hidden for that device (same address and port), with **Browse SFTP** turned off, until Network Toolkit restarts.
 
 ## SSH passwords and interactive prompts
 
