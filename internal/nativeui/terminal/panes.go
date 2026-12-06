@@ -110,13 +110,10 @@ func newStage(w *Workspace) *stage {
 
 func (s *stage) Measure(*ui.Ctx, ui.Size) ui.Size { return ui.Size{W: 100, H: 100} }
 
-func (s *stage) Layout(x *ui.Ctx, r ui.Rect) {
-	s.Bounds = r
-	w := s.w
-	l := w.layout()
+// paneGeometry is shared by layout and the initial PTY measurement. Measuring
+// a prospective connection must not resize any of the currently live panes.
+func paneGeometry(r ui.Rect, l Layout, maximized int) (rects []ui.Rect, splitC, splitR ui.Rect) {
 	n := layoutCount[l.Kind]
-	s.Children = nil
-	s.splitC, s.splitR = ui.Rect{}, ui.Rect{}
 	colW := math.Round(r.W*l.ColumnRatio - 3)
 	rowH := math.Round(r.H*l.RowRatio - 3)
 	left := ui.Rect{X: r.X, Y: r.Y, W: colW, H: r.H}
@@ -125,37 +122,46 @@ func (s *stage) Layout(x *ui.Ctx, r ui.Rect) {
 	bottom := func(c ui.Rect) ui.Rect {
 		return ui.Rect{X: c.X, Y: c.Y + rowH + 6, W: c.W, H: c.H - rowH - 6}
 	}
-	var rects []ui.Rect
 	switch l.Kind {
 	case "columns":
 		rects = []ui.Rect{left, right}
-		s.splitC = ui.Rect{X: left.Right(), Y: r.Y, W: 6, H: r.H}
+		splitC = ui.Rect{X: left.Right(), Y: r.Y, W: 6, H: r.H}
 	case "rows":
 		full := ui.Rect{X: r.X, Y: r.Y, W: r.W, H: r.H}
 		rects = []ui.Rect{top(full), bottom(full)}
-		s.splitR = ui.Rect{X: r.X, Y: r.Y + rowH, W: r.W, H: 6}
+		splitR = ui.Rect{X: r.X, Y: r.Y + rowH, W: r.W, H: 6}
 	case "three":
 		rects = []ui.Rect{left, top(right), bottom(right)}
-		s.splitC = ui.Rect{X: left.Right(), Y: r.Y, W: 6, H: r.H}
-		s.splitR = ui.Rect{X: right.X, Y: r.Y + rowH, W: right.W, H: 6}
+		splitC = ui.Rect{X: left.Right(), Y: r.Y, W: 6, H: r.H}
+		splitR = ui.Rect{X: right.X, Y: r.Y + rowH, W: right.W, H: 6}
 	case "grid":
 		rects = []ui.Rect{top(left), top(right), bottom(left), bottom(right)}
-		s.splitC = ui.Rect{X: left.Right(), Y: r.Y, W: 6, H: r.H}
-		s.splitR = ui.Rect{X: r.X, Y: r.Y + rowH, W: r.W, H: 6}
+		splitC = ui.Rect{X: left.Right(), Y: r.Y, W: 6, H: r.H}
+		splitR = ui.Rect{X: r.X, Y: r.Y + rowH, W: r.W, H: 6}
 	default:
 		rects = []ui.Rect{r}
 	}
-	if w.paneMax >= 0 && w.paneMax < n {
+	if maximized >= 0 && maximized < n {
 		rects = []ui.Rect{}
 		for i := 0; i < n; i++ {
-			if i == w.paneMax {
+			if i == maximized {
 				rects = append(rects, r)
 			} else {
 				rects = append(rects, ui.Rect{})
 			}
 		}
-		s.splitC, s.splitR = ui.Rect{}, ui.Rect{}
+		splitC, splitR = ui.Rect{}, ui.Rect{}
 	}
+	return rects, splitC, splitR
+}
+
+func (s *stage) Layout(x *ui.Ctx, r ui.Rect) {
+	s.Bounds = r
+	w := s.w
+	n := w.paneCount()
+	s.Children = nil
+	var rects []ui.Rect
+	rects, s.splitC, s.splitR = paneGeometry(r, w.layout(), w.paneMax)
 	head := n > 1 && w.paneMax < 0
 	for i, p := range s.panes {
 		p.Hidden = i >= n || rects[i].W == 0
@@ -339,6 +345,25 @@ func (p *pane) sync() {
 
 func (p *pane) Measure(*ui.Ctx, ui.Size) ui.Size { return ui.Size{W: 100, H: 100} }
 
+// viewBounds is the console's rectangle, including for an empty pane. Sharing
+// it with the connection request avoids opening at 80x24 and only fitting the
+// screen after the device has drawn its prompt.
+func (p *pane) viewBounds() ui.Rect {
+	return p.viewBoundsFor(p.Bounds)
+}
+
+func (p *pane) viewBoundsFor(body ui.Rect) ui.Rect {
+	if !p.head.Hidden {
+		body.Y += 35
+		body.H -= 35
+	}
+	in := ui.Insets{Top: 4, Right: 6, Bottom: 4, Left: 6}
+	if p.compact {
+		in = ui.Insets{Top: 7, Right: 8, Bottom: 7, Left: 8}
+	}
+	return body.Inset(in)
+}
+
 func (p *pane) Layout(x *ui.Ctx, r ui.Rect) {
 	p.Bounds = r
 	p.Children = nil
@@ -362,11 +387,7 @@ func (p *pane) Layout(x *ui.Ctx, r ui.Rect) {
 		return
 	}
 	if s := p.session(); s != nil {
-		in := ui.Insets{Top: 4, Right: 6, Bottom: 4, Left: 6}
-		if p.compact {
-			in = ui.Insets{Top: 7, Right: 8, Bottom: 7, Left: 8}
-		}
-		s.view.Layout(x, body.Inset(in))
+		s.view.Layout(x, p.viewBounds())
 		p.Children = append(p.Children, s.view)
 		return
 	}

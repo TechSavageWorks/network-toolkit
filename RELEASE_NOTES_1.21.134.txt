@@ -1,0 +1,12 @@
+Network Toolkit 1.21.134
+
+## What's New
+
+- Switch prompts now start on the bottom row of the terminal pane instead of leaving blank rows underneath after connecting.
+- Reconnect uses the current pane size after resizing the window or changing the font. This works in the native and Classic interfaces, including split panes.
+
+## Additional Details
+
+- Terminal connection forms and Saved/Recent connections give the device the actual screen size before its first output. Changes in serial controls and connection notices are included in that measurement.
+- Cursor positioning, full-screen terminal applications, copied text and scrollback keep their existing behavior.
+- Saved targets, connection profiles, credential vault, macros, unsaved documents, sessions and settings are kept.
