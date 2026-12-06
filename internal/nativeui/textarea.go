@@ -608,6 +608,9 @@ func (a *TextArea) Event(x *Ctx, e *Event) bool {
 		}
 		return true
 	case MouseWheel:
+		if e.Ctrl() {
+			return false // Ctrl+wheel is the Interface size
+		}
 		if a.NoWrap && e.Shift() {
 			a.hoff = clamp(a.hoff-e.Wheel*3*a.lineH(x)*2, 0, a.maxHOffset())
 		} else {

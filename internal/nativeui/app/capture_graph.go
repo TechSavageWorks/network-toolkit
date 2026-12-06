@@ -599,6 +599,9 @@ func (c *trafficChart) Event(x *ui.Ctx, e *ui.Event) bool {
 		c.choose(c.indexAt(e.Pos))
 		return true
 	case ui.MouseWheel:
+		if e.Ctrl() {
+			return false // Ctrl+wheel is the Interface size
+		}
 		pl := c.plot()
 		share := math.Max(0, math.Min(1, (e.Pos.X-pl.X)/pl.W))
 		if e.Wheel > 0 {

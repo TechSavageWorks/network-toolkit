@@ -844,6 +844,9 @@ func (p *possibleTable) hit(x *ui.Ctx, pos ui.Point) int {
 func (p *possibleTable) Event(x *ui.Ctx, e *ui.Event) bool {
 	switch e.Kind {
 	case ui.MouseWheel:
+		if e.Ctrl() {
+			return false // Ctrl+wheel is the Interface size
+		}
 		max := math.Max(0, p.contentH(x)-(p.Bounds.H-2-possibleHeadH))
 		if max <= 0 {
 			return false

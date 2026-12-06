@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"math"
 	"os"
 	"strconv"
 	"strings"
@@ -152,6 +153,30 @@ func runNativeShell(ctx context.Context, url, token string, stop context.CancelF
 			window = w
 			shell.SetPost(w.Post)
 			w.UI.Shortcut = shell.Shortcut
+			// Ctrl+wheel over anything that does not zoom its own text
+			// changes the Interface size one choice per notch and saves
+			// it, as Ctrl+wheel zoomed the WebView2 window (owner request
+			// on 1.21.126). A touchpad's small steps add up to one notch.
+			var ctrlWheel float64
+			w.UI.CtrlWheel = func(_ *nativeui.Ctx, e *nativeui.Event) {
+				if state == nil || os.Getenv(desktop.UIScaleEnvironment) != "" {
+					return
+				}
+				if (ctrlWheel > 0) != (e.Wheel > 0) {
+					ctrlWheel = 0
+				}
+				ctrlWheel += e.Wheel
+				if math.Abs(ctrlWheel) < 1 {
+					return
+				}
+				up := ctrlWheel > 0
+				ctrlWheel = 0
+				next := desktop.StepUIScaleChoice(window.Zoom(), up)
+				if next != state.String("uiScale", "auto") {
+					_ = state.Set("uiScale", next)
+					applyZoom()
+				}
+			}
 			state = appstate.Of(shell.Engine, shell.Post).State
 			state.Subscribe("theme", applyTheme)
 			state.Subscribe("accentColor", applyTheme)

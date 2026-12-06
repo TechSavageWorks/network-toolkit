@@ -388,6 +388,9 @@ func (t *TabStrip) Event(x *Ctx, e *Event) bool {
 		x.Invalidate()
 		return false
 	case MouseWheel:
+		if e.Ctrl() {
+			return false // Ctrl+wheel is the Interface size
+		}
 		t.scroll = math.Max(0, t.scroll-e.Wheel*stripWheel)
 		t.clamp(x)
 		x.Invalidate()

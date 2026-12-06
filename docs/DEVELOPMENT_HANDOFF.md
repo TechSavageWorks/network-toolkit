@@ -1,3 +1,11 @@
+# v1.21.127 Beta 1 - Ctrl+wheel changes the interface size in the native window
+
+Ctrl+wheel over anything that does not zoom its own text steps the shared Interface size (`uiScale`) one choice and saves it, as the WebView2 window's page zoom did. The Terminal and the Text Editor keep Ctrl+wheel for their text size. See CHANGELOG.md.
+
+Release channel: `beta` (unchanged).
+
+Known limits: no keyboard zoom keys; the size steps through the setting's choices (50–125%). Not yet confirmed on the owner's machine.
+
 # v1.21.126 Beta 1 - Steady colors for switch sessions while scrolling
 
 Windowed syntax painting (native editor, classic disk view) now starts network languages at the last prompt, show command or configuration header above the window, lexed for state only, so show output keeps its colors at any scroll position.
