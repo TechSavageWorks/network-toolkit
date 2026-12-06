@@ -747,6 +747,9 @@ func (p *resultsPanel) Event(x *ui.Ctx, e *ui.Event) bool {
 		}
 		return true
 	case ui.MouseWheel:
+		if e.Ctrl() {
+			return false // Ctrl+wheel is the Interface size
+		}
 		if e.Shift() {
 			p.scrollX -= e.Wheel * wheelPixels
 		} else {

@@ -165,6 +165,9 @@ func (g *guideView) Event(x *ui.Ctx, e *ui.Event) bool {
 		x.Invalidate()
 		return e.Kind == ui.MouseMove
 	case ui.MouseWheel:
+		if e.Ctrl() {
+			return false // Ctrl+wheel is the Interface size
+		}
 		g.scroll -= e.Wheel * wheelPixels
 		g.Layout(x, g.Bounds)
 		x.Invalidate()

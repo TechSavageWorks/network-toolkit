@@ -611,7 +611,7 @@ func (b *drawerBackdrop) Event(x *nativeui.Ctx, e *nativeui.Event) bool {
 		b.s.placeChrome()
 		x.Invalidate()
 	}
-	return e.Kind == nativeui.MouseDown || e.Kind == nativeui.MouseUp || e.Kind == nativeui.MouseMove || e.Kind == nativeui.MouseWheel
+	return e.Kind == nativeui.MouseDown || e.Kind == nativeui.MouseUp || e.Kind == nativeui.MouseMove || (e.Kind == nativeui.MouseWheel && !e.Ctrl())
 }
 
 // themeButton shows the theme it switches to: a sun in the dark theme, a

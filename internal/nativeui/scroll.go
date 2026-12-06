@@ -90,6 +90,9 @@ func (s *Scroll) ScrollTo(x *Ctx, top, bottom float64) {
 func (s *Scroll) Event(x *Ctx, e *Event) bool {
 	switch e.Kind {
 	case MouseWheel:
+		if e.Ctrl() {
+			return false // Ctrl+wheel is the Interface size
+		}
 		if s.max() == 0 {
 			return false
 		}
