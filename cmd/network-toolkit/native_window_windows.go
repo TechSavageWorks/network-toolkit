@@ -124,9 +124,10 @@ func runNativeShell(ctx context.Context, url, token string, stop context.CancelF
 		_ = state.Set("theme", next)
 		applyTheme()
 	}
-	// forced skips BeforeClose: the owner ended the view, the app is
-	// stopping, or a page already asked (Shell.ForceClose).
-	forced := false
+	// forced skips BeforeClose: a page already asked (Shell.ForceClose).
+	// finished: the owner ended the view, or the engine agreed to stop (or
+	// is stopping), so the window just closes.
+	forced, finished := false, false
 	shell.OnQuit = func() {
 		if window != nil {
 			window.Close()
@@ -138,15 +139,52 @@ func runNativeShell(ctx context.Context, url, token string, stop context.CancelF
 			window.Close()
 		}
 	}
+	primaryClose := &nativePrimaryClose{
+		flush: func(done func(error)) {
+			if state == nil || !state.Loaded() {
+				done(nil)
+				return
+			}
+			state.Flush(done)
+		},
+		shutdown: func(done func(error)) {
+			go func() {
+				shutdownCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+				err := shell.Engine.Post(shutdownCtx, "/api/shutdown", map[string]any{}, nil)
+				cancel()
+				shell.Post(func() { done(err) })
+			}()
+		},
+		notify: func(message string) {
+			forced = false
+			shell.Toast(message, "error")
+		},
+		closed: func() {
+			finished = true
+			if window != nil {
+				window.Close()
+			}
+		},
+	}
 	return win32.Run(win32.Options{
 		Title: spec.title, Width: spec.width, Height: spec.height, MinWidth: spec.minW, MinHeight: spec.minH,
 		Dark: true, IconResource: spec.icon,
 		OnClose: func() bool {
-			if !forced && ctx.Err() == nil && !shell.CanClose() {
+			if finished || ctx.Err() != nil {
+				stop()
+				return true
+			}
+			if !forced && !shell.CanClose() {
 				return false
 			}
-			stop()
-			return true
+			if shell.View() != nil {
+				stop()
+				return true
+			}
+			// The main window and the standalone apps stop the engine as
+			// the page's closeApp() does (native_close.go).
+			primaryClose.request()
+			return false
 		},
 		Ready: func(w *win32.Window) {
 			window = w
@@ -204,7 +242,7 @@ func runNativeShell(ctx context.Context, url, token string, stop context.CancelF
 					}
 				}()
 			}
-			go func() { <-ctx.Done(); w.Post(func() { forced = true; w.Close() }) }()
+			go func() { <-ctx.Done(); w.Post(func() { finished = true; w.Close() }) }()
 		},
 	}, nativeui.ThemeNamed("dark"), shell)
 }
