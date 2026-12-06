@@ -1,0 +1,11 @@
+Network Toolkit 1.21.130
+
+## What's New
+
+- The update progress bar in the new interface now slides smoothly instead of jumping back and freezing while an update installs.
+- The update notice at the top of the app shows its buttons at the far right again, as in Classic.
+
+## Additional Details
+
+- The progress bar keeps one animation clock while the notice, the install dialog and App settings refresh it, stays inside its track, and uses Classic's size.
+- Saved targets, connection profiles, credential vault, macros, unsaved documents, sessions and settings are kept.

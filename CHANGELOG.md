@@ -1,3 +1,8 @@
+## 1.21.130 Beta 1 - Smooth update progress in the native interface
+
+- Owner report on 1.21.129 ("the updater visuals are glitchy in the native app"; "the see what's new used to be on the far right"): each drawing of the native update progress bar had its own animation clock, and the notice, install dialog and App settings rebuild it every 300-400 ms, so the indeterminate segment jumped back to the start and stopped once `busy` ended (phase `restarting`). The clock (`animStart`, per phase) and one repaint timer (`tick`) now belong to the updater; the segment is cut to the track; the bar is Classic's 9 px `<progress>` with 11 px labels and 10 px margins.
+- The update notice's row no longer wraps (a wrapping `Box` ignores `Grow`), so the message takes the free width and the buttons sit at the right, as `.notice.row` with `flex:1` does in Classic.
+- Checks: `TestUpdateNoticeButtonsSitAtTheRight`, `TestUpdateProgressSlidesSmoothly`.
 ## 1.21.129 Beta 1 - Native interface matches Classic in dialogs, settings and result lists
 
 - Owner: "the native app must work and look exactly like the classic"; "make sure they are identical". Compared on Windows with `.github/workflows/parity.yml` (native GDI drawing and Classic in Chromium, side by side, from the same engine answers).

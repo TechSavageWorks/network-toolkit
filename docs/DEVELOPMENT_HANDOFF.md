@@ -1,3 +1,11 @@
+# v1.21.130 Beta 1 - Smooth update progress in the native interface
+
+The native update progress bar slides smoothly and keeps moving while the update installs, and the update notice's buttons sit at the right as in Classic. See CHANGELOG.md.
+
+Release channel: `beta` (unchanged).
+
+Known limits: checked with rendered frames and unit tests, not yet on the owner's machine.
+
 # v1.21.129 Beta 1 - Native interface matches Classic in dialogs, settings and result lists
 
 Dialogs, App settings, the command search and help sheet, Customize and the discovery details pane now use Classic's computed sizes, and Reopen recently closed tab, Welcome and quick starts, Saved filters and discovery value copy buttons are in the native interface. See CHANGELOG.md.
