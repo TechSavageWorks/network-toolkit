@@ -657,6 +657,7 @@ func (h *hostsPage) textView() ui.Widget {
 		return ui.Style{Padding: ui.Sym(5, 10), Border: x.Theme.Line, BorderW: 1, BorderSides: ui.Sides(false, false, true, false)}
 	}
 	ed := ui.NewTextArea("", func(v string) { h.setDraft(v, true) })
+	ed.Clear = false // data-input-clear="off" in Classic
 	ed.Mono, ed.FontSize, ed.Flat = true, 12, true
 	ed.NoWrap, ed.Gutter = !hostsConf.wrap, !hostsConf.wrap
 	ed.Label = "Hosts file source text"

@@ -117,9 +117,9 @@ type speedTestPage struct {
 	// lanCode is the access code typed this session (memory only).
 	lanCode string
 	// request numbers polls so a late answer never replaces a newer one.
-	request    int
-	stop       func()
-	polling    bool
+	request     int
+	stop        func()
+	polling     bool
 	fingerprint string
 
 	seconds, streams, host, port, code, serverPort *ui.TextField
@@ -1220,5 +1220,5 @@ func (f *speedFlow) Layout(x *ui.Ctx, r ui.Rect) {
 	}
 }
 
-func (f *speedFlow) Paint(x *ui.Ctx, c ui.Canvas) { ui.PaintChildren(x, c, &f.Node) }
+func (f *speedFlow) Paint(x *ui.Ctx, c ui.Canvas)  { ui.PaintChildren(x, c, &f.Node) }
 func (f *speedFlow) Event(*ui.Ctx, *ui.Event) bool { return false }

@@ -25,6 +25,10 @@ type TextArea struct {
 	OnSubmit func() // Ctrl+Enter
 	// NoWrap keeps each line on one row and scrolls sideways (wrap="off").
 	NoWrap bool
+	// Clear shows the Clear button at the top right while there is text
+	// (input-clear.js on a textarea: 22 px, 4 px from the top, 3 px left
+	// of the scroll bar).
+	Clear bool
 	// Gutter shows line numbers at the left (the hosts editor's
 	// .he-line-numbers: 55 px, panel background, a line at its right).
 	Gutter bool
@@ -70,7 +74,9 @@ type taRow struct{ start, end int } // rune range, end excludes the "\n"
 
 // NewTextArea makes a text area.
 func NewTextArea(placeholder string, onChange func(string)) *TextArea {
-	a := &TextArea{Placeholder: placeholder, OnChange: onChange}
+	// Classic gives every editable textarea a Clear button (input-clear.js);
+	// the few it leaves out turn Clear off.
+	a := &TextArea{Placeholder: placeholder, OnChange: onChange, Clear: true}
 	a.Focusable, a.Cursor, a.Label = true, CursorText, placeholder
 	return a
 }
@@ -172,7 +178,34 @@ func (a *TextArea) inner() Rect {
 	if a.NoWrap {
 		in.H -= 10 // the sideways bar
 	}
+	if a.showClear() {
+		in.W -= 22
+	}
 	return in
+}
+
+func (a *TextArea) showClear() bool {
+	return a.Clear && len(a.runes) > 0 && !a.ReadOnly && !a.Disabled
+}
+
+// clearRect is the Clear button, left of the scroll bar when there is one.
+func (a *TextArea) clearRect(x *Ctx) Rect {
+	end := 0.0
+	if _, _, ok := a.barRects(x); ok {
+		end = 10
+	}
+	return Rect{a.Bounds.Right() - end - 22 - 3, a.Bounds.Y + 4, 22, 22}
+}
+
+// paintClear draws input-clear.js's button: a 14 px cross, muted; on hover
+// the hover fill and the text colour.
+func paintClear(x *Ctx, c Canvas, r Rect, hot bool) {
+	col := x.Theme.Muted
+	if hot {
+		c.FillRoundRect(r, 4, x.Theme.Hover)
+		col = x.Theme.Text
+	}
+	Icon(c, "close", r.Inset(Uniform(4)), col)
 }
 
 const gutterW = 55
@@ -450,6 +483,10 @@ func (a *TextArea) Paint(x *Ctx, c Canvas) {
 	if _, th, ok := a.hbarRects(); ok {
 		c.FillRoundRect(th, 3, t.Border)
 	}
+	if a.showClear() {
+		cr := a.clearRect(x)
+		paintClear(x, c, cr, x.Hovered(a) && cr.Contains(x.Pointer()))
+	}
 }
 
 func (a *TextArea) hbarRects() (track, thumb Rect, ok bool) {
@@ -576,6 +613,11 @@ func (a *TextArea) Event(x *Ctx, e *Event) bool {
 		return true
 	case MouseDown:
 		if e.Button != ButtonLeft {
+			return true
+		}
+		if a.showClear() && a.clearRect(x).Contains(e.Pos) {
+			a.caret, a.anchor = len(a.runes), 0
+			a.insert(x, "")
 			return true
 		}
 		if track, th, ok := a.barRects(x); ok && (Rect{track.X - 3, track.Y, track.W + 6, track.H}).Contains(e.Pos) {
