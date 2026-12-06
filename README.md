@@ -102,7 +102,7 @@ See the [Text Editor guide](docs/guide/editor.md).
 <table>
   <tr>
     <td width="50%" align="center"><b>Packet capture explained in plain words</b><br><img src="docs/images/packet-capture.png" alt="Packet capture result saying 2 problems found, a step-by-step check showing that Remote Desktop on 192.0.2.12 refused the connection, and plain explanations of a missing DNS name and the refused connection"></td>
-    <td width="50%" align="center"><b>SSH and serial sessions in tabs, with saved connections</b><br><img src="docs/images/terminal.png" alt="Terminal with three session tabs showing switch interface and route output, and a sidebar of saved connections"></td>
+    <td width="50%" align="center"><b>SSH and serial tabs with readable switch configurations</b><br><img src="docs/images/terminal.png" alt="Terminal with three session tabs showing switch configuration commands, options and values in distinct colors, and a sidebar of saved connections"></td>
   </tr>
   <tr>
     <td align="center"><b>Compare two device configurations with a change map</b><br><img src="docs/images/text-editor-compare.png" alt="Text Editor comparing two switch configurations side by side with added lines highlighted and a change map"></td>

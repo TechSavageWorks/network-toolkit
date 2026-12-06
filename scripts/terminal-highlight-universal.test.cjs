@@ -21,6 +21,10 @@ test('switch configuration families distinguish command heads, options, modes an
     ['no spanning-tree bpdu-protection', ['command:no', 'command:spanning-tree', 'field:bpdu-protection']],
     ['default spanning-tree port-type', ['command:default', 'command:spanning-tree', 'field:port-type']],
     ['undo lldp enable', ['command:undo', 'command:lldp', 'value:enable']],
+    ['no vlan 10', ['command:no', 'command:vlan', 'number:10']],
+    ['default vlan 10', ['command:default', 'command:vlan', 'number:10']],
+    ['undo vlan 10', ['command:undo', 'command:vlan', 'number:10']],
+    ['no trunk 1/1/24', ['command:no', 'command:trunk', 'interface:1/1/24']],
     ['power-over-ethernet priority critical', ['command:power-over-ethernet', 'field:priority', 'value:critical']],
     ['power inline auto', ['command:power', 'field:inline', 'value:auto']],
     ['poe power-limit 30', ['command:poe', 'field:power-limit', 'number:30']],
@@ -57,6 +61,13 @@ test('configuration recognition keeps prose, descriptions and disabled rules int
   const line = 'spanning-tree port-type admin-edge';
   const withoutCommands = Array.from(H.analyze(line, 'ssh', {command:false}), hit => hit.kind + ':' + line.slice(hit.start, hit.end));
   assert.deepEqual(withoutCommands, ['field:port-type', 'value:admin-edge'], 'disabled command spans do not become another color');
+});
+
+test('quoted directive names remain values instead of command heads', () => {
+  has('lab-switch# no "interface"', ['command:no', 'value:"interface"']);
+  has('lab-switch# undo "lldp"', ['command:undo', 'value:"lldp"']);
+  for (const line of ['no "interface"', 'undo "lldp"', 'default "vlan"', '"interface" 1/1/1', '"no" interface'])
+    assert(!spans(line).some(value => /^command:["']/.test(value)), line);
 });
 
 test('Universal defaults separate configuration roles and preserve every custom color', () => {

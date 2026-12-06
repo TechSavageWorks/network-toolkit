@@ -297,11 +297,11 @@ func syntaxContext(t []rune) *context {
 		return t.word
 	}
 	argument := second != nil && (second.quoted || fields[second.word] || protocols[second.word] || values[second.word] || digitFirst.tests(second.value) || interfaceLabel(second.value, true))
-	rootDirective := directives[word(first)]
+	rootDirective := first != nil && !first.quoted && directives[first.word]
 	namedArgument := namedDirectives[word(first)] && len(c.tokens) == 2 && namedArgumentRe.tests(second.value)
 	if rootDirective {
 		c.directive = first
-	} else if negatingVerb.tests(word(first)) && directives[word(second)] {
+	} else if first != nil && !first.quoted && negatingVerb.tests(first.word) && second != nil && !second.quoted && directives[second.word] {
 		c.directive = second
 	}
 	exactLower := first != nil && first.value == first.word
@@ -311,7 +311,7 @@ func syntaxContext(t []rune) *context {
 			proseTail = true
 		}
 	}
-	commandShape := second == nil || ((fields[second.word] && !notField.tests(second.word)) || second.quoted || dashedWord.tests(second.value)) && setVerbs.tests(word(first)) || argument && !values[word(second)] && showVerbs.tests(word(first))
+	commandShape := second == nil || ((fields[second.word] && !notField.tests(second.word)) || second.quoted || dashedWord.tests(second.value)) && setVerbs.tests(word(first)) || argument && !values[word(second)] && showVerbs.tests(word(first)) || c.directive == second && negatingVerb.tests(word(first))
 	c.verb = first != nil && !first.quoted && commands[first.word] && (offset > 0 || exactLower && commandShape && !proseTail) && (first.word != "no" || offset > 0 || fields[word(second)])
 	field := first != nil && !first.quoted && exactLower && rootDirective && !proseTail && (argument || namedArgument || second == nil && bareDirectives[first.word] || commentWord.tests(first.word))
 	rest := slice(t, offset, len(t))

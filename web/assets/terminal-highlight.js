@@ -208,11 +208,11 @@
     // configuration grammar. Require a prompt, a known command shape, or a
     // specific root directive followed by a typed/recognized argument.
     const argument = second && (second.quoted || FIELDS.has(second.word) || PROTOCOLS.has(second.word) || VALUES.has(second.word) || /^\d/.test(second.value) || interfaceLabel(second.value, true));
-    const rootDirective = DIRECTIVES.has(first?.word), namedArgument = NAMED_DIRECTIVES.has(first?.word) && tokens.length === 2 && /^[A-Za-z0-9_][A-Za-z0-9_.:/-]*$/.test(second?.value || '');
-    const directive = rootDirective ? first : /^(?:no|default|undo)$/.test(first?.word || '') && DIRECTIVES.has(second?.word) ? second : null;
+    const rootDirective = !!first && !first.quoted && DIRECTIVES.has(first.word), namedArgument = NAMED_DIRECTIVES.has(first?.word) && tokens.length === 2 && /^[A-Za-z0-9_][A-Za-z0-9_.:/-]*$/.test(second?.value || '');
+    const directive = rootDirective ? first : first && !first.quoted && /^(?:no|default|undo)$/.test(first.word) && second && !second.quoted && DIRECTIVES.has(second.word) ? second : null;
     const exactLower = first && first.value === first.word;
     const proseTail = tokens.some(token => !token.quoted && /^(?:the|this|these|those|your|you|we|our|are|is|was|were|will|would|have|has|its|about)$/.test(token.word));
-    const commandShape = !second || (FIELDS.has(second.word) && !/^(?:up|down|to|from|then|all|any|none)$/.test(second.word) || second.quoted || /^[a-z][a-z0-9]*-[a-z0-9-]+$/.test(second.value)) && /^(?:set|unset|append|select|unselect|edit|config|configure|conf)$/.test(first?.word || '') || argument && !VALUES.has(second?.word) && /^(?:show|sh|get|diagnose|diag|display|no|default|undo)$/.test(first?.word || '');
+    const commandShape = !second || (FIELDS.has(second.word) && !/^(?:up|down|to|from|then|all|any|none)$/.test(second.word) || second.quoted || /^[a-z][a-z0-9]*-[a-z0-9-]+$/.test(second.value)) && /^(?:set|unset|append|select|unselect|edit|config|configure|conf)$/.test(first?.word || '') || argument && !VALUES.has(second?.word) && /^(?:show|sh|get|diagnose|diag|display|no|default|undo)$/.test(first?.word || '') || directive === second && /^(?:no|default|undo)$/.test(first?.word || '');
     const verb = !!first && !first.quoted && COMMANDS.has(first.word) && (offset > 0 || exactLower && commandShape && !proseTail) && (first.word !== 'no' || offset > 0 || FIELDS.has(second?.word));
     const field = !!first && !first.quoted && exactLower && rootDirective && !proseTail && (argument || namedArgument || !second && BARE_DIRECTIVES.has(first.word) || /^(?:description|comment|comments|remark|remarks)$/.test(first.word));
     const hasAddress = /(?:^|\s)(?:\d{1,3}\.){3}\d{1,3}(?=\s|up\b|down\b|$)/i.test(text.slice(offset));

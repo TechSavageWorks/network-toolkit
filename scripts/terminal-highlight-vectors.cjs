@@ -12,6 +12,7 @@ for (const name of ['terminal-shell-syntax.js', 'terminal-syntax-rules.js', 'ter
 const H = context.NTTerminalHighlight, R = context.NTKTerminalSyntaxRules, S = context.NTKTerminalShellSyntax;
 
 const lines = new Set();
+for (const line of fs.readFileSync(path.join(__dirname,'fixtures/terminal-universal-config.txt'),'utf8').trimEnd().split(/\r?\n/)) lines.add(line);
 for (const name of ['terminal-highlight.test.cjs', 'terminal-highlight-universal.test.cjs', 'terminal-shell-syntax.test.cjs', 'terminal-syntax-rules.test.cjs', 'terminal-local-shells.test.cjs']) {
   const source = fs.readFileSync(path.join(__dirname, name), 'utf8');
   for (const m of source.matchAll(/'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)"/g)) {
