@@ -21,7 +21,7 @@ function paneMarkup(side) {
   '<div class="nt-editor-tabs" data-ed-tabs data-ed-view="' + side + '" role="tablist" aria-label="' + side + ' view document tabs"></div>' +
   '<div class="nt-disk-compare-code">' +
   '<div class="nt-editor-gutter" aria-hidden="true"><div data-disk-compare-gutter="' + side + '"></div></div>' +
-  '<div class="nt-editor-surface"><div class="nt-disk-compare-colors" aria-hidden="true"></div>' +
+  '<div class="nt-editor-surface"><div class="nt-disk-compare-colors" aria-hidden="true"></div><div class="nt-editor-marks nt-disk-compare-marks" aria-hidden="true" hidden></div>' +
   '<textarea id="ntCompare-' + side + '" data-compare-text="' + side + '" data-input-clear="off" wrap="off" spellcheck="false" aria-label="Edit ' + side + ' document"></textarea></div></div>' +
   '<div class="nt-compare-document-state" data-compare-state="' + side + '"></div></section>';
 }
@@ -77,6 +77,7 @@ function create(options) {
    textarea: q('[data-compare-text="' + side + '"]'),
    gutter: q('[data-disk-compare-gutter="' + side + '"]'),
    colors: section.querySelector('.nt-disk-compare-colors'),
+   findMarks: section.querySelector('.nt-disk-compare-marks'), findKey: '',
    track: q('[data-compare-track="' + side + '"]'),
    select: q('[data-compare-select="' + side + '"]'),
    markers: q('[data-compare-map-marks="' + side + '"]'),
@@ -88,7 +89,7 @@ function create(options) {
  let ids = {left:'', right:''};
  let lastSide = options.activeSide?.() || 'left';
  let signature = '', listSignature = '', disposed = false, syncing = 0, scale = prefs.compareMapZoom ?? -3;
- let job = null, startTimer = null, selected = -1, drag = null;
+ let job = null, startTimer = null, selected = -1, drag = null, mapHeldUntil = 0;
  let mapFrame = 0, gestureSide = null;
  let mapTop = 0, mapExtent = 0, mapScrollMax = 0, mapScrollPosition = 0;
  let mapData = null, mapRequest = null, mapPaintKey = '';
@@ -196,6 +197,58 @@ function create(options) {
    (doc.saving ? ' · Saving…' : '') : 'Open or create a second document.';
   pane.section.classList.toggle('is-active-view', side === activeSide());
  }
+
+ // Marks of the Find window on a side held in the page (a disk-backed side
+ // paints its own, through its disk view): the lines in view, placed like
+ // the text area's rows and moved with its scroll.
+ function paintInlineMarks(side) {
+  const pane = panes[side], layer = pane.findMarks, d = pane.doc, ta = pane.textarea;
+  if (!layer) return;
+  if (!d || d.disk || !options.marks || ta.value !== pane.text) {
+   layer.hidden = true;
+   pane.findKey = '';
+   return;
+  }
+  const height = lineHeight(pane), offsets = inlineWrapOffsets(pane), lines = pane.lines;
+  let first = 0;
+  if (offsets) {
+   const row = ta.scrollTop / height;
+   let low = 0, high = lines.length - 1;
+   while (low < high) { const mid = (low + high + 1) >> 1; if (offsets[mid] <= row) low = mid; else high = mid - 1; }
+   first = low;
+  } else first = Math.floor(ta.scrollTop / height);
+  first = clamp(first - 8, 0, Math.max(0, lines.length - 1));
+  const last = Math.min(lines.length, first + linesInView(pane) + 20);
+  const from = lines[first] || 0, to = last < lines.length ? lines[last] : pane.text.length;
+  // The whole document's marks, as the single view asks for page-held text
+  // (one engine request per search and revision, not one per scroll step).
+  const all = options.marks(d, 0, pane.text.length);
+  if (all === null) return; // not known yet: the Find window repaints when it is
+  if (pane.findAll !== all || pane.findFrom !== from || pane.findTo !== to) {
+   pane.findAll = all; pane.findFrom = from; pane.findTo = to;
+   pane.findInView = all.filter(([a, b]) => b > from && a < to);
+  }
+  const ranges = pane.findInView;
+  const key = [d.uid, d.editRevision, from, to, !!offsets, ta.clientWidth].join(':');
+  if (!ranges.length) { layer.hidden = true; pane.findKey = ''; return; }
+  if (pane.findKey !== key || pane.findRanges !== ranges) {
+   pane.findKey = key;
+   pane.findRanges = ranges;
+   let html = '', at = from;
+   for (const [a, b, kind] of ranges) {
+    const start = Math.max(a, at), stop = Math.min(b, to);
+    if (stop <= start) continue;
+    html += escapeMarks(pane.text.slice(at, start)) + (kind ? '<mark class="is-current">' : '<mark>') + escapeMarks(pane.text.slice(start, stop)) + '</mark>';
+    at = stop;
+   }
+   layer.innerHTML = html + escapeMarks(pane.text.slice(at, to)) + '\n';
+   layer.classList.toggle('is-wrapped', !!offsets);
+   layer.style.width = offsets ? ta.clientWidth + 'px' : '';
+  }
+  layer.hidden = false;
+  layer.style.transform = 'translate(' + (-ta.scrollLeft) + 'px,' + ((offsets ? offsets[first] : first) * height - ta.scrollTop) + 'px)';
+ }
+ const escapeMarks = value => value.replace(/[&<>]/g, c => c === '&' ? '&amp;' : c === '<' ? '&lt;' : '&gt;');
 
  function paintInlineGutter(pane) {
   const height = lineHeight(pane), offsets = inlineWrapOffsets(pane);
@@ -500,6 +553,7 @@ function create(options) {
   } else {
    paintInlineGutter(pane);
   }
+  paintInlineMarks(side);
   remember(side);
   paintDifferences(side);
   const source = pane.view?.comparisonPage();
@@ -510,7 +564,8 @@ function create(options) {
    if (comparing && panes[peerOf(side)].ranges.length) paintDifferences(peerOf(side));
   }
   scheduleMap();
-  if (pane.top !== previousTop && gestureSide === side && drag === null) revealMap(side);
+  // A text move still finishing just after a drag must not move the map the user just placed.
+  if (pane.top !== previousTop && gestureSide === side && drag === null && root.performance.now() >= mapHeldUntil) revealMap(side);
   const sync = !syncing && gestureSide === side && q('[data-compare-sync]').checked;
   if (sync) syncVertical(side);
   if (pane.top !== previousTop && job?.status && !coversViewport(side)) queueLocate(side, sync);
@@ -998,11 +1053,45 @@ function create(options) {
 
  function pointOnMap(event, side) {
   const pane = panes[side];
+  if (drag) drag.lastY = event.clientY;
   const line = clamp(Math.floor((event.clientY - map.getBoundingClientRect().top + mapTop) / mapPitch()), 0, totalLines(pane) - 1);
   const halfView = Math.floor(pane.textarea.clientHeight / lineHeight(pane) / 2);
   gestureSide = side;
   go(goLine(side, line - halfView));
   return line;
+ }
+
+ // Dragging on a map that scrolls works like the Document Map's box: the map
+ // stays where it is and the view follows the pointer; once the view's box
+ // reaches the map's top or bottom edge the map scrolls by itself on the
+ // Document Map's ramp (NTKEditorDocumentMap.edgeDepth/autoSpeed).
+ let autoFrame = 0, autoTime = 0;
+ function dragDepth() {
+  const docMap = root.NTKEditorDocumentMap, pane = drag && panes[drag.side];
+  if (!docMap || !pane || !mapExtent) return 0;
+  const size = parseFloat(pane.marker.style.height) || 0, y = drag.lastY - map.getBoundingClientRect().top;
+  return docMap.boxEdgeDepth(y - size / 2, size, map.clientHeight, y);
+ }
+ function autoStep(time) {
+  autoFrame = 0;
+  if (!drag || disposed) return;
+  const depth = dragDepth();
+  if (!depth) return;
+  const passed = autoTime ? Math.min(50, time - autoTime) : 16;
+  autoTime = time;
+  const before = mapTop;
+  setMapTop(mapTop + Math.sign(depth) * root.NTKEditorDocumentMap.autoSpeed(Math.abs(depth)) * passed / 1000);
+  if (mapTop === before) return;
+  drag.scrolled = true;
+  scheduleMap();
+  pointOnMap({clientY:drag.lastY}, drag.side);
+  autoFrame = root.requestAnimationFrame(autoStep);
+ }
+ function autoStart() {
+  if (!autoFrame && dragDepth()) { autoTime = 0; autoFrame = root.requestAnimationFrame(autoStep); }
+ }
+ function autoStop() {
+  if (autoFrame) { root.cancelAnimationFrame(autoFrame); autoFrame = 0; }
  }
 
  map.addEventListener('scroll', () => { if (readMapScroll()) scheduleMap(); });
@@ -1040,7 +1129,8 @@ function create(options) {
    options.activate(pane.doc, side);
    for (const name of sides) panes[name].section.classList.toggle('is-active-view', name === side);
   });
-  const gesture = () => { gestureSide = side; horizontal.input(side); };
+  // A new gesture in the text ends the hold left by a map drag, so the map follows it again.
+  const gesture = () => { gestureSide = side; mapHeldUntil = 0; horizontal.input(side); };
   pane.container.addEventListener('pointerdown', gesture);
   pane.container.addEventListener('wheel', gesture, {passive:true});
   pane.container.addEventListener('keydown', gesture, true);
@@ -1075,19 +1165,22 @@ function create(options) {
   track.addEventListener('pointerdown', event => {
    if (!pane.doc || event.button !== 0) return;
    event.preventDefault();
-   drag = {id:event.pointerId, line:0, y:event.clientY};
+   drag = {id:event.pointerId, line:0, y:event.clientY, lastY:event.clientY, side};
    track.setPointerCapture?.(event.pointerId);
    track.focus({preventScroll:true});
    drag.line = pointOnMap(event, side);
   });
-  track.addEventListener('pointermove', event => { if (drag?.id === event.pointerId) pointOnMap(event, side); });
+  track.addEventListener('pointermove', event => { if (drag?.id === event.pointerId) { pointOnMap(event, side); autoStart(); } });
   track.addEventListener('pointerup', event => {
-   if (drag?.id !== event.pointerId || Math.abs(event.clientY - drag.y) > 3) return;
+   if (drag?.id === event.pointerId) { autoStop(); mapHeldUntil = root.performance.now() + 600; }
+   // A press that scrolled the map at its edge is a drag, however little the pointer moved.
+   if (drag?.id !== event.pointerId || drag.scrolled || Math.abs(event.clientY - drag.y) > 3) return;
    setMapTop((drag.line + .5) * mapPitch() - map.clientHeight / 2);
    scheduleMap();
   });
-  track.addEventListener('lostpointercapture', () => { drag = null; });
+  track.addEventListener('lostpointercapture', () => { if (drag) mapHeldUntil = root.performance.now() + 600; drag = null; autoStop(); });
   track.addEventListener('keydown', event => {
+   mapHeldUntil = 0;
    const targets = {Home:0, End:totalLines(pane) - 1, ArrowUp:pane.top - 1, ArrowDown:pane.top + 1,
     PageUp:pane.top - linesInView(pane), PageDown:pane.top + linesInView(pane)};
    if (!Object.hasOwn(targets, event.key)) return;
@@ -1161,6 +1254,36 @@ function create(options) {
    preview?.reflow();
   },
   get textarea() { return panes[activeSide()].textarea; },
+  // Something other than the user's own scroll moved the active side (the
+  // Find window showing a match): the other side follows it, as it follows a
+  // scroll. Sync scroll follows only the side of the last gesture, and that
+  // can be the other one.
+  follow() {
+   if (!comparing || disposed) return;
+   const side = activeSide();
+   gestureSide = side;
+   const step = tries => {
+    if (disposed || gestureSide !== side) return;
+    if (syncing) { if (tries < 60) root.setTimeout(() => step(tries + 1), 50); return; }
+    // The view may have reported its new place already, so ask for the line
+    // mapping here too; its answer moves the other side.
+    changed(side);
+    const pane = panes[side];
+    if (!(pane.view && panes[peerOf(side)].view && pane.alignedTop != null) && job?.status && !coversViewport(side)) queueLocate(side, true);
+   };
+   step(0);
+  },
+  // The disk view of the side that shows d, whether or not it has the focus.
+  diskViewOf(d) { return sides.map(side => panes[side]).find(pane => pane.doc === d)?.view || null; },
+  // The Find window's marks changed for d: every side that shows it.
+  repaintMarks(d) {
+   for (const side of sides) {
+    const pane = panes[side];
+    if (pane.doc !== d) continue;
+    if (pane.view) pane.view.refreshMarks();
+    else { pane.findKey = ''; paintInlineMarks(side); }
+   }
+  },
   get activeSide() { return lastSide; },
   get composing() { return composing(); },
   get result() { return job?.status || null; },
@@ -1202,6 +1325,7 @@ function create(options) {
    if (disposed) return;
    clearJob();
    disposed = true;
+   autoStop();
    preview?.dispose?.();
    splitter.dispose();
    observer?.disconnect();

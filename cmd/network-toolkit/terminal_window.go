@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"networktoolkit/internal/sshpolicy"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -43,24 +44,28 @@ var terminalWindowNow = time.Now
 // session always goes through the receiving Terminal page's paste path
 // (review, warnings, limits); it never carries authentication either.
 type terminalWindowPreset struct {
-	ProfileID          string `json:"profileId,omitempty"`
-	Type               string `json:"type"`
-	WorkingDirectory   string `json:"workingDirectory,omitempty"`
-	RunAsAdministrator bool   `json:"runAsAdministrator,omitempty"`
-	Host               string `json:"host"`
-	Port               int    `json:"port"`
-	Username           string `json:"username"`
-	AuthMethod         string `json:"authMethod"`
-	SSHCompatibility   string `json:"sshCompatibility"`
-	TimeoutMs          int    `json:"timeoutMs"`
-	SerialPort         string `json:"serialPort"`
-	BaudRate           int    `json:"baudRate"`
-	DataBits           int    `json:"dataBits"`
-	StopBits           string `json:"stopBits"`
-	Parity             string `json:"parity"`
-	FlowControl        string `json:"flowControl"`
-	LocalEcho          bool   `json:"localEcho"`
-	LineEnding         string `json:"lineEnding"`
+	ProfileID              string `json:"profileId,omitempty"`
+	Type                   string `json:"type"`
+	WorkingDirectory       string `json:"workingDirectory,omitempty"`
+	RunAsAdministrator     bool   `json:"runAsAdministrator,omitempty"`
+	Host                   string `json:"host"`
+	Port                   int    `json:"port"`
+	Username               string `json:"username"`
+	AuthMethod             string `json:"authMethod"`
+	SSHCompatibility       string `json:"sshCompatibility"`
+	SSHAutoContinueNotices bool   `json:"sshAutoContinueNotices"`
+	TimeoutMs              int    `json:"timeoutMs"`
+	SerialPort             string `json:"serialPort"`
+	BaudRate               int    `json:"baudRate"`
+	DataBits               int    `json:"dataBits"`
+	StopBits               string `json:"stopBits"`
+	Parity                 string `json:"parity"`
+	FlowControl            string `json:"flowControl"`
+	LocalEcho              bool   `json:"localEcho"`
+	LineEnding             string `json:"lineEnding"`
+	// SerialWidth is the display width of a serial console ("80", "132" or
+	// "fit"); empty means the page's default. It never reaches the device.
+	SerialWidth string `json:"serialWidth,omitempty"`
 }
 
 type terminalWindowEnvelope struct {
@@ -122,17 +127,17 @@ func (p *terminalWindowPreset) normalize() error {
 		return errors.New("Starting directory and administrator mode apply only to local shells.")
 	}
 	if p.Type == "cmd" || p.Type == "powershell" {
-		*p = terminalWindowPreset{ProfileID: p.ProfileID, Type: p.Type, WorkingDirectory: p.WorkingDirectory, RunAsAdministrator: p.RunAsAdministrator, TimeoutMs: 10000, SSHCompatibility: "modern", AuthMethod: "password", Port: 22, BaudRate: 9600, DataBits: 8, StopBits: "1", Parity: "none", FlowControl: "none"}
+		*p = terminalWindowPreset{ProfileID: p.ProfileID, Type: p.Type, WorkingDirectory: p.WorkingDirectory, RunAsAdministrator: p.RunAsAdministrator, TimeoutMs: 10000, SSHCompatibility: sshpolicy.Automatic, AuthMethod: "password", Port: 22, BaudRate: 9600, DataBits: 8, StopBits: "1", Parity: "none", FlowControl: "none"}
 		return nil
 	}
-	if p.SSHCompatibility == "" {
-		p.SSHCompatibility = "modern"
+	compatibility, ok := sshpolicy.Normalize(p.SSHCompatibility)
+	if !ok {
+		return errors.New("Choose Automatic or Strict for SSH negotiation.")
 	}
-	if p.SSHCompatibility != "modern" && p.SSHCompatibility != "legacy" {
-		return errors.New("Choose Modern or Legacy devices for SSH compatibility.")
-	}
+	p.SSHCompatibility = compatibility
 	if p.Type != "ssh" {
-		p.SSHCompatibility = "modern"
+		p.SSHCompatibility = sshpolicy.Automatic
+		p.SSHAutoContinueNotices = false
 	}
 	for _, field := range []*string{&p.Host, &p.Username, &p.SerialPort} {
 		*field = strings.TrimSpace(*field)
@@ -196,6 +201,9 @@ func (p *terminalWindowPreset) normalize() error {
 	}
 	if p.LineEnding != "cr" && p.LineEnding != "lf" && p.LineEnding != "crlf" {
 		return errors.New("Choose CR, LF, or CR + LF for Enter.")
+	}
+	if p.SerialWidth != "" && p.SerialWidth != "80" && p.SerialWidth != "132" && p.SerialWidth != "fit" {
+		return errors.New("Choose 80 columns, 132 columns, or Fit window for the serial line width.")
 	}
 	return nil
 }

@@ -44,3 +44,35 @@ func TestMacro136CaptureAssociatesCommandsAndOutputForMacroRuns(t *testing.T) {
 		t.Fatal("unknown run captured")
 	}
 }
+
+// Owner report on v1.21.114 (ArubaOS-Switch/ProCurve 8212, macro with
+// "Automatically continue at --More-- prompts"): the switch erases its pager
+// row and continues with a cursor position, not a line break. The capture
+// behind Copy output must keep the pager prompt on its own line so the page
+// can leave it out, and the line after it whole.
+func TestMacroCaptureKeepsProCurvePagerOnItsOwnLine(t *testing.T) {
+	e, b := engineFixture(t, "a")
+	def := definition("sh run")
+	def.AutoPager = true
+	run, err := e.Start(StartRequest{Macro: def, Targets: refs("a")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	awaitWrite(t, b, "a", "sh run\r")
+	pager := "-- MORE --, next page: Space, next line: Enter, quit: Control-C"
+	b.emit("a", "\x1b[37;23Hsh run\r\nRunning configuration:\r\nvlan 15\r\n   no ip address\r\n\x1b[37;1H\x1b[2K"+pager+"\x1b[37;1H")
+	awaitWrite(t, b, "a", " ")
+	b.emit("a", "\x1b[37;1H\x1b[2K   exit\r\nvlan 16\r\n\x1b[37;1H\x1b[2KBarnstable-Core-8212# ")
+	result := awaitRun(t, e, run.ID, finished)
+	if result.State != "completed" {
+		t.Fatalf("run: %+v", result)
+	}
+	capture, err := e.PasteCapture(run.ID, "a")
+	if err != nil || len(capture.Steps) != 1 {
+		t.Fatalf("capture %+v %v", capture, err)
+	}
+	output := capture.Steps[0].Output
+	if !strings.Contains(output, "\r\n"+pager+"\r   exit\r\nvlan 16\r\nBarnstable-Core-8212# ") {
+		t.Fatalf("output %q", output)
+	}
+}

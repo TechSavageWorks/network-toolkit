@@ -1,10 +1,814 @@
-# CI: the intermittent editor-layout-map failure explained and fixed (2026-11-13)
+# Unreleased integration - Classic editor CSS invalidation guard (PR #178)
 
-`scripts/editor-layout-map.browser.cjs` (browser-workflows107) timed out now and then in `locator.fill` of a comparison editor (Checks push run 43378638847, attempt 1). The call log has no "element is not …" retry: the page was busy, not hidden or disabled. Chromium inserts Playwright's 600-line fill one line at a time, with a forced style and layout per line, and every update restyled ~630 elements. Cause: an obsolete rule, `.diagnostic-page #toolResult:has(.result-graph-entry) .graph-run-details[open]>div` (the run details control was removed; features-93 checks it is gone). Chromium shares one invalidation set among all `:has()` rules, scheduled on body here, and a bare `div` in it matches every div of the page. Each fill took 20 to 22 s locally and about 19 s on the passing hosted run, against the 20 s action limit. Word wrap, the theme and the comparison code were not involved.
+Resumed the original PR on current main (cb0e6e3f). The obsolete graph-run-details styles were still present even though the control is no longer rendered. Removing them prevents their bare div selector after :has() from broadening Chromium's style invalidation work during editor input.
 
-Fix: the `.graph-run-details` rules are removed (result-details.css, graph-workspace.css). Locally, one inserted line now restyles 49 elements instead of 536 to 630, and each fill takes about 6 s. New checks: `scripts/css-has-invalidation.test.cjs` rejects a bare frequent tag after a non-subject `:has()`, and the browser script asserts the restyle count per inserted line (median ≤ 150) and records both fill times. Both fail without the fix. Rule in AGENTS.md (CSS `:has()`). No version bump or release.
+The stylesheet guard and a traced 24-line comparison-editor fill detect the regression. The current main branch's trusted clipboard paste for larger comparison fixtures, exact-text checks, selection checks and peer-document checks are retained. The browser fixture has a focused --restyle-only mode so this performance guard can be checked without replaying unrelated layout cases.
+
+Release metadata remains at 1.21.134. The two Node stylesheet tests pass, and the same guard fails against current main on all three obsolete selectors. The focused browser trace passes on Chrome Headless Shell 151.0.7922.34 (24 lines, 132 updates, median 0 and maximum 2 restyled elements, no page or asset errors). Current main gives the same restyle counts with this browser, so this integration does not claim a newly measured speedup; the historical PR's timing measurements are not a fresh result. No owner files or network devices are used.
 
 ---
+
+# v1.21.134 Beta 1 - Switch prompts start on the bottom row
+
+New connections opened through Terminal's connection form or Saved/Recent use their actual destination pane size before the device draws its first screen. Reconnect also uses the current dimensions, including changes in font size, split panes, serial controls and connection notices. Native and Classic both preserve the device's cursor positioning and terminal text.
+
+Release channel: beta. Local native terminal/emulator suites, reconnect backend tests, focused JavaScript checks and the nine-case real-browser fixture passed. The same first-connection fixtures fail against 1.21.131 because its device receives 80 by 24 instead of the visible grid. Required hosted checks and release verification are pending for this candidate.
+
+Known limits: verified with synthetic switch sessions and application renders, not a physical switch or the owner's machine. File Transfer's separate promotion of an existing authenticated SFTP connection to a terminal is unchanged.
+
+## Prompt-position validation
+
+- Native: Go 1.26.11, go test -mod=vendor ./internal/nativeui/terminal/... ./internal/nativeui/term; Go vet on the same packages. The new connection fixture checks the actual painted row, copying, Clear scrollback, alternate screens, reconnect and stale resize callbacks.
+- Backend: go test -mod=vendor ./internal/terminal ./cmd/network-toolkit -run Reconnect. Optional dimensions retain the existing owner revision, credential and generation checks; malformed dimensions fail before changing a transport.
+- Classic: scripts/terminal-initial-size.browser.cjs passed all nine cases with Chrome Headless Shell 151.0.7922.34. The first fixture requests 91 columns by 25 rows and paints its prompt on row 25; baseline 1.21.131 requested 80 by 24 and left the prompt on row 24.
+- Native terminal and emulator packages are included in the existing quick Go check. The new browser fixture joins the existing nightly/manual browser-workflows107 job.
+
+# v1.21.133 Beta 1 - Updates name the documents a restart would lose
+
+Installing an update no longer refuses because Text Editor documents are open when the session keeps them; only documents that would lose unsaved changes (or are still opening or saving) block it, by name, in the install prompt and the error. Both interfaces. See CHANGELOG.md.
+
+Release channel: `beta` (unchanged).
+
+Known limits: detached editor windows are not consulted by the updater (unchanged); their unsaved documents return to the main window or ask on close as before. Not yet confirmed on the owner's machine.
+
+# v1.21.132 Beta 1 - Name documents sent from the Terminal
+
+Send to Text Editor names a new document after the terminal and its command or content (`core-sw1 show running-config.txt`). See CHANGELOG.md.
+
+Release channel: `beta` (unchanged).
+
+Known limits: the command is read from the prompt line of the echo, so an unusual prompt gives `<terminal> output.txt`. Not yet checked on the owner's machine.
+
+# v1.21.131 Beta 1 - Discovery rows and scroll bars match Classic
+
+Discovery rows use Classic's padding and show the Vendor and Model source line; thin scroll bars are 10 px with Classic's stable gutter in the results area, dialog bars 15 px. See CHANGELOG.md.
+
+Release channel: `beta` (unchanged).
+
+Known limits: not yet confirmed on the owner's machine.
+
+# v1.21.130 Beta 1 - Smooth update progress in the native interface
+
+The native update progress bar slides smoothly and keeps moving while the update installs, and the update notice's buttons sit at the right as in Classic. See CHANGELOG.md.
+
+Release channel: `beta` (unchanged).
+
+Known limits: checked with rendered frames and unit tests, not yet on the owner's machine.
+
+# v1.21.129 Beta 1 - Native interface matches Classic in dialogs, settings and result lists
+
+Dialogs, App settings, the command search and help sheet, Customize and the discovery details pane now use Classic's computed sizes, and Reopen recently closed tab, Welcome and quick starts, Saved filters and discovery value copy buttons are in the native interface. See CHANGELOG.md.
+
+Release channel: `beta` (unchanged).
+
+Known limits: native text is measured with GDI, which can be wider than Chromium's, so some long lines wrap a little earlier than in Classic. Not yet confirmed on the owner's machine.
+
+# v1.21.128 Beta 1 - Closing the native window ends the app
+
+The native main window and the native standalone apps now save settings and post `/api/shutdown` before their window closes, so the engine no longer keeps open editor documents as recovered ones and reopens the window. See CHANGELOG.md.
+
+Release channel: `beta` (unchanged).
+
+Known limits: not yet confirmed on the owner's machine.
+
+# v1.21.127 Beta 1 - Ctrl+wheel changes the interface size in the native window
+
+Ctrl+wheel over anything that does not zoom its own text steps the shared Interface size (`uiScale`) one choice and saves it, as the WebView2 window's page zoom did. The Terminal and the Text Editor keep Ctrl+wheel for their text size. See CHANGELOG.md.
+
+Release channel: `beta` (unchanged).
+
+Known limits: no keyboard zoom keys; the size steps through the setting's choices (50–125%). Not yet confirmed on the owner's machine.
+
+# v1.21.126 Beta 1 - Steady colors for switch sessions while scrolling
+
+Windowed syntax painting (native editor, classic disk view) now starts network languages at the last prompt, show command or configuration header above the window, lexed for state only, so show output keeps its colors at any scroll position.
+
+Release channel: `beta` (unchanged).
+
+Known limits: context reaches at most 4,000 lines up; a quoted value or banner that started above the resync line is not known. The Document Map samples are coloured chunk by chunk as before. Not yet confirmed on the owner's machine.
+
+# v1.21.125 Beta 1 - No SFTP tab for devices without SFTP
+
+The Terminal's SFTP tab disappears (after showing its note once) for a device that answered it has no SFTP, and that device is not asked again while the window runs; Browse SFTP is disabled for it. Native and Classic. See CHANGELOG.md.
+
+Release channel: `beta` (unchanged).
+
+Known limits: remembered in memory only, per window, by host and port; enabling SFTP on the device needs a restart of the app to be noticed. Tested with fixtures, not a real switch.
+# v1.21.124 Beta 1 - Native settings panels match Classic's sizes
+
+Native diagnostic settings, Packet capture and File Transfer server panels take Classic's computed sizes (selects, checkbox rows, section headers, text boxes, spacing), Network discovery starts with the local network as its scope, and the shared files list shows only its loading line until it loads. See CHANGELOG.md.
+
+Release channel: `beta` (unchanged).
+
+Known limits: compared with Playwright renders of the Classic page and SVG previews of the native one, not on the owner's machine; text widths in the previews are estimates.
+# v1.21.123 Beta 1 - Text Editor colors captured switch sessions
+
+The network configuration lexer now colors a saved CLI session: prompts and show commands, the output of show commands as a report (headings, rules, table first cells, `name : value`, addresses, MACs, numbers, up/down states), and every lowercase command word and ArubaOS-Switch port list in the configuration. Classic and native share the rules (`TestNetworkMatchesThePage`). See docs/NETWORK_CONFIG_EDITOR.md.
+
+Release channel: `beta` (unchanged).
+
+Known limits: lexical only; output of other vendors' show commands is colored by the same generic rules (tables need a `----` rule for headings). Checked with made-up captures, not on the owner's machine.
+# v1.21.122 Beta 1 - Pinned discovery progress and filters, Active session row
+
+Network discovery's scan status, filter bar and column headings stay put while the addresses scroll in their own area, and result lists keep their tools row and headings at the top (Classic's sticky rules). The native Terminal's Active session bar is one wrapping row like Classic's, with Position at the end of the line instead of on a row of its own; wrapping rows centre their items and take a separate row gap.
+
+Release channel: `beta` (unchanged).
+
+Known limits: checked with SVG renders in the cloud at the hosted width; the owner's wide window is covered by the layout test.
+
+# v1.21.121 Beta 1 - The native interface matches Classic
+
+Each native page was compared with its Classic page side by side and fixed to Classic's measured fonts, widths, spacing and controls: GDI text at Chrome's weights and advances, Classic table widths with resize handles and Reset widths, Clear buttons in text areas, and page-by-page layout fixes (see CHANGELOG.md).
+
+Release channel: `beta` (unchanged).
+
+Known limits: compared with SVG renders in the cloud; text metrics on the owner's Windows machines are not yet confirmed. SVG previews estimate text widths, so button widths were checked by structure only.
+
+# v1.21.120 Beta 1 - Cut-off text and Interface size in the native interface
+
+Native rows now wrap text into the width left (box.go) instead of measuring it as one line, which clipped the Timestamps preview and the What's new list; App settings → Appearance regains Interface size, applied at once by `win32.Window.SetZoom`.
+
+Release channel: `beta` (unchanged).
+
+Known limits: layout checked with SVG renders in the cloud; the zoom itself (`SetZoom`, `WorkArea`) is not yet confirmed on the owner's machines.
+
+# v1.21.119 Beta 1 - Macros on ProCurve, Select output and Clear scrollback in the native Terminal
+
+Owner report on v1.21.117 (ProCurve 8212, native Terminal): a macro ran only its first command and then timed out after 30 s, Select output still opened the "captured output differs" window, and Clear scrollback left the visible screen as it was. The macro capture now writes the carriage return for a move to column 1 only when text follows on that line, so ProCurve's prompt is recognized again (both interfaces). The native Terminal notes a run's batch in the console before it starts and completes it with the run's capture, anchors the run's Last command at its echo and compares rows without blank lines and trailing spaces, as Classic does since 1.21.116. Its Clear scrollback blanks the rows above the prompt as well. Details in CHANGELOG.md.
+
+# v1.21.118 Beta 1 - Speed test in the native interface
+
+The native interface gains Diagnose → Speed test (`internal/nativeui/tools/speedtest.go`), a port of the Classic page over the same `/api/speed-test` routes and `speedTest` form key.
+
+Release channel: `beta` (unchanged).
+
+Known limits: checked with a fake engine and rendered layouts in the cloud, not on the owner's machines; the Internet test against the real Cloudflare service is still unconfirmed on a real computer (the cloud sandbox blocks it).
+
+# v1.21.117 Beta 1 - Native interface
+
+The Windows main window now opens the native interface (`internal/nativeui`, docs/NATIVE_UI.md) by default; App settings → Appearance → Interface → Classic (or `NETWORK_TOOLKIT_WINDOW=webview2`) brings back the web interface at the next start, and a native window that fails to open falls back to it. Four parallel threads rebuilt Terminal, Text Editor, packet capture and the remaining tools into the integration branch.
+
+Release channel: `beta` (unchanged).
+
+Known limits: first release of the native interface; hosted Windows checks only start it (`TestNativeMainWindow`) and run its unit tests on Windows, and it is not yet confirmed on the owner's machines or servers. The separate Terminal and Text Editor programs open natively, with peer send between them. README screenshots still show the Classic interface.
+
+# v1.21.116 Beta 1 - Clean copied macro output, Select output in the terminal and Clear scrollback on switches
+
+Owner report on v1.21.114 (ProCurve 8212 Discovery macro): copied output kept the "-- MORE --" prompts with the next line glued on, and the first command echoed far below the prompt. The macro capture now treats a cursor move to column 1, and a backspace back to it, as a new line, so pager prompts are recognised and left out and the next line keeps its indentation. Clear scrollback keeps the visible screen in place instead of moving the prompt row to the top, so the switch's absolute cursor positions land after the prompt again. Select output no longer opens a window after a macro run: it selects in the terminal whenever the output is still there (a batch's selection includes the command lines between outputs; Copy output still leaves them out). Details in CHANGELOG.md.
+
+Release channel: `beta` (unchanged).
+
+Known limits: checked with synthetic ProCurve and Cisco sequences, not on the owner's switch. The echo fix assumes the owner had used Clear scrollback before the run; a switch that redraws its screen at a different size than the terminal can still place text oddly.
+
+# v1.21.115 Beta 1 - Updates keep working after the move to the TechSavageWorks organization
+
+Bridge release for the repository's move from TechSavage1989 to the TechSavageWorks organization. The updater, Install the full version and the release scripts accept release assets under either owner of this repository (exact URLs; any other owner is refused). Feed and release URLs stay on TechSavage1989 until the move is done and redirect afterwards; switch the constants (`updateRepository`, `updateReleasesURL`, `RELEASES` in app-updater.js, `scripts/setup_github.py`) to TechSavageWorks in a later release, keeping the old owner accepted.
+
+Release channel: `beta` (unchanged).
+
+Known limits: copies older than 1.21.115 refuse releases after the move; they need this release (or a manual download) first. After the move the owner's self-hosted runner and `NTK_SERVER2025_JOBS` must still be available to the repository under the organization.
+
+# v1.21.114 Beta 1 - Speed test for the Internet and the local network
+
+Owner request: a Speed test tool with LAN and Internet tests. **Diagnose → Speed test** measures download, upload, latency, jitter and latency under load. Internet uses Cloudflare's public speed test service; LAN runs between two copies of Network Toolkit, one of which starts a server protected by a six digit access code. Pure Go, no helper program. Details in CHANGELOG.md and docs/guide/diagnostics.md.
+
+Release channel: `docs/RELEASE_CHANNEL.txt` stays `beta`.
+
+Known limits: the Internet test was checked against a stand-in in CI (cloud sessions cannot reach speed.cloudflare.com); it needs a check against the real service. Results are not saved after the app closes. The LAN test is not compatible with iperf3 servers. On Windows the firewall asks once before the LAN server can accept connections.
+
+# v1.21.113 Beta 1 - WebView2 install on servers missing Microsoft's roots, second fix
+
+Owner report on v1.21.109: TOBDC1 still refused the installer's signature (0x800B0109). Its time stamp chains to Microsoft Root Certificate Authority 2010, which 1.21.109 did not consider. The installer the program carries is now recognised by its exact bytes and started without the computer's certificate check; other installer files keep the check, now over the signer and time stamp chains with pinned Microsoft roots.
+
+Release channel: `beta` (unchanged).
+
+Known limits: not yet confirmed on TOBDC1. Microsoft's installer then downloads the runtime itself and could still be refused on a server missing these roots; Setup run as administrator or the offline standalone installer is then the way.
+
+# v1.21.111 Beta 1 - Readable interface on 1280×800 screens
+
+Owner report on v1.21.108: at 1280×800 (Windows Server over ScreenConnect) the 65% Automatic Interface size was unreadable; the owner's bar is MobaXterm's clarity at that resolution. Automatic now keeps 100% from a 1280×720 logical work area and scales down in 5% steps only below it, never under 75% (`internal/desktop/ui_scale.go`). Room on small screens should come from denser layouts, not smaller text.
+
+Release channel: `beta` (unchanged).
+
+Known limits: not yet confirmed on the owner's server. In the Edge window a size change applies at the next start.
+
+# v1.21.110 Beta 1 - Captured packets appear right after Stop
+
+Owner report on v1.21.108 (Server 2016): packets took a long time to appear after Stop. The engine itself loads 20,410 packets in under half a second; the wait was Windows' `netsh trace stop`, which post-processes the trace file. The fallback capture now ends the trace session that writes our file directly through the event trace API, shows the packets, and then lets netsh finish its clean-up. The stale "Stopping…" note is replaced by the number of packets read.
+
+Release channel: `beta` (unchanged). Numbered after 1.21.109 (open PR 239).
+
+Known limits: not yet timed by hand on Windows Server 2016; the hosted check runs on Windows Server 2022. If the session cannot be stopped directly, the slower netsh stop is used as before.
+
+# v1.21.109 Beta 1 - WebView2 install on servers without Microsoft's current root
+
+Owner report on v1.21.108: on Windows Server, Open in its own window failed with signature code 0x800B0109 (untrusted root). The server lacks Microsoft Root Certificate Authority 2011 because it cannot reach Windows Update's root list. The app now accepts Microsoft's installer when Windows verified the signature and the whole chain and the only problem is that root, and the root is one of Microsoft's own pinned in the program. Nothing is installed into the certificate store.
+
+Release channel: `beta` (unchanged).
+
+Known limits: not yet confirmed on the owner's server. Microsoft's installer then downloads the runtime itself, and on a computer without the root it may refuse its own download for the same reason; Setup run as administrator, or Microsoft's offline standalone installer copied beside the program, is then the way.
+
+# v1.21.108 Beta 1 - Own window on Windows Server
+
+Owner report: the app opens as an Edge window on Server 2016 and 2019. Windows Server never gets Microsoft's WebView2 Runtime, so the app fell back to an Edge app window. Setup now installs the runtime silently when it is missing, and the Edge window offers **Open in its own window**, which installs it from Microsoft's signed installer (downloaded, or a copy the user placed beside the program or in Downloads when a web filter blocks downloads) and restarts the app in its own window. The programs carry Microsoft's ~2 MB online installer, so a portable copy needs no extra file and never downloads a program; a server with no browser at all gets the same install from the native explanation window.
+
+Release channel: `beta` (unchanged). Numbered after 1.21.106 and 1.21.107.
+
+Known limits: not yet checked by hand on Windows Server. A company policy that blocks Microsoft's installer, or Microsoft's own download network, still leaves the Edge window (the notice says why). Setup's step cannot be exercised on hosted runners, which already have the runtime.
+
+# v1.21.107 Beta 1 - Auto pager pages ProCurve output over Telnet
+
+Owner report on v1.21.97: Auto pager stopped at the ArubaOS-Switch (ProCurve) "-- MORE --, next page: Space, next line: Enter, quit: Control-C" prompt over Telnet. The switch parks the cursor on the prompt row with `ESC[<row>;1H`, which the pager recognizer treated as a new line. The recognizer now tracks the row a cursor position set and only starts a new line on a different row. A few more vendor prompts are recognized.
+
+Release channel: `beta` (unchanged). Versions 1.21.98 to 1.21.106 went to other work.
+
+Known limits: the exact ProCurve byte sequence is inferred from the screenshot (cursor parked at column 1 of the prompt row) and known ProCurve output; not checked against a live switch. A prompt drawn after a line feed and then left by a cursor position to another row keeps counting as the current line until new text is written.
+
+# v1.21.106 Beta 1 - Packet capture on Windows without Packet Monitor
+
+Owner report on v1.21.97: packet capture was unavailable on Windows Server 2016, which has no Packet Monitor; the owner needs capture on any server without setup. Without Packet Monitor, capture now records through `netsh trace` (built in) and reads the ETL file with the Windows event trace API. Nothing is installed. Numbered 1.21.106 because open PRs hold 1.21.103 to 1.21.105.
+
+Release channel: `beta` (unchanged).
+
+Known limits: packets appear only after Stop on such computers (no live view); verified on the hosted Windows Server 2022 runner, not yet by hand on Server 2016.
+
+# v1.21.105 Beta 1 - Automatic SSH negotiation; no SFTP check at connect
+
+Owner question: why choose Legacy or Modern when PuTTY never asks. SSH negotiation is now Automatic by default (modern algorithms first, a finite list of older ones after them) with Modern only (strict) as the option; every earlier saved value becomes Automatic. The SFTP availability check, which opened a second channel as soon as an SSH session connected, now runs only when the Files tab is opened; it is the likely cause of the owner's HP E3800 dropping right after sign-in (MobaXterm's SSH browser does the same).
+
+Release channel: `beta` (unchanged). Numbered 1.21.105 because open PRs hold 1.21.103 and 1.21.104.
+
+Known limits: the HP E3800 fix is not confirmed on the device; if it still drops, the next suspects are the 30-second `keepalive@openssh.com` request and the pty size or terminal type. Go still refuses RSA host keys under 1024 bits.
+
+# v1.21.104 Beta 1 - Approval prompts for saved passwords can be turned off
+
+Owner request after v1.21.102: make the approval prompts for saved passwords optional. Password manager → Approval prompts has three switches (SSH/FTPS destination approval, Telnet approval and warning, and the question before trusting a new SSH host key), all on by default. Turning one off needs one native confirmation; a changed SSH host key always asks.
+
+Release channel: `beta` (unchanged). Version 1.21.103 is taken by other work in progress.
+
+Known limits: not yet checked by hand on Windows. The choices are a plain file in the data folder, so someone who can already write that folder could change them.
+
+# v1.21.102 Beta 1 - Save passwords before the first connection; Telnet sign-in
+
+Owner request: save passwords for injection before ever connecting. Saving a credential never contacts the device: an SSH destination is pinned only to an already trusted host key and otherwise saved unpinned behind the native approval, and the first connection's host-key trust prompt runs before the secret is sent. Telnet destinations (owner decision) answer the first login and password prompts from a saved, approved password credential.
+
+Release channel: `beta` (unchanged). This removes the save-time probe that 1.21.101 extended to Legacy SSH: saving no longer contacts the device.
+
+Known limits: not yet checked by hand on Windows or against a real Telnet device; prompt recognition covers whole-line labels (login:, username:, password:, passcode: and similar), so a device with an unusual prompt still needs typing.
+# v1.21.101 Beta 1 - SSH identity check reaches devices that need Legacy SSH
+
+Owner report on v1.21.97: an older switch that PuTTY reaches failed with "Could not inspect the SSH server identity" when its credential was saved. The credential binding's host-key inspection (`inspectCredentialDestination`, credential_bindings.go) always used the modern SSH algorithms; it now retries with the Legacy profile after a handshake failure and names the reason in the message. Numbered 1.21.101 because open PRs hold 1.21.98 to 1.21.100.
+
+Release channel: `beta` (unchanged).
+
+Known limits: Legacy still leaves out `ssh-dss`, `3des-cbc` and `hmac-sha1-96`, and Go refuses RSA host keys under 1024 bits; a device that needs one of those still fails, now with a reason. Not yet checked by hand on the owner's device.
+
+# v1.21.100 Beta 1 - Settings save again after a display-name revision refusal
+
+Owner report on v1.21.97: a permanent "Display-name revision is newer than the stored record" save error. The terminal session projection handed a recent entry's newer revision to a session that the page names by its saved connection; the page stored it there and every save was refused. The projection now prefers the one matching saved connection, and the engine no longer refuses an existing record's future revision (it keeps the stored one, or assigns the next one for a changed name).
+
+Release channel: `beta` (unchanged). Versions 1.21.98 and 1.21.99 were taken by other work in progress.
+
+Known limits: not yet checked by hand on Windows.
+
+# v1.21.97 Beta 1 - Dialogs stay open after a text-select drag; Tab skips the Clear button
+
+Owner reports on v1.21.96: drag-selecting text in a field and releasing outside the dialog closed it, and Tab stopped on each field's Clear (X) button. A window capture listener in `app-interaction.js` drops the click the browser fires on the backdrop after such a drag (`strayClick`), and the Clear button is out of the tab order.
+
+Release channel: `beta` (unchanged).
+
+Known limits: an outside-click dismiss that listens to `pointerup`/`mouseup` instead of `click` is not covered (none exists today). Not yet checked by hand on Windows.
+
+# v1.21.96 Beta 1 - Interface size on small displays and in Edge or Chrome windows
+
+Owner report on v1.21.95 (1280×800 remote session on Windows Server): the interface was still far too large and App settings showed no Interface size. Windows Server opens the interface in an Edge/Chrome app window (no WebView2), where 1.21.92's zoom did not apply. Now Automatic is much smaller (100% from 1920×1000 DIPs, down to 60%; 65% at 1280×800), and the Edge/Chrome window opens at the chosen or automatic size with `--force-device-scale-factor` (`browserScaleArgs`, `desktop.BrowserWindowScale`), showing the setting with a next-start note.
+
+Release channel: `beta` (unchanged).
+
+Known limits: in the Edge/Chrome window a new size applies at the next start, and a window handed to an already running browser process of that profile keeps that process's scale. The browser frame scales with the page. The Linux edition still uses its browser's own zoom. Not yet checked by hand on Windows Server.
+
+# v1.21.95 Beta 1 - Drag a Text Editor tab out as a file
+
+Owner request on v1.21.92: dragging a Text Editor tab out of the window should save it as a file where it is dropped (desktop, folder, a browser upload box). Each tab now has a file icon before its name; dragging it hands a private copy of the tab's current text (unsaved changes included, in its encoding and line endings) to Windows through the existing copy-only Explorer drag (`editor_tab_export.go`, mode `file` in editor-drag.js). A plain tab drag still reorders or opens a new window; Alt+drag still moves to another editor window.
+
+Release channel: `beta` (unchanged).
+
+Known limits: Windows app window only (no icon in the Edge/Chrome app window or on Linux). The copy is written before Windows takes the drag, so a very large disk-backed document takes a moment before the drag starts; releasing the button first cancels it. Not yet checked by hand on physical Windows with Explorer, the desktop and a browser upload box.
+# v1.21.94 Beta 1 - Replace Windows Notepad with the Text Editor
+
+Owner request (2026-12-03): an option to make the Text Editor replace Notepad system-wide, with a reversal, modelled on the "Notepad Replacer" app, plus a separate button to set the editor as the Windows default for text files.
+
+Implementation (`cmd/network-toolkit/notepad_redirect.go`, `_windows.go`, `_other.go`; UI in `web/assets/windows-integration.js`, App settings → Editor):
+- The redirect is the per-machine Image File Execution Options `Debugger` value on `notepad.exe`, set to `"<program>" --notepad-shim`. Windows then launches the program with the shim switch and the notepad command line; `--notepad-shim` (handled in `main.go`) drops the `notepad.exe` token, finds the file and opens it as a standalone Text Editor open (reusing the editor-standalone/open-file path and separate-program forwarding).
+- Set/remove write HKLM, so they run in a dedicated elevated one-shot `--notepad-redirect=set|remove` (`runNotepadRedirectCommand`) launched via ShellExecute `runas`. The one-shot re-checks every safety rule itself. Reading the value needs no elevation (status in `/api/windows-integration`).
+- Safety: the value is written only when it points at this copy's own program in a folder only this user/SYSTEM/Administrators/TrustedInstaller can change (`editorRegWritableByOthers`) and whose path has no `%`. Removal only ever deletes a value that still points at a Network Toolkit program; a foreign debugger is never overwritten or removed.
+- The separate **Set as the Windows default for text files** button opens `ms-settings:defaultapps?registeredAppUser=Network Toolkit Text Editor` (unprivileged; Windows chooses the default), mirroring the Terminal's existing Default apps button.
+
+Known limits: IFEO matches the image name `notepad.exe`, so the Windows 11 Store "Notepad" launched from its own tile is not caught (true of every Notepad-replacement tool). The registry read/write, UAC and IFEO launch behaviour are Windows-only and are exercised by hosted CI, not by the Linux build. SentinelOne and similar EDR may flag the IFEO write as a program hijack — the UI and the editor guide say to prefer the Default apps button on protected machines.
+
+Tests: `notepad_redirect_test.go` (shim parsing, debugger ownership, status classification) and `scripts/windows-integration.test.cjs` (the UI section). Released as the 1.21.94 beta (owner approved 2026-12-03); renumbered from 1.21.93 after PR 226 took that number.
+
+Release channel: `beta` (unchanged).
+
+# v1.21.93 Beta 1 - New document button on the Text Editor toolbar
+
+Owner request on v1.21.92: a new tab could be made only from the "+" at the end of the tab strip. The Text Editor toolbar now starts with **New** (a page with a plus, before Open file, like Notepad++), the same action as the "+" and Ctrl+N.
+
+Release channel: `beta` (unchanged).
+
+Known limits: none new.
+
+# v1.21.92 Beta 1 - Interface size that fits small displays
+
+Owner report on v1.21.91: on low-resolution displays the controls were far too large and squeezed the terminal. The Windows app window now zooms the whole interface (WebView2 `ZoomFactor`) to fit the display: Automatic by default (100% from 1600×900 logical, 5% steps down, at least 75%), or a fixed **Interface size** from 70% to 125% in App settings (shared key `uiScale`). See `internal/desktop/ui_scale.go`.
+
+Release channel: `beta` (unchanged).
+
+Known limits: the Edge/Chrome app window (Windows without WebView2) and the Linux edition do not get the setting; their browser's own zoom applies there. Automatic follows the monitor's work area, not the window size, so a small window on a large display keeps 100%. A change of the setting reaches a window within about a second. Not yet checked on a physical low-resolution display.
+
+# v1.21.91 Beta 1 - Serial consoles that wrap where the device does
+
+Owner report on v1.21.90: a configuration pasted into a serial console (raw paste) showed long lines garbled although the switch applied every command. A serial line carries no window size, so the device wrapped at 80 columns with a carriage return while the terminal was about 115 columns wide. Serial sessions now use **Line width** (80 columns by default, 132, Fit window; display only, saved with the connection), and One line at a time paste now works for serial sessions too (Telnet stays raw).
+
+Release channel: `docs/RELEASE_CHANNEL.txt` is back to `beta` (`updateBuildChannel = "beta"`).
+
+Known limits: in a pane narrower than the chosen width the terminal uses the pane's width, so a device's 80-column wrap can still overwrite there. Comment lines are sent like any other line; a device that echoes them takes them as comments.
+
+# v1.21.90 Stable - Signed release with the 1.21.80 to 1.21.89 changes
+
+Owner request on v1.21.89: release the full version. 1.21.90 is the 1.21.89 beta source published on the stable channel (`docs/RELEASE_CHANNEL.txt` = `stable`, `updateBuildChannel = "stable"`), the first signed stable release. The last stable release was 1.21.79. Return the channel to `beta` for the next beta.
+
+Known limits: as listed for 1.21.80 to 1.21.89 below.
+
+# v1.21.89 Beta 1 - Packet map that scrolls like the Text Editor's map
+
+Owner requests on v1.21.88: the packet side map should scroll like the Text Editor's Document Map, and its colors and position did not match the list (Map colors was Alerts only; two maps). The maps now always use the rows' colors, only the close-up map shows by default (24 px), and it follows the list proportionally, scrolls alone under the wheel, and auto-scrolls when its window is dragged into an edge. Details in CHANGELOG.md.
+
+Release channel: `docs/RELEASE_CHANNEL.txt` stays `beta`.
+
+Known limits: the map has no visible scroll bar of its own (it is 24 px wide); a held map returns to the list when the list is scrolled. Saved settings from before 1.21.89 lose a deliberate choice of the whole-capture map or a 15 px close-up map (indistinguishable from the old defaults).
+
+# v1.21.88 Beta 1 - Full subnet masks
+
+Owner request on v1.21.87: adapters' IPv4 subnet masks are shown in full (`255.255.254.0 (/23)`) in Local network > IP configuration (Current configuration, review, edit field) and on the Overview (adapter cards, adapters list, Local IPv4 card). The edit field accepts a dotted mask or a prefix.
+
+Release channel: `docs/RELEASE_CHANNEL.txt` stays `beta`.
+
+# v1.21.87 Beta 1 - Packet maps that match the list
+
+Owner report on v1.21.86: the side maps' colors did not match the packets on screen. Packet rows had wrapped to two lines (the cell copy buttons), so the maps pointed at other packets, and the map window started one row early under the sticky header. Rows are one line again, the map window covers exactly the visible rows with the rest dimmed, and the close-up map defaults to an Auto line height. Details in CHANGELOG.md.
+
+Release channel: `docs/RELEASE_CHANNEL.txt` stays `beta`.
+
+Known limits: the whole-capture map of a large capture is smaller than one pixel per packet; the cell copy button is hidden in the packet list (Copy value in the row menu remains).
+
+# v1.21.86 Beta 1 - Clearer packet capture graph and maps
+
+Owner reports on v1.21.85 about Packet capture: the traffic graph's outlined interval boxes, the interval card and row outlines on packet hover, and side-map colors that matched nothing in the list. The graph is a zero-based column chart with a caption and controls on its title row; packet hover only marks its bar; a Map colors key and per-row protocol dots tie the maps to the list, with distinct default protocol colors (old defaults migrate, chosen colors stay). Details in CHANGELOG.md.
+
+Release channel: `docs/RELEASE_CHANNEL.txt` stays `beta`.
+
+Known limits: the clue mark above a bar shows the strongest clue only; bar duration in a held or zoomed view is the server's bucket size and may read as, for example, 997 ms.
+
+# v1.21.85 Beta 1 - Signed Windows programs
+
+The Windows programs and Setup are signed with Azure Artifact Signing in the Release workflow (`sign-package` job; setup and secrets in docs/CODE_SIGNING_PLAN.md). Owner tests on 1.21.84 showed SentinelOne removing the unsigned program whenever it hosted an administrator shell.
+
+Release channel: `docs/RELEASE_CHANNEL.txt` stays `beta`.
+
+Known limits: whether SentinelOne accepts the signed program is not known until the owner tries 1.21.85 on the Server 2022 box; a newly signed program may need time to build reputation. The pinned `sign` tool version is confirmed by this first signed release run.
+
+# v1.21.84 Beta 1 - Administrator tabs without a restart again
+
+Owner request on v1.21.83: the administrator tab must not need a restart. The hidden-helper removal of 1.21.81 was based on a guess; the SentinelOne alerts named the vault password box and the suspended shell start, both fixed since. The helper is back (with the fixed shell start); Restart as administrator remains only as the fallback when the tab cannot start.
+
+Release channel: `docs/RELEASE_CHANNEL.txt` stays `beta`.
+
+Known limits: whether SentinelOne accepts the helper itself is not known until the owner tries 1.21.84 with the exclusion off; the program is unsigned. Not checked on real Windows with SentinelOne.
+
+# v1.21.83 Beta 1 - Local shells start without a suspended process
+
+Owner report on v1.21.82 (see CHANGELOG): SentinelOne flagged "Preload Injection" when a Command Prompt opened. Local shells were created suspended, put in their cleanup job and resumed; they now start inside the job through the job-list attribute.
+
+Release channel: `docs/RELEASE_CHANNEL.txt` stays `beta`.
+
+Known limits: the program is unsigned, and an unsigned administrator program starting cmd.exe may still be judged by other SentinelOne rules; code signing remains the lasting fix. Not checked on real Windows with SentinelOne.
+
+# v1.21.82 Beta 1 - Vault master password in Password manager
+
+Owner report after v1.21.81 (see CHANGELOG): SentinelOne's Behavioral AI flagged "Credential Prompt From Signed Process" on Network Toolkit and removed it. The vault's native password dialog was the matching behaviour; the master password is now entered in Password manager's own form and checked by the engine with the dialog's rules.
+
+Release channel: `docs/RELEASE_CHANNEL.txt` stays `beta`.
+
+Known limits: the password now passes through the app page and its loopback API (session token, same machine) instead of a native field the page could not read. Native Yes/No confirmations and the recovery key display (which asks to re-enter the key) still open small Windows windows; if SentinelOne also flags those, they move next. The program is unsigned. Not checked on real Windows or with SentinelOne.
+
+# v1.21.81 Beta 1 - Administrator shells without a hidden helper
+
+Owner report after v1.21.80 (see CHANGELOG): using Run as administrator for CMD made the program disappear, most likely removed by security software that flagged the hidden elevated copy relaying cmd.exe through a pipe. The helper is gone; Run as administrator now restarts Network Toolkit as administrator (asking first) and administrator shells open as ordinary tabs of the elevated app.
+
+Release channel: `docs/RELEASE_CHANNEL.txt` stays `beta`; promoting to stable is the owner's call.
+
+Known limits: while elevated, every local shell is elevated and Explorer drag-in is blocked (Windows UIPI). The restart is refused while popped-out windows are open. If Windows asks for a different administrator account, the restarted app runs as that account and uses its settings. The app is still unsigned, so security software may still question it; this removes the behaviour most likely to be flagged, it does not prove what removed the file on the owner's PC. Not checked on real Windows.
+
+# v1.21.80 Beta 1 - Terminal paste: cursor at the end, optional final Enter
+
+Owner request after v1.21.79 (see CHANGELOG): the paste review starts with its cursor at the end of the pasted text, and **End multiline pastes with Enter** (off by default) adds a final line break to the user's own multiline paste so its last command runs. Send to terminal, window send and peer send never add an Enter (AGENTS.md rule for those paths), and the rule is recorded in AGENTS.md ("Terminal paste ending").
+
+Release channel: `docs/RELEASE_CHANNEL.txt` is `beta` for this release. v1.21.76 to v1.21.79 were published as stable at the owner's request; the standing approval covers betas, so promoting this change to stable is the owner's call.
+
+Known limits: the setting is global, not per session. In paced paste the added line break completes the last line, so it is sent and waited for like the others. Not checked on real Windows.
+
+# v1.21.79 Stable - Automatic SSH notices enabled by default
+
+Owner request: publish a full stable release with the new SSH notice option enabled by default. Work is on fix/ssh-notices-default-on. This changes the default for new SSH connections and missing saved choices; literal false settings are preserved because an earlier untouched default cannot be distinguished from a deliberate opt-out. No published tag, release or binary is changed.
+
+Verified baseline: main and tag v1.21.78 resolve to fa1c61872e4ec6de4c7cbb728ddb10674d8d96e7 with tree 0c4d94f92ba6386c6b65b16f33f2259ecb4ce66b. Both exact-head premerge Checks runs passed all 17 jobs on attempt 1. Guarded Release 45267530112 passed build, exact-installer acceptance and publication; all 24 Windows acceptance stages passed. Stable release 456015520 has seven assets matching downloaded artifact 14863198883 by size and SHA-256. The package verifier passed, and all 1,840 packaged source files match the approved Git blobs. Postmerge Checks 45267529762 passed all 17 jobs on attempt 1. Stable/latest and Beta opt-in select 1.21.78; prior releases remain unchanged. Final evidence is recorded in PR #209 and supersedes the pending checkpoint below.
+
+Candidate scope: enable new/missing SSH notice preferences, preserve explicit false in JSON and across saved/recent profiles, reconnect, separate windows, detached workspaces and SFTP. Fresh SSH/SFTP requests receive the default without adding authentication preferences to operations on an existing connection. Malformed values and other transports do not enable the option. Password, MFA, host-key, cancellation and saved-password policies are unchanged.
+
+Validation at this checkpoint: all 1,917 JavaScript tests and 77 Python tests pass. The full application Go package passed in 102.299 seconds and the full internal Terminal package in 4.437 seconds using Go 1.26.11. Focused default/opt-out, profile, link, window, workspace, saved-credential and direct SFTP tests pass; independent frontend/backend review found no blockers. Two older internal tests expected injected backend-only JSON fields to be ignored; they now require rejection while retaining their unset-field, non-exposure and reconnect assertions. No production validation was relaxed. Version/channel/resource checks and byte-identical archival of the 1.21.78 notes pass. Both full hosted Checks runs must pass on the exact reviewed candidate before merge, including the updated browser default/opt-out fixture. Publish through the guarded workflow, then verify merged source/tag, Windows installer acceptance, all seven public asset hashes, packaged source and update-feed selection. Local browser startup restrictions require hosted real-UI evidence.
+
+Known limits: an existing saved false is kept and can be changed in the profile. Reconnect retains the settings of its existing session; open a new connection after editing a profile. Automatic continuation acknowledges only steps that ask no questions and does not guarantee login success. No live devices or owner credentials are used.
+
+# v1.21.78 Stable - Optional automatic continuation through SSH notices
+
+Owner request: explain the blank SSH authentication panel and provide an option to continue through such prompts automatically. The owner's stable-release authorization continues. Work is on feat/ssh-notice-autocontinue; no published tag, release or binary is changed.
+
+Verified baseline: main and tag v1.21.77 resolve to 8bff0b43ba38e3a32bcdcedc76dbbca7c20d0e88, whose tree 96e2ca78c892cec6f7f208809a0c52cf87122db5 exactly matches the reviewed candidate. Both premerge Checks workflows passed all 17 jobs. The PR workflow required one unchanged Windows-job retry after the existing three-process settings-save fixture reached its five-second busy guard; its retry passed that test in 1.34 seconds. Guarded Release 45249391316 passed all three jobs and all 24 exact-installer stages. Stable release 455903513 has seven assets matching downloaded artifact 14855632177 by size and SHA-256; the package verifier passed and all 1,833 packaged source files matched the merge. Postmerge Checks 45249389004 passed all 17 jobs on attempt 1. Stable/latest and Beta opt-in select 1.21.77; releases 1.21.73 through 1.21.76 are unchanged. This final baseline supersedes the pending validation checkpoint in the earlier 1.21.77 section below.
+
+Candidate scope: default-off per-SSH-connection/profile boolean sshAutoContinueNotices, labelled Automatically continue through SSH notices. Only keyboard-interactive requests with zero questions may receive an automatic empty answer list. The manual panel explains the acknowledgment and displays the server's previously omitted heading; automatically acknowledged notice text is preserved as safe terminal output. Saved/recent profiles, reconnect and supported separate-window paths carry the option; other transports ignore it. Password/MFA questions, password changes, host-key approval, bounds and cancellation are retained. Every notice still counts as a prior challenge for the existing first-password automatic-answer rule, and ordinary password/keyboard-interactive share the existing single automatic use.
+
+Validation at this checkpoint: implementation and independent application review are complete. All 1,914 local JavaScript checks, 77 Python checks, the full internal Terminal Go package (4.532 s), the full application Go package (105.899 s), and focused persistence, window, workspace, API and saved-credential protocol tests pass with Go 1.26.11. Version metadata is updated and all three Windows resource objects have been regenerated for 1.21.78 stable. The version/channel/resource guard, changed documentation whitespace checks and byte-identical archival check for the 1.21.77 release notes pass. Independent frontend/backend source reviews passed. Real browser screenshots remain pending. Local browser startup is blocked by process-socket permissions, so the new production-UI fixture must pass in hosted CI for main, standalone Terminal and detached Terminal modes. Both complete 17-job Checks runs must pass on the final reviewed head. Publish through the existing guarded release workflow, then verify the exact merged source/tag, installer, all seven public assets, checksums and stable/Beta feed selection.
+
+Known limits: automatic continuation acknowledges no-answer notices only; it cannot satisfy a question that requires credentials or a verification code. The server may still reject sign-in after an acknowledgment. No owner devices, credentials or physical ESXi acceptance are used. Existing SSH compatibility and platform limitations remain.
+
+# v1.21.77 Stable - Saved passwords for SSH sign-in challenges
+
+Owner request: saved login passwords should satisfy ordinary password-only keyboard-interactive SSH challenges on ESXi and other qualifying servers. The owner's full stable-release authorization continues for this fix. Work is on fix/ssh-password-challenges; no published tag, release or binary is changed.
+
+Verified baseline: main and tag v1.21.76 resolve to 36db530c1d12caf2ae32d7e6567548a2db1d59b4, whose tree 3084a026b1041a720ac5c1dda7679c2b9aa21652 exactly matches the reviewed candidate. Both premerge Checks runs passed all 17 jobs. Release 45221342874 passed all three jobs, and stable release 455730088 has seven assets whose sizes and SHA-256 digests match the downloaded artifact. The package verifier reported "Verified 1.21.76" and all 1,829 packaged source files matched the merge. Stable/latest and Beta opt-in both select 1.21.76; earlier releases are unchanged. Automatic postmerge Checks 45221343037 completed with all 17 jobs successful on attempt 2: one unchanged Windows-job retry resolved a 20-second adapter-read timeout and a six-minute readiness timeout in the pinned historical baseline. The other 16 first-attempt successes were preserved. This final baseline record supersedes the earlier v1.21.76 implementation checkpoints below.
+
+Candidate scope: a connection with effective Password authentication may use its supplied or backend-resolved login password for the first keyboard-interactive challenge only when there is one hidden Password field and ordinary password-login context. The shared handshake serves Terminal and direct SFTP through OpenFileConnection. The rule is generic, without an ESXi whitelist. Any earlier challenge, including a zero-question notice, closes automatic eligibility. Ordinary password and keyboard-interactive methods share one automatic-use allowance; a rejection or partial authentication must not silently send that password again. Keyboard-interactive connections without a linked password credential, MFA, password changes, ambiguous or multiple questions, visible fields and later challenges retain the existing manual flow in Terminal. A linked password credential continues to select effective Password authentication even if the form's selection was Keyboard-interactive; no resolver or form behavior is changed. Callers without a prompt UI retain their existing guidance to open a Terminal connection and use it for SFTP. Host-key checks, cancellation, vault storage and saved-profile boundaries are preserved; no saved secret is returned to the browser.
+
+Validation: focused synthetic SSH and saved-credential regressions are implemented. All 1,901 JavaScript tests and all 77 Python tests pass locally. The first Python run found only the still-unstaged old root release-note path; recording the reviewed archival move in the index resolved that layout guard without changing a test. The three Windows resources have been regenerated; version/channel/resource validation for v1.21.77 and whitespace checks pass. Go compilation and execution, including the focused Windows SSH challenge step and existing native/browser checks, remain pending in hosted CI. Both complete 17-job Checks runs must pass on the exact reviewed head. The guarded release workflow must test and publish the exact merged tree, followed by package, tag, seven-asset and stable/Beta feed verification.
+
+Known limits: localized, customized or otherwise unrecognized login prompts remain manual. No owner devices, credentials or physical ESXi acceptance are used. Existing SSH compatibility settings and documented platform limitations remain unchanged.
+
+# v1.21.76 Stable - App controls, selection and dialogs
+
+Owner request: ordinary UI must not be text-selectable or show the browser right-click menu, browser popups or plugins; publish a full release, not beta. This explicit request selects the stable channel for 1.21.76. No published release is edited.
+
+Baseline: main e53ba85aeb74ba8872ec348d33bd2fd50deffed4, merged PR #206, tag v1.21.75. Its Release run 45117710417 passed all three jobs. Release 455026922 is published as a beta and all seven assets match the downloaded workflow artifact's SHA-256 hashes and sizes; the full package verifier reported "Verified 1.21.75". Stable/latest is v1.21.73 before this release. The earlier v1.21.74 postmerge Checks retry ultimately passed; the older checkpoint below was written while it was pending.
+
+Changed: shared nonselectable UI chrome with explicit data/editor selection, a default-context-menu guard that preserves app handlers, app-owned prompt/confirmation dialogs and guarded async call sites, and a shared Chromium-family app-window launch policy. Existing WebView2 production restrictions are retained and checked against the installed runtime. The stable release also carries the preceding multiline command/macro and ESXi output fixes.
+
+Validation at this checkpoint: all 1,901 JavaScript tests and all 77 Python tests pass locally, as do changed-script syntax, shared inline-script syntax, version/channel/resource validation and whitespace checks. All three Windows resources were regenerated. Independent reviews covered the interaction CSS/events, dialog lifecycle and async target guards, and native/browser launch changes. An earlier full run hit the unchanged document-map 20 ms timing assertion; the isolated unchanged test and the final full suite passed. The old TFTP test was updated to await the new app dialog. The initial hosted push/pull_request runs caught missing server allowlist entries for the three new shared interaction/dialog assets; those entries and explicit MIME/body coverage were added. Revised hosted push/pull_request Checks and browser evidence are pending at this checkpoint and both must pass on the exact reviewed head. Local Go and browser execution are unavailable, so Go, native and real browser validation must run in hosted CI. The release must publish through the guarded workflow, then verify the exact tag, all seven files, SHA256SUMS and both updater feeds.
+
+Hosted diagnostic findings: the corrected asset-serving lifecycle checks and both Windows installer checks passed. The interaction fixture originally read defaultPrevented in a capture-listener microtask before later native event listeners; it now observes after dispatch in a task. All 13 interaction checks pass on both dd7c5d9 runs, with five hosts reviewed and no app errors, browser dialogs or missing assets. The editor's unchanged 600-line native contenteditable fill crosses its 20-second action timeout intermittently. A controlled replay removed only the body selection rule from one synthetic response: both variants failed on push (first input after 27.93/28.65 seconds) and both passed on PR (fill 18.825/19.157 seconds). All kept correct focus, selectable content, 600 exact lines and 1,199 input events. This disproves the body rule as a necessary cause. Verified reports and screenshots are retained; the temporary duplicate A/B step and preload were removed. Immediate interaction reports and native bootstrap logs remain available before unrelated checks finish.
+
+Editor fixture correction: the two large example-text setup operations now use a genuine clipboard paste through the existing CodeMirror handler, with clipboard permission scoped to the synthetic current origin. The helper checks complete source selection, a trusted paste event with exact text, exact resulting model content, stable document identities and unchanged peer content. All original nine checks, geometry/data assertions and the 20-second timeout remain. This avoids Playwright's native insertText path for a multiline contenteditable while exercising normal user input; the existing alignment check separately covers native paste, undo and redo. No production editor change was made. Hosted acceptance is pending.
+
+Native request correction, reviewed but awaiting installed-runtime acceptance: successful navigation cancellation and the document WebResourceRequested filter intermittently allowed forbidden GETs, although no forbidden script ran. An ALL-context diagnostic reproduced the missing callbacks and was reverted. The new CDP Fetch document/request-stage interceptor is registered and successfully enabled before the private bootstrap script and initial navigation. An independent one-use permit allows only the exact initial root GET; all later document requests are aborted, with invalid events or command failures closing the host. Existing navigation and resource defenses remain. Teardown closes the controller before releasing interception. Tests retain zero forbidden GETs, no forbidden scripts and original-page readiness across three documents, popup/no-popup and two repetitions, and add an ordinary cross-site iframe plus a real blob report with exact bytes retained after shutdown. No universal fenced-frame claim is made. Independent source/ABI/lifetime review is clear; Go compilation and runtime acceptance remain hosted gates. Native copy acceptance also exposed an event-order status mismatch: an authenticated cancelled finish now records state cancelled rather than finished, with source preservation, staging cleanup and idempotence covered in a production-handler regression; existing native assertions remain unchanged. Both dd7c5d9 native runs passed all 12 bootstrap cases and the real native copy/drag suites, including the cancellation regression; that head predates Fetch and does not validate the new interception. Do not merge until both final-head runs pass.
+
+Fetch runtime checkpoint on af192204: both hosted runs recorded 12 initial documents continued, 60 later document requests denied (including 12 cross-site iframe requests), no failed protocol completions, ten complete runtime security cases passed and all seven new Fetch test groups passed. Both main/no-popup cases stopped at the new post-shutdown blob check: the fixture saw file bytes before WebView2 reached Completed, then its immediate cancellation removed the still-active download. Those two cases are not counted as complete security passes. The test-only correction retains the sole synthetic operation, posts actual state reads to the UI thread, requires Completed=2 plus exact bytes before shutdown, and retains the exact-byte check after shutdown. Interrupted/error/refused-dispatch paths and the 15-second deadline still fail; OnClosing releases the retained reference on the UI thread. Independent lifetime and fixture review is clear. Production download behavior is unchanged. Both runs passed the real native copy/cancellation suites; their remaining native artifact-upload failures came only from checks skipped after the bootstrap failure. Both Go/JavaScript/build/packaging checks passed. Next-head hosted acceptance is required before publication.
+
+Known limits: external browsers own their close warning when unsaved work or live sessions need protection. Do not disable beforeunload to suppress that warning. The Linux default-browser fallback uses the user's browser settings; the dedicated Chromium-family launch flags do not govern that fallback or a pre-existing process already holding its profile. Browser version/policy can also govern browser-owned UI; do not claim universal suppression outside the embedded Windows host. Existing bounded prompt recognition and ambiguous/raw chunked-echo limits remain as recorded for v1.21.75 below. No owner desktop, real devices or physical Windows acceptance is used.
+
+# v1.21.75 Beta 1 - Clean ESXi command output
+
+Baseline: main and tag v1.21.74 at 334c305783e9cdada7a2f1c4f6db2a588605ac38. GitHub release 454869150 is the latest beta; stable/latest remains v1.21.73, release 452887658. Keep the source channel beta and verify that publishing v1.21.75 leaves stable/latest unchanged.
+
+Baseline validation: both v1.21.74 premerge Checks runs and its release passed. Postmerge main Checks run 45089968754 failed the existing full-history Fit and proportional timeline navigator browser check: features-98.browser.cjs:295 read a minimum of 0 instead of null after replacing the zero-RTT fixture with failed samples. This was an assertion failure, not a timeout. Rerun browser job 137487970551 passed that step and continued; its overall outcome is pending at this checkpoint. Do not describe all postmerge baseline checks as passed.
+
+Owner request: clean ESXi prompts and command echoes from copied or selected command output, and replace misleading wording in the Select output preview.
+
+Changed: standard bracket-only ESXi prompts and their command echoes are recognized during output cleanup, including raw, paced, macro and archived captures. Unrelated bracketed lines and later legitimate command-like output are retained. Command-block start/close markers and archive-close markers use the start of a complete recognized wrapped prompt, keeping prior output in its own block and excluding wrapped datastore prompt fragments. Unrecognized wrapped output retains its existing cursor-row boundary; the snapshot format is unchanged. The preview label reflects the Include commands choice and explains whether cleaned text spans gaps or differs from the terminal text. Existing direct-selection rules and conventional prompt cleanup remain in place.
+
+Validation: all 1,871 JavaScript checks, all 77 Python checks, v1.21.75 metadata/resource guards and whitespace checks pass locally. All three Windows resource objects were regenerated. Hosted checks and the wired browser fixture are pending at this checkpoint. Both push and pull_request Checks must pass on the final reviewed head. Local Go is unavailable and local Chromium cannot launch because of socket permissions, so Go, actual browser capture and native acceptance must run in hosted CI. Inspect the actual browser artifacts; no generated mockup is test evidence.
+
+Known limits: prompt recognition remains bounded to standard supported forms. Raw capture removes recognized command echoes and first/final prompt boundaries; an intermediate bare prompt, including one produced by a blank command, remains because it cannot safely be distinguished from response data. The raw archive also has a pre-existing long/chunked-echo limit: when the start of a long echo has been sealed before its remaining bytes arrive, that echo can remain in copied output. A 614-byte command split after 500 bytes reproduces this at 36 columns by 10 rows and 40 columns by 12 rows; the same conventional-prompt case also occurs in v1.21.74. This release does not redesign archive sealing. Verified paced and macro captures use separate command-step boundaries and can clean empty-step prompts. This change affects selected or copied output and preview wording, not the recorded terminal transcript. No live-device or physical Windows acceptance was performed.
+
+# v1.21.74 Beta 1 - Complete terminal command lists
+
+Baseline: main and tag v1.21.73 at 442da923d6e9af7a8e77d0404e90b56b8e684f72. GitHub currently marks v1.21.73 stable/latest, although its source channel is beta and the older handoff below still names v1.21.34 as stable. This change keeps the source beta channel; verify that publishing v1.21.74 leaves stable/latest on v1.21.73.
+
+Owner reports: Send lines was disabled in paste review for ESXi and the generic warning turned red; multiline command-bar input sent only the first command; saved macros also stopped after the first command. The prompt matcher did not recognize the standard bracketed ESXi shell prompt. The command bar sent its complete text through the ordinary macro runner, then stalled at Run 1/2. Advanced macro command steps exposed a multiline field but rejected line breaks.
+
+Changed: bounded ESXi prompt recognition in paste review, the literal runner and macro defaults, with compatibility for existing saved defaults and custom expressions retained. The prominent red status names the blocked-send reason. Multiline command-bar input opens an editable review with frozen recipients and raw/paced methods. Raw sending preserves literal text and endings; Run shows the final line break it adds before review. Pending and uncertain starts are shared across both input surfaces. Cancellation, rejection and partial delivery retain the composer. Multiline Command + Enter macro steps normalize into ordered nonblank command steps, retaining metadata and limits.
+
+Local validation: all 1,861 JavaScript checks, all 77 Python checks, version/resource validation and whitespace checks pass. Review also fixed single-line send recovery after partial or uncertain delivery, malformed recipient-state handling, and preservation of explicit legacy Wait-pattern semantics. Local Go is unavailable and local Chromium is blocked by socket permissions, so Go execution, actual browser captures and native checks must pass in hosted CI. Review actual hosted screenshots; the chat's generated visual mockup is not test evidence. The browser fixture covers the main, standalone Terminal and detached Terminal with fictional sessions only.
+
+Known limits: prompt recognition is a bounded heuristic. Unusual prompt customizations or paths outside the supported grammar require a custom macro prompt, raw paste or individual commands. Macro command lists ignore blank lines; a Text step preserves literal multiline text. No live-device or physical Windows acceptance was performed.
+
+# v1.21.73 Beta 1 - Windows without WebView2 opens in Edge or Chrome
+
+v1.21.72 was published and verified: tag at merge commit 05fef55 (PR #203), release run 44063089032 green, all seven assets matching GitHub's digests and SHA256SUMS, `github_release.py verify` passing, stable channel still v1.21.34. The comparison gutter check of `editor-workflows108` failed twice on that branch (numbers visible a moment later in both screenshots); it now records 30 frames of the gutter when it fails.
+
+Owner report on v1.21.72: on Windows Server 2022 Datacenter (Edge installed) the app showed "The application window is unavailable" because no WebView2 Runtime was registered; the owner's Server Inventory Configuration Manager opens on the same server because it opens in Edge (WebView2 is only its fallback). Owner decisions: open in Edge/Chrome without WebView2; minimum Windows 10 / Server 2016 (Go 1.21+ does not run on Server 2012; staying on Go 1.20 or a community fork was declined).
+
+What changed (rule in AGENTS.md, "Windows without WebView2"): see CHANGELOG. 
+
+Known limits: in a browser window there are no pop-out Terminal/Text Editor windows, no dragging files out to Explorer, and the close prompts are the browser's (as in the Linux edition). The topmost dialog owner is unverified on a real Windows Server: if Windows still keeps a dialog behind the browser, its taskbar button flashes. A browser profile left open by an earlier run takes the window over, and the page then offers Quit. Not checked on real Windows.
+
+# v1.21.72 Beta 1 - The other side of a comparison follows Find
+
+v1.21.71 was published and verified: tag at merge commit 34f9058 (PR #202), release run 44041838584 green, all seven assets matching GitHub's digests and SHA256SUMS, `github_release.py verify` passing, stable channel still v1.21.34.
+
+Owner report on v1.21.71, a screenshot of a compared configuration with "lines not lining up"; the sides were lined up at first, then the owner "scrolled a lot, Find Next / Find". Alignment itself was never lost: sync scroll follows only the side of the last manual gesture, and Find moves a pane by code, so a pane moved by Find after a scroll of the other side was never followed. Reproduced locally with a made-up pair and with the owner's file (used only locally, never committed).
+
+What changed (rule in the AGENTS.md Find window bullet): `follow()` in both comparisons after Find shows a match; Replace All in All Opened Documents restarts the comparison before it reloads a compared pane (found by the new check: the reload was refused while the old comparison's alignment was asked for).
+
+Known limits: the textarea fallback of the page-held comparison has no sync to follow with. Not checked on real Windows.
+
+# v1.21.71 Beta 1 - Find, Replace and Mark in a comparison
+
+v1.21.70 was published and verified: tag at merge commit 5e227c3 (PR #201), release run 44030640657 green, both Checks runs green without a re-run, all seven assets matching GitHub's digests and SHA256SUMS, `github_release.py verify` passing, stable channel still v1.21.34.
+
+Owner request after v1.21.70: "Find and replace needs to work in compare mode."
+
+What changed (rule in the AGENTS.md Find window bullet): the Find window works in all three comparison kinds (aligned CodeMirror for page-held documents, its textarea fallback, and the disk comparison) on the pane that has or last had the focus, with marks and the current match painted in each pane, Replace and Replace All on the compared document (the comparison recalculates), and the window moving off the match it covers.
+
+Known limits: the textarea fallback of the page-held comparison (used only when the aligned comparison cannot load) shows no marks; the selection still shows the match. A results row of a document outside the comparison is refused rather than shown.
+
+Not checked on real Windows.
+
+# v1.21.70 Beta 1 - SonicWall settings exports recognized by content; Find window Quick searches; Document Map colours on long lines
+
+v1.21.69 was published and verified: tag at merge commit d6e9832 (PR #200), release run 44006081576 green, both Checks runs green (one re-run of an unrelated native job), all seven assets matching GitHub's digests and SHA256SUMS, `github_release.py verify` passing, stable channel still v1.21.34.
+
+Owner requests after v1.21.69, with one of their own SonicWall exports (decoded and split into lines; used only locally to measure, never committed or used in tests): "text editor must be able to automatically detect this base64 decoded and reorganized format as sonicwall config regardless of it's file extension", "it must highlight correctly", "also add some quick options for find and replace, like replace & with \n, and other relevant ones", and, with a screenshot of a one-line JSON file, "Colors in the document map don't match the document".
+
+What changed (rules in AGENTS.md: Network configuration languages, the Find window's Quick searches, the map bullet's sample colouring):
+- `network-sonicos-exp` (SonicWall SonicOS settings export) with its own detector and display; it wins over every extension. On the owner's 1.7 MB export: recognized under every extension tried, from its first disk page, sorted, `&`-joined and URL-decoded; 400,000 characters painted exactly in about 80 ms.
+- Find window **Quick ▾**: 11 replacements and 8 searches that fill the fields and Search Mode only.
+- Document Map: contiguous sample rows are coloured as one text (with the previous chunk's tail as context), not rows joined by line breaks. The screenshot's file was a disk-backed one-line JSON of long Base64 strings: the map broke every string at each of its rows.
+
+Review before release: nine findings, all confirmed and fixed (see CHANGELOG). The map's colouring went through three rounds against the new check: rows joined by offset, plain-text starting points (`neutralFrom`), text after each request (lookahead), and colouring in order.
+
+Known limits: the editor colours a disk-backed page from the page's own start, so a page that starts inside a string longer than a page can show that string's inside as plain text until its closing quote. In the map, a single string or comment longer than 75,000 characters, and the last few characters of a document that the samples never read, can still be coloured by guess, and that guess can carry on along the line. **Join lines** turns empty lines at the very start of the text into one leading separator.
+
+Second review (six findings, all confirmed and fixed; see CHANGELOG): failed colourings no longer block later chunks, no recolour cascade, wider windows, the export's own span cap, blank first lines. SonicOS export key families are inferred from exports (no published schema).
+
+Not checked on real Windows.
+
+# v1.21.69 Beta 1 - Comparison change map: map-only wheel and edge scrolling like the Document Map
+
+v1.21.68 was published and verified: tag at merge commit 8005751 (PR #199), release run 43993620406 green, both Checks runs green without a re-run, all seven assets matching GitHub's digests and SHA256SUMS, `github_release.py verify` reporting "Verified 1.21.68", stable channel still at v1.21.34. Before merging, a review (four reviewers, each finding checked by two skeptics) found two defects in the small-file map, fixed in the same PR.
+
+Owner request after v1.21.68: "can we get the compar map working similarly while maintaining its purpose?" Also asked to line up the two tracks by comparison rows, then withdrew it ("never mind about lining up the change map. it's fine. it look like notepad++ might handle it the same way"), so the tracks keep each document's own line positions.
+
+What changed (rule in the AGENTS.md map bullet): in all three comparison implementations the change map's drag now auto-scrolls on the Document Map's ramp once the view's box reaches the map's edge (it used to step 20 px per pointer move only when the pointer left the map), and the wheel over a zoomed map scrolls only the map (the page-held comparisons also moved the text; the disk comparison already scrolled only the map). Dynamic fit is unchanged. Checks: `scripts/editor-layout-map.browser.cjs` (aligned comparison) and `scripts/editor-large-file.browser.cjs` (disk comparison) drag the view to the map's edge and check the map holds, then scrolls, then stops on release; `editor-workflows108.browser.cjs`, `editor-layout-map.browser.cjs` and `editor-motion114.browser.cjs` now expect the wheel over a zoomed map to leave the text where it is. `editor-compare.js` (the fallback without alignment) has the same change but no browser check drives it.
+
+Review before release (seven findings, all confirmed and fixed): a view box taller than the map less both edge zones always sat in one of them, so every drag scrolled (now measured at the pointer, `boxEdgeDepth`, shared with the Document Map); `scrollTop` snaps to device pixels, so a slow step could end the loop (`autoPos`); a release after an auto-scroll was taken for a click (`autoMoved`, `drag.scrolled`); and the disk comparison could move a released map on a late line change (`mapHeldUntil`, 600 ms). The layout-map check was weak (the map could reach its end, so "stops on release" proved nothing): it now pulls just inside the edge zone toward the farther end and asserts a slow scroll released short of the end. The unaligned comparison (`editor-compare.js`, used when the aligned component cannot load) had no check: the same script now blocks `NTKEditorAlignedCompare` and checks it.
+
+CI on the first head: `TestEditorSessionBrowserMapList` timed out holding a drag at the end of the 1.7 MB single-line file (also once locally on v1.21.68): `holdAt` asked for total − span with the span of the last measurement, while the disk view decides "the end" against its current span, so the text stayed 21 characters short. A drag pinned at the end now asks for the end itself.
+
+Not checked on real Windows.
+
+# v1.21.68 Beta 1 - Document Map: real text for smaller files; a gentler edge-scroll ramp
+
+v1.21.67 was published and verified: tag at merge commit 4e1dd34 (PR #198), release run 43983414644 green, both Checks runs green without a re-run, all seven assets matching GitHub's digests and SHA256SUMS, `github_release.py verify` reporting "Verified 1.21.67", stable channel still at v1.21.34.
+
+Owner requests on v1.21.67: "make the small files map the same way too" and "make the ramp start slower and more of a curve to high speed. it seems to get fast really fast with little extra motion".
+
+What changed (rules in the AGENTS.md map bullet):
+- A page-held document whose rows do not fit in the map at a readable text size was drawn as coloured blocks down to 1 px per row; it is now drawn like a large document: 2.5 px rows of its own characters in the editor's colours (`drawSmallText`), the map scrolling when it is longer than the map.
+- Edge scrolling: 120 px/s at the start, cubic in depth, 30,000 px/s at eight zone widths (before: 500 px/s, quadratic, at four). About 600 px/s two zone widths in and 4,000 at four.
+
+Review before release (four reviewers, each finding checked by two skeptics; both survived every vote): the pitch `drawSmallText` recomputes as scale × line height came out as 2.4999999999999996 for many document lengths (over 15,000 of the scroll heights from 4,000 to 80,000 px at a 17 px line), which sent them back to blocks; it is now compared within rounding (`textPitch`). And `drawTextRows` stopped at `TEXT_ROWS` (400 rows = 1,000 px at 2.5 px), leaving the bottom of a taller map blank; small text now draws `rowsFor(g.used, pitch)` rows. The unit test in `scripts/editor-document-map.test.cjs` fails without these fixes; the browser check's window is under 1,000 px tall, so it does not exercise the row cap itself.
+
+Checks: `scripts/editor-map-list.browser.cjs` expects 2.5 px rows for the 706-line page-held document and checks its map rows against its lines, and checks a slow start (30 to 300 px in 0.6 s), a still moderate speed a little further in, and over 8,000 px a second pulled far past. In one of six local runs the step that holds the box past the bottom of the 1.7 MB single-line file until its end is shown timed out; five runs passed and the cause was not found. The step now prints the map's geometry, the page and the text area's scroll when it times out (`DIAG`).
+
+Not checked on real Windows.
+
+# v1.21.67 Beta 1 - Document Map: edge scrolling starts sooner and ends very fast
+
+v1.21.66 was published and verified: tag at merge commit 57703a0 (PR #197), release run 43968906604 green, both Checks runs green after one re-run of their failed jobs (`TestNativeEditorTransferInstalledWebView2`, `editor-workflows108.browser.cjs:35` and the `windows-setup` uninstaller's two-minute wait, none in code the PR touched, causes not found), all seven assets matching GitHub's digests and SHA256SUMS, `github_release.py verify` reporting "Verified 1.21.66", stable channel still at v1.21.34.
+
+Owner request on v1.21.66: "id like the scrolling to start sooner after the view space indicator crosses the threshold and the final speed should be very fast." Before, the edge zone (48 px) was measured at the pointer, which sits in the middle of a box that may be over 100 px tall, so the box was well past the edge before anything moved, and the speed (300 px/s × (depth + depth²)) started near zero. Now the zone (24 px) is measured at the box's own edge and the speed starts at 500 px/s and reaches 30,000 px/s when the pointer is pulled well past the edge (rule in the AGENTS.md map bullet). `scripts/editor-map-list.browser.cjs` checks that the map scrolls with the box just inside the zone and that it is over 8,000 px a second when pulled far past.
+
+Not checked on real Windows.
+
+# v1.21.66 Beta 1 - Document Map: the dragged box follows the pointer; the map scrolls at its edges
+
+v1.21.65 was published and verified: tag at merge commit 1aec103 (PR #196), release run 43954045844 green, both Checks runs green (`browser` re-run once: `features-94.browser.cjs:271` listed rows 1 and 2 where it expected none, cause not found, passed on the re-run; the map check's drag step failed on the first head for the reason below and was fixed), all seven assets matching GitHub's digests and SHA256SUMS, `github_release.py verify` reporting "Verified 1.21.65", stable channel still at v1.21.34.
+
+Owner request on v1.21.65: "when dragging the map viewspace selector to the top or bottom of the map, the map should automatically scroll at a reasonable pace relative to how high up or down low into the top or bottom the viewport indicator is dragged". Before, the box of a map that scrolls was dragged like a scroll bar thumb (on the 11,879-line file about 30 lines per pixel). Now the map is held during a drag, the box follows the pointer row for row, and the map scrolls by itself at its top and bottom edges (rule in the AGENTS.md map bullet). `scripts/editor-map-list.browser.cjs` checks the held map, a slow and a faster rate, the text following, the end and the start, and that it stops on release.
+
+Not checked on real Windows. The speeds (300 px/s × (depth + depth²)) are a first choice.
+
+# v1.21.65 Beta 1 - Document Map: one row per line with Wrap on
+
+v1.21.64 was published and verified: tag at merge commit 7d3dd43 (PR #195), release run 43935855123 green, both Checks runs green without a re-run, all seven assets matching GitHub's digests and SHA256SUMS, `github_release.py verify` reporting "Verified 1.21.64", stable channel still at v1.21.34.
+
+Owner report on v1.21.64 (Wrap on, the 11,879-line file): "why does the map make it look like there are two lines when the document only has one". Cause: with Wrap on the map's axis was the character offset, with one sample per estimated row spaced evenly by character, so a line longer than the average was sampled twice and short lines were skipped. Now a document whose average line is no longer than the wrap width is mapped by line with Wrap on too (AGENTS.md map bullet). Checked on the owner's file locally (clicks land on the line under the pointer) and by a new step of `scripts/editor-map-list.browser.cjs` on the 16 MB file with Wrap on.
+
+Known: the "map work stays under 50 ms on a 16 MB document" step of that check fails when the machine is busy (three local failures directly after other browser runs, 45 to 65 ms; five instrumented runs in a row afterwards had no draw over 15 ms; one CI job on PR #194 at 51.8 ms). The map's own draw is not slow; the step measures wall time.
+
+The drag step of the 1.7 MB single-line file that timed out once locally on v1.21.64 failed in CI on this branch, and its `DIAG` line named the cause: the check read the box before the wrapped view was measured (the smallest box), pressed at that box's middle and dragged, so the real 77 px box ended 34 px below the middle of the map. The map moved the box exactly as far as the pointer; the check now waits for the measured box.
+
+Not done: a wrapped long line takes one map row (cut), not several. Not checked on real Windows.
+
+# v1.21.64 Beta 1 - Document Map: real text for large files, and it keeps what it read
+
+v1.21.63 was published and verified: tag at merge commit e203627 (PR #194), release run 43922570617 green, both Checks runs green (`browser-editor112` re-run once: the 16 MB page-held map timing step took 51.8 ms against 50 ms on one runner, cause not found; it also took 57 ms once locally on unchanged code, so that step is close to its limit), all seven assets matching GitHub's digests and SHA256SUMS, `github_release.py verify` reporting "Verified 1.21.63", stable channel still at v1.21.34.
+
+Owner report on v1.21.63 (the 11,879-line FortiGate file, local measurement only): "colors disappear from the map, and it takes a while to load the map when scrolling through it. otherwise scrolling is smoother", then, with a Notepad++ screenshot, "is there any way to make it work as smooth and clearly with real text as Notepad++".
+
+Cause: a disk-backed document's map held one window of samples and replaced it as the map moved: the new window had no colours until the worker coloured it again, and only one request ran at a time, so the map was stale for as long as the wheel moved (measured: 3.2 s of a 3.5 s wheel run; afterwards none, and the colours never drop). The language box said "Auto (Plain text)" for such a document because it detected from the page-held text, which a disk-backed document does not have.
+
+What changed (rule in the AGENTS.md Document Map bullet, "Real text, kept"): chunked samples that are kept with their colours and read ahead; sampled rows at 2.5 px as real characters; the Auto label from `diskSyntaxLanguage`. `scripts/editor-map-list.browser.cjs` checks the 2.5 px rows and that the map, scrolled back, is fresh and coloured at once and still holds its chunks. Map draws stayed at about 10 ms on the owner's file.
+
+Open: in one of eight local runs of `TestEditorSessionBrowserMapList` the step that drags the box of the 1.7 MB single-line file (Wrap on) to the middle of the map timed out; seven runs passed and the cause was not found. The step now prints the map's geometry, sample state and page when it times out (`DIAG`).
+
+Not done: page-held documents (up to 4,000 lines and 512 KiB) are drawn as before (text when every row fits at 4 px, else blocks down to 1 px). Not checked on real Windows.
+
+# v1.21.63 Beta 1 - Dropped and picked files open faster
+
+Owner (after v1.21.61, "very large files load in slow"): files are opened by drag and drop, from a few KB up to 100 MB.
+
+v1.21.62 was published and verified: tag at merge commit ee7a152 (PR #193), release run 43907806755 green, both Checks runs green without a re-run, all seven assets matching GitHub's digests and SHA256SUMS, `github_release.py verify` reporting "Verified 1.21.62", stable channel still at v1.21.34.
+
+Owner report on v1.21.62, with a 355,575 byte FortiGate configuration of 11,879 lines (used for local measurement only, never committed): "it's just as bad if not worse than before. also takes longer to load the files." Cause: `importFiles` sent a dropped file to the engine only above 512 KiB, while a path open also does above 4,000 lines, so this file was page-held: 11,879 gutter rows and 23,476 highlight spans, laid out and repainted on every scroll step with Highlight on (trace of 60 wheel steps: Paint 8.1 s, Layout 6.2 s; 188 long tasks of up to 351 ms in 150 steps; opening 0.9 to 2.1 s in one long task). The v1.21.62 fixes were all in the disk-backed path and did not apply. Fix: `moreLinesThan(file, memoryEditorLines)` in `importFiles`; the file is then disk-backed. Same measurement after: opening 0.3 s, no long task, frames at 17 ms (p95) with Wrap, Highlight and the map on. Checks: `scripts/editor-scroll-cost.test.cjs` (the line count), and `scripts/editor-map-list.browser.cjs` drops a 300-line and a 5,000-line file on the real engine. Known limit: a page-held document of up to 4,000 lines still draws every line at once, and text typed or pasted into a page-held document is promoted by the existing size check, not by this one.
+
+Measured (standalone Text Editor on its real engine, Chromium 151): a dropped file took about 100 ms per MB, a file opened by path 16 MB in 0.4 s and 200 MB in 3 s. The engine handled a 1 MiB chunk in about 15 ms; the rest was the browser's upload of each chunk (about 70 ms for a 1.4 MB JSON body), whatever the chunk size.
+
+Owner request in the same release: "i'd also like the map to have it's own scrollbar, that way i can scroll through it and review it's overall content without loosing my current position in the actual document." A Document Map that scrolls (more rows than pixels) now has a scroll bar at its right edge, and the wheel over it scrolls the map alone (`ownScroll`, `scrollMap`, `placeBar` in editor-document-map.js; rule in the AGENTS.md map bullet). Checked by `scripts/editor-map-list.browser.cjs` on a 706-line page-held and a 16 MB disk-backed document.
+
+What changed (rule in AGENTS.md, "Browser file import"):
+- `sendBrowserFile` (file-editor.js) gzips each chunk with `CompressionStream` and sends it compressed when that is clearly smaller (`gzip:true`), reads and compresses four chunks ahead while sending in order, and sends 1 MiB per request (the engine's `MaxEditBytes`).
+- The buffer route expands a compressed chunk first (`gunzipEditorChunk`, editor_disk_upload.go): refused unless it is gzip, not empty and at most one chunk when expanded. `import-chunk` and `verify-chunk` are otherwise unchanged; plain chunks still work.
+
+Result here: 16 MB 1.8 s to 0.73 s, 100 MB 10 s to 3.7 s (a repetitive synthetic file; real text compresses less).
+
+Checks: `TestGunzipEditorChunkIsBounded` (the limit, a chunk that expands past it while tiny on the wire, not gzip, empty, truncated), `TestDiskEditorImportsCompressedChunks` (compressed, retried and plain chunks give the file that was sent), the editor's real-engine browser tests on Chromium 151.
+
+Known limits: not measured on Windows or in the main window. A dropped file is still slower than a path open (it must be copied to the engine); giving the engine the dropped file's path would need native WebView2 work. The duplicate branch `perf/editor-import-compressed` (first name of this branch; this checkout does not track that prefix) is removed by the cleanup workflow once main contains it.
+
+# v1.21.62 Beta 1 - Large files scroll smoothly
+
+Owner report on v1.21.61: "very large files load in slow, and are very laggy when scrolling", then "it's also slow with document map off".
+
+v1.21.61 was published and verified: tag at merge commit 8324496 (PR #192), release run 43890585798 green, all seven assets matching GitHub's digests and SHA256SUMS, `github_release.py verify` reporting "Verified 1.21.61", stable channel still at v1.21.34. Its CI had one job fail once and pass on its one re-run, cause unknown: `TestNativeEditorTransferInstalledWebView2`, "native detach ownership timed out" (the destination window never answered).
+
+Measured (standalone Text Editor on its real engine, Chromium 151, a 16 MB file of 451,649 lines, 150 wheel steps; Chrome traces): the Document Map was not the cause. Per scroll step with Wrap on the browser recalculated styles about 12 times (3.9 s of style work in 200 steps), and each new page stalled 80 to 150 ms.
+
+Causes and fixes (rules in AGENTS.md, "Scroll cost"):
+- `body:has(.nt-editor-embedded)` and `body:has(.nt-editor:not([hidden]) [data-ed-files-sidebar]:not([hidden]))` in file-editor.css: a `:has()` on `<body>` is re-checked on every change anywhere in the page, and each line-number redraw restyled every element a `:has()` rule could match (over 1,100 `div`s). They are now the classes `nt-editor-is-embedded` and `nt-editor-sidebar-open` on `<body>`, kept by `syncEditorPageState` (file-editor.js; a `MutationObserver` on the editor element's `class`/`hidden` and the sidebar's `hidden` only).
+- input-clear.js scheduled a pass over every field on every `scroll` event in the page and every child-list change, and each pass rewrote `hidden`, `aria-label`, `title` and classes. It now writes only what changed, reacts to a scroll only when it can move a field with a button, and ignores the editor's gutter, highlight, measure and map.
+- The wrap measure (`createMeasure` in editor-disk-view.js: one row per line of the page, 1,024 at most) now keeps its rows in a shadow tree, so new rows are not matched against the page's style sheets (they inherit font and wrapping from the host).
+
+Result, same measurement: no long task and frames at 17 ms (p95) in every combination of Wrap and map; style work 3.9 s to 0.6 s.
+
+Checks: `scripts/editor-scroll-cost.test.cjs` (no `:has()` on the page root in any style sheet; the Clear-button script's conditional writes; the shadow tree); `scripts/editor-map-list.browser.cjs` scrolls the 16 MB file with Wrap on and asserts that nothing is written to `<body>` or to a Clear button and that the measure's rows are in a shadow tree; the editor's real-engine tests, sidebar, toolbar, standalone and large-file (256 MB locally) checks on Chromium 151.
+
+Known limits: not measured in the main window with the editor docked (same rules and classes, larger page) or on Windows. Opening a file through the picker or a drop uploads it to the engine at about 100 ms per MB here (a path open: 16 MB in 0.4 s, 200 MB in 3 s); the time is the browser's upload of each chunk, not the engine (15 ms per MiB) and not the number of chunks. A compressed or binary upload is the next step. The comparison view still shows long tasks up to about 150 ms on 256 MB files (`TestEditorLargeFileBrowser` timing).
+
+# v1.21.61 Beta 1 - Document Map: the editor's colours only, one pixel per line at the smallest
+
+Owner report on v1.21.60 (a plain text log, 83,384 characters, 1,182 lines, Wrap on): "the document map has color where the actual document does not. the document map is allowed to be scrollable if it needs to extend beyond the length of the screen to fit an entire document with at least one pixel line representing 1 real line at the smallest."
+
+v1.21.60 was published and verified: tag at merge commit b0a28ea (PR #191), release run 43810459712 green, all seven assets matching GitHub's digests and SHA256SUMS, `github_release.py verify` reporting "Verified 1.21.60", stable channel still at v1.21.34. Its push run had two jobs fail once and pass on their one re-run, with no cause found: `TestNativeEditorTransferInstalledWebView2` ("production unsaved dialog after native WM_CLOSE not reached") and one 51 ms long task in the map check's 16 MB disk-backed step (50 ms limit).
+
+What changed (rules in AGENTS.md, the Document Map bullet):
+- Colours: blocks no longer use `lineRuns` (which coloured numbers, quotes, first words and comments by its own guess). `kindRuns` takes each word's kind from the editor's highlighting (the page-held document's `syntaxCache` runs; for a disk-backed document the language worker colours the samples on the `map` channel). Plain text, Highlight off and documents past the editor's limit are one colour.
+- Scale: `blockGeometry` gives 3 px per row while the document fits, then fewer down to 1 px; with more rows than map pixels the map scrolls at 1 px per row (the existing scroll geometry: box as thumb, click shows the row under the pointer). Text mode is unchanged (only when every row fits at 4 px or more). Blocks are drawn only for the rows in the map's window.
+- Engine: `MapSamples(rows, columns, byOffset, from, to)` samples a range. The map keeps one window of samples (its own window plus one on each side), refetched near an edge and 250 ms after an edit; the bars for pages already read (`drawLines`, `drawOffsets`, `drawSeen`) are removed.
+
+Checks: unit tests for `kindRuns` and `blockGeometry`; `TestMapSamplesCoverTheWholeDocument` with ranges; `scripts/editor-map-list.browser.cjs` with the real engine on Chromium 151: 1 px per row and thumb box on a 706-line document, a plain text document and Highlight off are one hue, a coloured document three or more, 16 MB page-held and disk-backed documents and the 1.7 MB single line drawn for the map's window, no long task over 50 ms.
+
+Known limits: a sampled line of a disk-backed document is coloured on its own, so a construct that spans lines can be coloured differently from the editor; with more than 4,096 map rows of samples needed at once nothing more is read (a map is at most its own height, so this is not reached). Not tried on Windows by the owner yet.
+
+# v1.21.60 Beta 1 - The Document Map shows the whole document
+
+Owner report on v1.21.59 (a 603,110 character, 18,934 line configuration with Wrap on): "the document map is broken now and doesn't show the colors of text, individual spaces or anything, and when expanded only show a very small portion of the document, which is antithetical to the purpose of it".
+
+v1.21.59 was published and verified: tag at merge commit 831dd9b (PR #189), release run 43803215649 green, all seven assets matching GitHub's digests and SHA256SUMS, `github_release.py verify` reporting "Verified 1.21.59", stable channel still at v1.21.34. Its pull_request run had two Windows jobs fail once and pass on their one re-run: the Setup check's copy over a just-written program (fixed in PR #190, `Copy-OverProgram`) and a detached Terminal workspace that never answered (the intermittent native child start, cause still not found).
+
+Cause: that file is disk-backed (over 4,000 lines), and a disk-backed document's map drew only width bars for the pages the reader had seen (so since v1.21.55); v1.21.59's text mode then showed about 110 rows of the loaded page in a wide map, scrolling inside the map.
+
+What changed (rules in AGENTS.md, the Document Map bullet):
+- The map always shows the whole document and never scrolls inside itself. Text mode needs every row to fit: `zoomFor` lowers the font to the largest at which they do, down to `TEXT_FIT` (4 px); below that the map is blocks at any width.
+- Disk-backed documents: new read-only buffer action `map` (`editorbuffer.MapSamples`, at most 4,096 rows of 512 units; by line, or by wrapped row with Wrap). The map asks for one sample per pixel row (250 ms after a change, keeping the last samples meanwhile) and draws each as word blocks in the syntax colours (`sampled`, `drawSamples`). The disk text-mode drawing (`drawPageLines`, `drawPageFlow`) is removed.
+
+Checks: `TestMapSamplesCoverTheWholeDocument`; `scripts/editor-map-list.browser.cjs` rewritten for the rule (a 706-line document is blocks at every width with all 20 bands painted in three or more hues; a 60-line document shows every line as text when wide and blocks when narrow; 16 MB page-held at the widest map; 16 MB disk-backed and the 1.7 MB single line fully painted from samples at the default and widest widths, no long task over 50 ms), run with the real engine on Chromium 151.
+
+Known limits: a sampled row that does not start its line (Wrap on) gets no keyword or comment colour; samples refresh 250 ms after typing stops. Not tried on Windows by the owner yet.
+
+# v1.21.59 Beta 1 - Sidebar tabs and a resizable Document Map
+
+Owner requests (on the v1.21.58 More menu): "when document list is unchecked, it should be removed from the sidebar." / "also add similar tick boxes for connect and files, and have them behave the same." / "the document [map] must be resizeable, and if sized large enough, actual text must be shown in it". The owner's screenshot also showed an empty editor that still reported "3,932 chars, 116 lines" and Aruba AOS-CX.
+
+v1.21.58 was published and verified: tag at merge commit 53f979c (PR #188), release run 43553471450 green, all seven assets matching GitHub's digests and SHA256SUMS, `github_release.py verify` reporting "Verified 1.21.58", stable channel still at v1.21.34.
+
+What changed (rules in AGENTS.md; guide in docs/guide/editor.md "Document Map and Document List" and "Files and Connect sidebar"):
+- Sidebar tabs: `editorPreferences.sidebarPanels` = `{documents, connections, files}` (absent or anything but `false` = shown; `SidebarPanels` in the Go preference struct, strict JSON in the move batch), set by three boxes in More → View in rail order. `setPanels` in editor-files-sidebar.js removes a turned-off tab with its panel; a showing panel gives way to the first remaining one (on screen only, the saved panel choice is not rewritten); with all three off the rail and dock button are hidden. `selectPanel`, `showConnection` and `useSource` (explicit requests) turn a hidden tab back on through `enablePanel`; background refreshes, synced settings and incoming batches never do. The palette's "Show the document list" became "Show or hide the document list" and "Show the documents sidebar".
+- Empty editor: `showNoDocuments` (file-editor.js) is the one path for every way the editor ends up with no document (last tab closed, released by a move, dropped session document, removed hand-over tab); it clears the text, gutter, marks, position, size and the language label.
+- Document Map width: a separator on the map's inner edge (drag, arrow keys, Home/End, Enter or double-click to reset), `editorPreferences.documentMapWidth` (absent = default; validated 64..640 px in `validateEditorBatch`), shared like the map and carried to detached windows. While dragging only the map's drawing layer moves, so the text area is laid out once, on release.
+- Map text mode: once the text area's columns scaled to the map width give a font of 6 px or more, the map draws the real text in the editor's syntax colours (its language worker's HTML, read in slices; a disk page coloured on its own worker channel), at most 7.8/9 px, scrolling inside the map with the box as the thumb. Only rows in view are drawn, at most 320 characters each.
+
+Checks: `scripts/editor-map-list.browser.cjs` (`TestEditorSessionBrowserMapList`): each tab box on its own and all three off (no rail, full-width text, also at 640×400), the fallback panel, keyboard skipping hidden tabs, re-enabling paths, reload, live sync writing nothing, the move batch; the separator's drag (text area untouched until release), keys, clamps and reset, the text threshold both ways, text rows against the document and the file on disk, Wrap, split view, themes, the width in the batch and the shared settings, and the 16 MB page-held, 16 MB disk-backed and 1.7 MB single-line documents again in text mode. The page-held 16 MB timings start after a full garbage collection (the map agent's first version retried a slow pass; replaced, a timed pass is never retried). `scripts/editor-toolbar-icons.browser.cjs` checks Detach with the real engine leaves an empty editor with nothing of the last document; `scripts/standalone-apps.browser.cjs` covers the floating editor's boxes and map resize. Run on Chromium 151 (CI's) and 153.
+
+Known limits: with Wrap on, the map's text wraps by character count like its blocks, not at spaces; in split view with Wrap on, resizing the map does not keep the reading position; releasing a map drag on a 16 MB page-held document costs about 0.9 s once (Chrome lays the text area out again, as a window resize does). Not tried on Windows by the owner yet.
+
+# v1.21.58 Beta 1 - Icon toolbar in the Text Editor
+
+Owner request: "don't need a files button when the sidebar for files is already there. Docs should be at the top of the tab list in the text editor sidebar. Move/merge can be an icon instead of text. Save and save as can be icons. Open file can be an icon, in fact, make a configurable option to toggle between text and icon buttons in the ui toolbar for all relevant items". Scoped to the Text Editor toolbar (every Text Editor: main window, detached windows, the standalone Text Editor, the standalone Terminal's floating editor).
+
+v1.21.57 was published and verified: tag at merge commit 96cf71d (PR #186), release run 43532602768 green, all seven assets matching GitHub's digests and SHA256SUMS, `github_release.py verify` reporting "Verified 1.21.57", stable channel still at v1.21.34. Its CI found a Chromium 151 bug that undid script-set textarea selections on a button click (fixed in that release with `keepScriptSelection`) and two checks that waited a fixed time shorter than what they waited for (PR #187: saved-order save, Windows PowerShell echo).
+
+What changed (rules in AGENTS.md; guide in docs/guide/editor.md "Toolbar" and "Files and Connect sidebar"):
+- `editorToolButton` (file-editor.js) builds each switchable toolbar button with both its icon and its text; `editorPreferences.toolbarLabels` (`icons`, the default, or `text`) decides which shows. Accessible names and tooltips (with shortcuts) are the same in both modes; Save keeps its primary look; Find, Replace, Compare and Split look pressed in both. The setting is More → View → Toolbar buttons. It is restored with the other editor preferences, shared between the apps, and carried to a new editor window (`ToolbarLabels` in the Go preference struct, `validateEditorBatch` refuses other values).
+- Switchable buttons: Open file, Save, Save as, Reload, Compare, Detach, Move / merge, Split, Undo, Redo, Find, Replace, Go to line, Send to terminal, Tools, Full editor, Close editor. More stays text (the setting lives in it); New tab (+) stays an icon. New glyphs: open folder, Save as, Move / merge, Replace, wrench.
+- Move / merge (editor-windows.js) is an icon; while a move is pending or a window needs attention its words show beside the icon in both modes.
+- The toolbar's Files button is gone; the rail is Docs, Connect, Files (keyboard: Up/Down/Home/End, Enter/Space shows or hides the sidebar), with three command palette entries and two F1 help rows. The panel shown by default is still Files.
+
+Checks: `TestEditorSessionBrowserToolbarButtons` (`scripts/editor-toolbar-icons.browser.cjs`, in the existing `^TestEditorSessionBrowser` step: no Files button, rail order, icons by default with names and tooltips, Text mode, reload, a detached 640×400 window, Move / merge menu and indicator, both themes, 1280 and 1024 px, the shared settings file), the updated toolbar, sidebar and standalone-apps checks on Chromium 151 and 153, `text-editor-compare.png` recaptured.
+
+Known limits: in Text mode the toolbar takes two rows at 1280 and 1024 px (one row with icons). Not tried on Windows by the owner yet.
+
+# v1.21.57 Beta 1 - Find window, search results and bookmarks
+
+Owner request (Notepad++ Find, Replace, Mark and Search results screenshots): "These features must be added." Owner decisions: a Find window with tabs; the Search results panel (the Document Map and Document List shipped in v1.21.55); Find in Files is not wanted. Later owner requests apply to it too: buttons that open a row or panel toggle it closed instead of a separate Hide/Close control, and a built-in, unobtrusive guide to the Extended and regular expression syntax.
+
+v1.21.56 was published and verified: tag at merge commit 18cc709 (PR #185), release run 43514529067 green, all seven assets matching GitHub's digests and SHA256SUMS, `github_release.py verify` reporting "Verified 1.21.56", stable channel still at v1.21.34.
+
+What changed (rules in AGENTS.md, the Find window bullet; guide in docs/guide/editor.md "Find, Replace and Mark"):
+- `web/assets/editor-find.js`, `editor-find.css`: a movable window inside the editor with Find, Replace and Mark tabs replaces the Find bar and its Hide button. The toolbar's Find and Replace and Ctrl+F / Ctrl+H / Ctrl+M open it on their tab and close it when that tab shows (`aria-pressed`); Escape and the frame's × close it; it keeps its place and tab while the editor is open and fits a 640×400 window. Options: Backward, whole word, case, wrap, In selection, Normal / Extended / Regular expression, `.` matches newline, Transparency (the one saved option, `editorPreferences.findTransparency`, shared). Every option and button has a tooltip.
+- Syntax guide: the **?** beside Search Mode toggles a compact guide for the current mode (rows insert their token); the line under Find what explains the token at the cursor or names the problem and its position (`editorbuffer.CheckPattern`, `PatternError`). Only syntax Go's RE2 supports is listed; lookaround, backreferences, `\uNNNN`, possessive repeats and atomic groups are refused with a plain message.
+- Engine search for every document size (`internal/editorbuffer/find.go`, `results.go`, `pattern.go`; routes in `cmd/network-toolkit/editor_find.go` and the disk buffer route): Find Next, Count, Find All, Mark All, Copy Marked Text and Replace All, long jobs in the background with progress and Cancel; a job is readable only by the window that started it. Replace All in All Opened Documents skips (and names) documents that cannot change; each changed document takes it back with one Undo. `Binary` documents can be searched and marked but never replaced (refused in the engine); mixed line endings keep through Replace All (`TestEditorRangeCommandsKeepMixedLineEndings` rows).
+- Search results panel docked at the bottom (`[data-ed-find-results]`): the engine keeps the rows (spilling to the scratch folder), the panel reads only the rows in view; the status bar's **Results** button shows and hides it, Find All opens it; rows whose document closed or changed say so instead of jumping. It sits below the text and the Document Map.
+- Marks (editor colours, both themes) and bookmarks (Ctrl+F2, F2 / Shift+F2, gutter dot) follow edits and are never saved; Find what / Replace with keep the last 20 entries in engine memory only, never saved.
+
+CI finding (Chromium 151, the browser of CI's pinned Playwright; 153 does not do it): after a click on a button takes the focus from the editor, each later button click puts the editor's selection back to what it was then. Find Next selects its match by script while the Find window has the focus, so the second click on **Replace** (or **Find Next**) read the old caret and replaced nothing, in page-held and disk-backed documents. Reproduced in a plain page with Chrome for Testing 151 (headless shell and full Chrome) and not with 153. The editor views now drop the page selection left at the textarea whenever they set its selection without focusing it (`keepScriptSelection`); the Find window and text tools checks pass on 151 and 153, as do editor-views112, editor-compare115 and editor-alignment113 on 151. The Find window check's fixed 300 ms pause before checking that typing was still on its way is now a bounded wait (it failed once in 14 local runs).
+
+Checks: `TestEditorSessionBrowserFindWindow` (`scripts/editor-find-window.browser.cjs`, in the existing `^TestEditorSessionBrowser` step, including the map and results layout in light, dark and wrapped), `scripts/editor-find.test.cjs`, the editorbuffer find/results/pattern tests, `TestBinaryBufferRefusesEveryWrite` rows, `standalone-apps` (help rows), `editor-disk-view`, `file-editor-start`, `ui-consistency`.
+
+Known limits: Find in Files is not offered (owner decision). While the Find window has the focus, the editor's own shortcuts (Ctrl+S, Ctrl+G, the bookmark keys and editing commands such as Ctrl+D) still act on the document; the fields keep only their own editing keys. In a large (disk-backed) document marks are found for the part on screen only, and the Document Map does not draw marks. Search history is shared by the editor windows of one engine and lasts until it closes.
+
+# v1.21.56 Beta 1 - General text tools, toggle buttons and dialog focus
+
+Owner decisions after v1.21.54: no brand-specific tool ("just make sure the tools required to do so exist and their functionality are clearly explained in an intuitive way, but not specific to any brand"), and "buttons that open a new row of menu items, like "Find" should be a toggle ... instead of needing a dedicated "hide" or close button". The owner also asked for three suggested follow-ups to be done in this session: dialog initial focus, focus back to the opener after a dialog redraws, and the stale live Terminal sidebar check.
+
+v1.21.55 was published and verified: tag at merge commit 3dbc1a8 (PR #181), release run 43503395074 green, all seven assets matching GitHub's digests, `github_release.py verify` reporting "Verified 1.21.55", stable channel still at v1.21.34. Its CI caught a lost track click on the disk view's document bar (a paint put the bar back before its scroll event), fixed in that release; #180 had traced the earlier double-click failure to a wheel step the browser delivered late onto the next view. One native run took 27 s to start the editor page (2 s on its re-run): runner time, not the Document Map.
+
+What changed:
+- #182 General text tools: the SonicWall tool, its offer bar, `tool-detect`, the `derive` open mode and `editorbuffer.NewText` are removed. Base64 decode and Hex to text stop at a character that is not Base64/hex and offer **Decode the part before it** (`texttools.PositionError.Before`; page-held `partial`/`offset`, disk-backed `partial {from,to,line,column,scope}` and a ranged `tool-start`). Every tool description is plain with an example (`scripts/editor-text-tools.test.cjs` rejects brand or vendor words), short enough for two menu lines in CI's fonts. docs/guide/editor.md has the recipe "Make a one-line encoded settings file readable".
+- #183 Toggle buttons: every button that reveals a row or panel outside the Text Editor toggles it (`aria-controls`/`aria-expanded`, shared `reveal-toggle` style); the Terminal Find row starts closed; packet capture's helper panels open below their buttons. Rule in AGENTS.md and docs/UI_GUIDELINES.md. `scripts/terminal-sidebar-layout-live.cjs` is rewritten for the rail-tab sidebar and runs in the `browser` job.
+- #184 Dialog focus: `focusModalDefault` never overrides focus already inside the new dialog and never starts on the header's Close; `modalLastFocus` is set only when no dialog is open, so a redraw or a stacked dialog returns focus to the original opener. `checkDialogFocus()` in `scripts/ui-consistency.browser.cjs`; hosts-editor 12/12 (it failed 3 of 6 on main).
+
+Known limits: the Text Editor's own Find bar still has its Hide button; the movable Find window (feat/editor-find-window, reviewed and fixed, next release) replaces it. Intermittent native Windows failures (`TestNativeSFTPDirect121InstalledWebView2`, `TestNativeEditorLocal119InstalledWebView2`) are tracked separately; they pass on re-run.
+
+# v1.21.55 Beta 1 - Document Map and Document List
+
+Owner request (Notepad++ screenshot): a Document Map and a Document List in the Text Editor. The owner confirmed on their PC that word-wrapped long lines scroll all the way through in v1.21.53.
+
+v1.21.54 was published and verified: tag at merge commit fef0f56 (PR #179), release run 43405425920 green, all seven assets matching GitHub's digests, `github_release.py verify` reporting "Verified 1.21.54", stable channel still at v1.21.34. Its CI showed the intermittent disk-view double-click failure (passed on the one re-run); PR #180 traced it: the syntax layer was drawn about six rows above its text for a few frames deep inside a page, so the click missed the textarea. That check now clicks once the word has settled and records every selection change of a failed attempt (merged here too).
+
+After v1.21.54 the owner decided: no brand-specific tool (the SonicWall readable copy goes; general tools with plain explanations stay), buttons that open a row toggle it closed instead of a separate Hide/Close control, and the Find and Replace modes get a built-in syntax guide. Those are on their own branches (fix/generic-text-tools, fix/toggle-buttons, feat/editor-find-window), not in this release.
+
+What changed (rules in AGENTS.md, the Document Map bullet; guide in docs/guide/editor.md):
+- `web/assets/editor-document-map.js`: a 96 px panel at the right edge of the editor workspace (64 px in narrow windows), toggled in More and command search, saved as `editorPreferences.documentMap` (off by default, shared). Drawing is bounded: words as blocks at one or more pixels per row, thin lines up to 8 lines per pixel row, one sampled line per pixel row beyond that, at most 240 characters read per line; the visible box is a positioned element, so scrolling never redraws the canvas; page-held documents over 2 MiB redraw after typing pauses. Disk-backed documents are mapped by position (by line without Wrap, by character offset with Wrap, the same values as the document scroll bar; `editor-disk-view.js` exposes them), with detail only for the loaded page. Hidden in Compare; one map following the active pane in split view.
+- `web/assets/editor-document-list.js`: a third left-rail item, "Docs" (accessible name "Documents"), sharing the Files sidebar's width, side and open state (`editorFilesPreferences.panel = 'documents'`); unsaved markers, split groups, keyboard (arrows, Home/End, Enter/Space, Escape), and the tab strip's menu on right-click or Shift+F10.
+- Both are in every Text Editor, including the standalone Terminal's floating editor (through its own rail and More menu, not its command search).
+
+Checks: `TestEditorSessionBrowserMapList` (`scripts/editor-map-list.browser.cjs`: box against scroll, click/drag/wheel, typing, Wrap, font, themes, split view, list keys and menu, reload, a 640x400 detached window, 16 MB page-held and disk-backed documents with no long task over 50 ms on the disk-backed one, a 1.7 MB single-line Base64 document with Wrap on), `scripts/editor-document-map.test.cjs`, `standalone-apps`, `editor-disk-view`, `connect-sidebar118`, `editor-sidebar117`/`121`, `editor-toolbar113`, `file-row-drag120`, `TestSharedDataBrowser`.
+
+Also in this release: a track click on the disk view's document bar could be lost (CI timed out waiting for the view to follow it): a paint that ran between the bar's move and its scroll event put the bar back. The view now remembers where it last put each bar (`barSet`, `barLeftSet`) and leaves a bar the user moved for its scroll event; `scripts/editor-disk-view.browser.cjs` moves the bar and paints in the same task (fails on the old code). The disk-view double-click check (#180) found the earlier CI failure: the browser delivered a wheel step late, onto the next view.
+
+Known limits: on a 16 MB page-held document the browser's own textarea causes 100–300 ms long tasks with or without the map (the map's own work peaks near 8 ms); the map of a disk-backed document shows detail only for the loaded page and a light texture elsewhere. Not yet tried on Windows by the owner.
+
+# v1.21.54 Beta 1 - Text tools in the Text Editor
+
+Owner request: "text editor can decode base 64, but I also need functions that can also format a document like this SonicWall config correctly for reading. Notepad++ allows for editing documents using find and replace things like & with \n. I'd like there to be shortcuts or to functions like that and other common and useful ones, with tooltips that describe what they do." Owner decisions: a Tools menu on the toolbar (grouped, each item with a description and tooltip, the same groups in the right-click menu), and the SonicWall readable copy in a new tab, offered when an export is opened, never written back.
+
+v1.21.53 was published and verified: tag at merge commit be0d53a (PR #177), release run 43392201165 green, all seven assets matching GitHub's digests, `github_release.py verify` reporting "Verified 1.21.53", stable channel still at v1.21.34. Its CI found a real bug (every mouse press counted as a selection drag, so a double-clicked word in the disk view could be lost; a press is now a drag only once the pointer moves with the button held).
+
+What changed (rules in AGENTS.md, the text tools bullet; user guide in docs/guide/editor.md "Text tools"):
+- `internal/texttools`: every tool once, in Go, streaming, with table tests (lines, encode/decode, JSON/XML format, case and tabs, SonicWall readable). Sort, remove duplicates and reverse spill sorted runs to the scratch folder (memory: one run plus one line per open run; a single gigantic line is held whole).
+- `internal/editorbuffer`: `Snapshot.Rewrite` (a tool's result as one undo step; unchanged stretches keep their pieces and line endings), `NewText` (a new unsaved document from a tool's output), `LineRange`, and regular-expression Replace templates (`template.go`, cases shared with the page in `testdata/replace-template.json`).
+- Engine routes (`cmd/network-toolkit/editor_text_tools.go`): page-held text through `POST /api/editor-views/text-tools` (result capped at 4x the text plus 32 MiB); disk-backed documents through `tool-start`/`tool-status`/`tool-cancel` over a buffer snapshot, `replace-text`, `tool-detect` (first 4 KB), and open mode `derive` for the readable copy. `Binary` documents refuse every one.
+- Page: `web/assets/editor-text-tools.js`, the Tools button and right-click groups, command search entries, shortcuts Ctrl+Shift+L, Ctrl+J, Ctrl+Shift+B, Ctrl+Shift+U, Ctrl+U; More keeps Save copy, Text colors and preferences. Find has Normal / Extended / Regular expression modes. The JavaScript 1 MiB Base64 path is gone. The editor inside the standalone Terminal keeps exactly the actions it had (now under its Tools button and right-click menu).
+
+Review (independent, before CI): one HIGH (JSON/XML pretty-print grew with the square of the nesting depth and could not be cancelled: now 512 levels at most, output bounded, Cancel checked while writing), three MEDIUM (the readable copy kept its source snapshot open on an error path, a lock-order hang; URL decode and Unescape held long escape runs in memory; line tools missed an empty last selected line), three LOW (HTML decode took legacy entity prefixes; a single Replace built a huge expansion before checking it; a sort run file could be left behind) and the floating editor's lost mouse actions: all fixed, each with a test that failed before.
+
+The owner's real TZ 670 export (kept out of the repository) ends its Base64 with "&&", which Make readable refused; it now accepts '&' and white space after the Base64. Checked privately: all 43,904 settings match an independent decode (with 1,200 \n, 1,122 \r and 1 \x escapes). The fixtures now end with "&&" too.
+
+Checks: `go test ./internal/texttools/ ./internal/editorbuffer/`, `go test ./cmd/network-toolkit -run 'Editor|Text|Tool|Binary'`, `node --test scripts/*.test.cjs` (1800), `TestEditorSessionBrowserTextTools` (`scripts/editor-text-tools.browser.cjs`), `scripts/standalone-apps.browser.cjs`, `scripts/editor-disk-view.browser.cjs`.
+
+Known limits: sort and remove duplicates hold one whole line in memory; pretty-print refuses nesting deeper than 512 levels and output over 64x the input plus 64 MiB; in a file with mixed line endings, tools that rewrite their range (decode, format) give new line breaks the file's most common ending; Sort's order is the tool's own (case-insensitive, numbers by value), not the browser's locale order; the search mode is not saved between runs. Not yet tried on Windows by the owner.
+
+# v1.21.53 Beta 1 - Wrapped long lines scroll all the way through
+
+Owner, opening a 1.75 MB SonicWall settings export (one line of Base64) with Wrap on: "word wrap is not working and there is no vertical scrollbar". The disk view showed only the first 49,152-character page of the line; its vertical bar was sized from the line count (one line, so no bar), the wheel stepped between sections, and a mouse drag could not leave the loaded page, so the owner's selection of "everything" was the first page and Base64 decode silently converted only that part. A right-click also reset a whole-document (Ctrl+A) selection to the visible page.
+
+v1.21.52 was published and verified: tag at merge commit 1fdc299 (PR #175), release run 43374809651 green, all seven assets matching GitHub's digests, `github_release.py verify` reporting "Verified 1.21.52", stable channel still at v1.21.34. The owner confirmed on their PC that files opened with the Text Editor now show the document icon.
+
+What changed (model and rules in AGENTS.md and the header of `web/assets/editor-disk-view.js`): in wrapped mode without comparison alignment the loaded page slides through the document; the vertical bar maps to the character offset in the whole document, its thumb sized from estimated wrapped rows; a forward page change starts the new page at a visual row start of the current one so wrapped rows stay put, and pages inside a long line start a whole number of rows after the line start. Selections made by dragging, Shift+click and Shift+keys continue across pages (`virtual` selection), right-click keeps them, the cursor column is exact on long lines, and the status bar shows "N selected" for disk-backed and page-held documents. Without Wrap the bar under a long line spans the text. `editor-disk-session.js` gains `peek()`.
+
+Checks: `scripts/editor-disk-view.browser.cjs` `verifyLongLineWrap` (synthetic 1.7 MB Base64 line: wheel and bar to the end, drag and Shift+click and Shift+PageDown past page edges, Ctrl+Home/End, the bar without wrap) and `scripts/editor-large-file.browser.cjs` `verifyLongLineStatus` (status after Ctrl+A, after a click, page-held count).
+
+Known limits: after a jump (bar, Go to line, Ctrl+End, find) in a long line of prose or minified code, scrolling up into text not yet shown can re-wrap the top rows once per page change (the row holding the top character stays at the same height); Base64 and hex, and scrolling back over text already passed, are exact. The bar moves by characters, so it moves faster through runs of short or blank lines, and its thumb size is an estimate. Not yet tried on Windows/WebView2 by the owner.
 
 # v1.21.52 Beta 1 - The document icon through Open with entries
 
@@ -1017,6 +1821,8 @@ All 15 jobs in PR Checks https://github.com/TechSavage1989/network-toolkit/actio
 Next: UX Phase 4, unified searchable Settings, agreed confirmation changes, and safe reopen-closed-tabs behavior, after required owner approval. Read docs/UX_POLISH_PLAN.md (authoritative), docs/DEVELOPMENT_ROADMAP.md and docs/UX_PHASE3_HANDOFF.md before implementation. The historical eleven-area roadmap is archived at docs/archive/DEVELOPMENT_ROADMAP_PRE_UX_1.17.md, not active. Do not modify any released tag or asset.
 
 ---
+
+Documentation (Dec 6 2026, docs only, no release): README.md moved to the shared showcase layout of docs/REPOSITORY_STANDARDS.md (logo in docs/images/logo.png, a copy of assets/Network_Toolkit_Icon.png); the standard file was updated to the shared version.
 
 ---
 

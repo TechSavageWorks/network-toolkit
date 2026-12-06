@@ -1,0 +1,14 @@
+Network Toolkit 1.21.129
+
+## What's New
+
+- The new interface now matches the Classic look more closely in App settings, the command search, the help sheet, Customize and the discovery details pane.
+- Ctrl+Shift+T reopens a Text Editor file you just closed, and Welcome and quick starts is back in the help sheet and the command search.
+- Result lists have Saved filters again, and discovery results show a copy button beside each value.
+
+## Additional Details
+
+- Dialogs use the Classic header, close button, borders and footer spacing; App settings rows, notices, grids, the accent color and Timestamps preview use Classic's sizes.
+- Saved filters are shared with Classic: a filter saved in one interface loads in the other. They keep only the query and filter options, never results or connections.
+- Reopen recently closed tab keeps its list in memory only, as in Classic.
+- Saved targets, connection profiles, credential vault, macros, unsaved documents, sessions and settings are kept.

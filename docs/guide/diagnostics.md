@@ -31,16 +31,34 @@ Packet capture records this computer's network traffic while a problem happens, 
 2. While it records, try the failing website, app or device once. The recording panel shows the time, the packet count and what to do.
 3. Select **Stop and analyse**.
 
+On Windows versions without Windows Packet Monitor (Windows Server 2016, and Windows 10 before version 2004) capture records with Windows network tracing (`netsh trace`), which is built into Windows, so nothing has to be installed. Packets appear after you stop, and stopping can take up to a minute.
+
 The result starts with a verdict, such as *2 problems found* or *No problems found in this capture*. Each problem has a plain headline (for example *The name files.example.com does not exist*), what it usually means and what to check next. **Technical details** and **View example packets** keep the exact evidence.
 
 **Check a website or device** follows one name or address through the recording, step by step: finding its address, reaching it, connecting and its reply. It shows the step where it stopped. It reads the recording only; nothing is sent.
+
+**Packets** lists every packet under a traffic graph. Each bar of the graph is the number of packets recorded in a short stretch of time (the caption says how long, such as 1 s), measured from zero; a mark above a bar means some of its packets carry a clue. Hover a bar for its times, packets, bytes and rates, or click it to list its packets. Hovering a packet in the list marks its bar. The strip beside the list is a map of the capture, one line per packet in the same color as its row, like the Text Editor's Document Map. A bright outline marks the packets on screen and moves down the map as you move through the list. Scroll the mouse wheel over the map to look around without moving the list (scrolling the list brings the map back); drag the outline to move the list, holding it near the map's top or bottom edge to keep going; click a line to go to that packet. A whole-capture map can be added in **Colors & maps**. **Map colors** above the list says what each color means. Change the colors in **Colors & maps**.
 
 **Conversations** shows whether each connection worked, was refused or got no reply, with service names (such as Remote Desktop or Secure web) and device names learned from name lookups in the recording. **Save as** stores the packets as PCAPNG or PCAP for other packet tools, or as a CSV, JSON or text summary. You can also open a saved PCAP or PCAPNG file.
 
 A recording sees this computer's traffic, not every device on the network, and encrypted contents stay encrypted. A short recording with no findings does not prove the network is healthy.
 
+## Speed test
+**Speed test** measures download, upload, latency (round-trip time) and jitter (how much the latency changes from one reply to the next). It has two tabs.
+
+**Internet** measures this computer's connection to the Internet through Cloudflare's public speed test service (speed.cloudflare.com). Select **Start Internet test**. The result also shows the Cloudflare location that answered and the public address it saw.
+
+**LAN** measures the network between two computers that both run Network Toolkit, so you can test a link, a switch or a Wi-Fi access point without the Internet in the way. Nothing else is installed on either computer.
+1. On the first computer, open **Speed test** → **LAN** and select **Start server** under *Let other computers test to this one*. It shows this computer's addresses and a six digit access code. Windows may ask whether Network Toolkit may accept connections on your network; allow it for the networks you want to test.
+2. On the second computer, open **Speed test** → **LAN**, enter one of those addresses, the port (5299 unless you changed it) and the access code, then select **Start LAN test**.
+3. Select **Stop server** on the first computer when you are done. A wrong access code is refused, and after ten wrong codes in a minute that computer has to wait.
+
+Download is data sent from the other end to this computer; upload is the reverse. Both directions use several connections at once (**Connections**, 4 by default) for **Seconds each way** (10 by default, 3 to 30). The first moments of each direction are left out of the result, because a new connection starts slowly. **Latency while downloading** and **while uploading** show how much the latency grows when the link is busy: a large increase points to an overloaded router or link (bufferbloat).
+
+The test moves real data, about 250 MB at 100 Mbps with the default settings and more on faster connections, so avoid it on metered connections. Results depend on Wi-Fi, other traffic, VPNs and the far end; on a fast LAN a computer's own disk, CPU or network adapter can be the limit. **Copy result** copies a short summary. The history lists the tests of this session only and is not saved.
+
 ## Other diagnostics
-Network discovery, SMTP test and Packet capture have their own entries. Adapters, routes, ARP, connections, Wi-Fi and the Hosts file are tabs in **Local network**. Network tests operate only on networks and equipment you are authorized to inspect.
+Network discovery, SMTP test, Packet capture and Speed test have their own entries. Adapters, routes, ARP, connections, Wi-Fi and the Hosts file are tabs in **Local network**. Network tests operate only on networks and equipment you are authorized to inspect.
 
 ## Safety
 Review the chosen target, scope and options before starting any scans. A timeout or an unanswered probe does not by itself prove the device is down. See [Network configuration](network-config.md) for protected system changes.

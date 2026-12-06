@@ -73,3 +73,84 @@ test('network-only worker size extension never raises Prism or formatting limits
  await w.onmessage({data:{id:2,action:'highlight',language:'javascript',text}});assert.match(reply.error,/250,000/);
  await w.onmessage({data:{id:3,action:'format',language:'network',text}});assert.match(reply.error,/250,000/);
 });
+// A decoded SonicOS settings export, made up for the test (documentation addresses only).
+const sonicExport=['checksumVersion=1','buildNum=7.1.0-0000-R0000','shortProdName=TZ%20Lab','userIV=0011223344556677','passwordUniqueNum=0',
+ 'addrObjId_0=Lab%20Host','addrObjIdDisp_0=Lab%20Host','addrObjType_0=1','addrObjZone_0=LAN','addrObjIp1_0=192.0.2.10','addrObjIp2_0=255.255.255.255',
+ 'addrObjIp1VN_0_1=2001:db8::10','iface_name_0=X0','iface_lan_ip_0=192.0.2.1','smtpServerAuthPassword=123456','snmp_GetCommunity=synthetic',
+ 'tsAgentsAllowSvcBypass=on','prefs_color_0=#00ff00','emptyValue=','schedObjDaysOfWeek_0=0,1,2'].join('\n')+'\n';
+test('a decoded SonicOS settings export is recognized by its keys whatever the file is called',()=>{
+ for(const name of ['sonicwall.exp','sample.txt','sample.ini','sample.properties','sample.json','source.js','hosts','noextension','sample.cfg'])assert.equal(language.detect(name,sonicExport),'network-sonicos-exp',name);
+ assert.equal(api.detect(sonicExport),'network-sonicos-exp');assert.equal(language.valid('network-sonicos-exp'),'network-sonicos-exp');assert.equal(language.label('network-sonicos-exp'),'SonicWall SonicOS settings export');
+ const rows=sonicExport.trim().split('\n');
+ assert.equal(language.detect('a.txt',rows.join('&')+'&&'),'network-sonicos-exp','decoded pairs still joined by &');
+ assert.equal(language.detect('a.txt',[...rows].sort().join('\r\n')),'network-sonicos-exp','sorted, CRLF');
+ assert.equal(language.detect('a.txt',unescape(sonicExport)),'network-sonicos-exp','URL-decoded values');
+ assert.equal(language.detect('a.txt','﻿'+sonicExport),'network-sonicos-exp');
+ const sortedHead=['addrObjId_0=A','addrObjIdDisp_0=A','addrObjType_0=1','addrObjZone_0=LAN','addrObjId_1=B','addrObjIdDisp_1=B','addrObjType_1=1','addrObjZone_1=LAN'].join('\n');
+ assert.equal(api.settingsExport(sortedHead),'network-sonicos-exp','four keys of one family');
+});
+test('ordinary key=value files and mentions of SonicOS keys are not a SonicOS export',()=>{
+ const ini=Array.from({length:20},(_,i)=>'name'+i+'=value'+i).join('\n');
+ for(const text of [ini,ini+'\nshortProdName=x',ini+'\naddrObjId_0=x\naddrObjType_0=1','checksumVersion=1\nshortProdName=x\naddrObjId_0=x','# checksumVersion=1\n# shortProdName=x\n'+'text line\n'.repeat(10),'checksumVersion=1\nshortProdName=x\n'+'not a pair\n'.repeat(10),'\0'+sonicExport])assert.equal(api.settingsExport(text),'',JSON.stringify(text.slice(0,40)));
+ assert.equal(language.detect('sample.ini',ini),'ini');assert.equal(language.detect('settings.properties',ini),'properties');
+ const code='const checksumVersion=1;\nconst shortProdName="x";\n'.repeat(6);assert.equal(language.detect('source.js',code),'javascript');
+});
+test('SonicOS export highlighting: keys, indexes, numbers, escapes and opaque secrets, exact text',()=>{
+ const html=api.highlight(sonicExport,'network-sonicos-exp');assert.equal(unpaint(html),sonicExport);
+ const row=key=>html.split('\n').find(line=>unpaint(line).startsWith(key+'='));
+ assert.equal(row('shortProdName'),'<span class="nt-ed-property">shortProdName</span>=<span class="nt-ed-string">TZ</span><span class="nt-ed-punctuation">%20</span><span class="nt-ed-string">Lab</span>');
+ assert.equal(row('addrObjIp1VN_0_1'),'<span class="nt-ed-property">addrObjIp1VN</span>_<span class="nt-ed-number">0</span>_<span class="nt-ed-number">1</span>=<span class="nt-ed-number">2001:db8::10</span>');
+ assert.match(row('addrObjIp1_0'),/nt-ed-number">192\.0\.2\.10</);assert.match(row('prefs_color_0'),/nt-ed-number">#00ff00</);assert.match(row('schedObjDaysOfWeek_0'),/nt-ed-number">0,1,2</);
+ assert.match(row('smtpServerAuthPassword'),/nt-ed-string">123456</,'a numeric secret is one opaque run');assert.match(row('snmp_GetCommunity'),/nt-ed-string">synthetic</);
+ assert.match(row('tsAgentsAllowSvcBypass'),/nt-ed-keyword">on</,'Bypass is not a password');
+ assert.equal(row('emptyValue'),'<span class="nt-ed-property">emptyValue</span>=');
+ const joined=sonicExport.trim().split('\n').slice(0,3).join('&')+'&&';const painted=api.highlight(joined,'network-sonicos-exp');assert.equal(unpaint(painted),joined);assert.equal((painted.match(/nt-ed-property/g)||[]).length,3);assert(!painted.includes('nt-ed-operator')&&!painted.includes('">&amp;</span>'),'= and & cost no span');
+ const hostile='addrObjId_0=<img src=x onerror=alert(1)>&"\r\nkey=a&b=c\r';const safe=api.highlight(hostile,'network-sonicos-exp');assert.equal(unpaint(safe),hostile);assert(!safe.includes('<img'));
+ assert.equal(language.formatKind('network-sonicos-exp'),'');assert.equal(language.commentStyle('network-sonicos-exp'),null);
+});
+test('a one-line export up to the page-held size keeps its colours (span budget)',()=>{
+ let text='checksumVersion=1&shortProdName=TZ%20Lab';for(let i=0;text.length<512*1024;i++)text+='&addrObjId_'+i+'=Lab%20Host%20'+i+'&addrObjIp1_'+i+'=192.0.2.'+(i%250);
+ text=text.slice(0,512*1024);assert.equal(api.detect(text),'network-sonicos-exp');const result=api.paint(text,'network-sonicos-exp');assert(!result.limited,result.reason);assert.equal(unpaint(result.html),text);
+});
+test('a one-line export with escapes in every value keeps its colours up to 512 KiB',()=>{
+ let text='checksumVersion=1&shortProdName=TZ%20Lab';for(let i=0;text.length<512*1024;i++)text+='&addrObjId_'+i+'=%22Lab%20Host%20'+i+'%22%2C%20x%3Dy&svcObjId_'+i+'=A%20B%20C%20D';
+ text=text.slice(0,512*1024);const result=api.paint(text,'network-sonicos-exp');assert(!result.limited,result.reason);assert.equal(unpaint(result.html),text);
+ assert(api.paint('set x 1\n'.repeat(80000),'network-fortios').limited,'other network formats keep their span budget');
+});
+test('an export that starts with blank or space-only lines is still recognized',()=>{
+ for(const lead of ['\n','\r\n\r\n','  \t\n','\uFEFF \n'])assert.equal(api.settingsExport(lead+sonicExport),'network-sonicos-exp',JSON.stringify(lead));
+});
+test('detection rejects other files at once and remembers its answer',()=>{
+ const code='const a = 1;\n'.repeat(5000);let start=performance.now();for(let i=0;i<200;i++)api.settingsExport(code+i);assert(performance.now()-start<200,'quick rejection');
+ const props=Array.from({length:3000},(_,i)=>'key_'+i+'=value'+i).join('\n');api.settingsExport(props);start=performance.now();for(let i=0;i<1000;i++)assert.equal(api.settingsExport(props),'');assert(performance.now()-start<100,'remembered');
+});
+test('a long SonicOS export paints quickly and the worker colours it',async()=>{
+ const body=Array.from({length:12000},(_,i)=>'addrObjId_'+i+'=Host%20'+i+'\naddrObjIp1_'+i+'=192.0.2.'+(i%250)).join('\n'),text=sonicExport+body;
+ const start=performance.now(),slice=text.slice(0,200000),result=api.paint(slice,'network-sonicos-exp');assert(!result.limited);assert.equal(unpaint(result.html),slice);assert(performance.now()-start<1000);
+ let reply;const w={};w.self=w;w.postMessage=x=>reply=x;vm.createContext(w);w.importScripts=(...names)=>names.forEach(name=>vm.runInContext(read(name),w,{filename:name}));vm.runInContext(read('editor-language-worker.js'),w);
+ await w.onmessage({data:{id:1,action:'highlight',language:'network-sonicos-exp',text:sonicExport}});assert.equal(unpaint(reply.html),sonicExport);assert.match(reply.html,/nt-ed-property/);
+ assert.equal(language.detect('large.txt',text),'network-sonicos-exp');
+});
+test('a captured CLI session colours commands, show output tables and the configuration after them',()=>{
+ const text='LAB-SW# sh ip\n IP Routing : Enabled \n\n  VLAN         | IP Address      Std\n  ------------ + --------------- ---\n  DEFAULT_VLAN | 192.0.2.2        No\nsh int brie\n  Port     | Status\n  -------- + ------\n  A1-Trk2  | Down\n  A2       | Up\nsh run\nRunning configuration:\n; J9999A Configuration Editor; Created on release #KB.16.11\nmodule 1 type j9999a\nvlan 5\n   untagged A5-A24,Trk1\n   exit\n';
+ assert.equal(api.detect(text),'network-aruba-switch');const html=api.highlight(text,'network-aruba-switch');assert.equal(unpaint(html),text);
+ const has=(kind,s)=>assert(html.includes('<span class="nt-ed-'+kind+'">'+s.replace(/&/g,'&amp;')+'</span>'),kind+' '+s);
+ has('property','LAB-SW#');has('keyword','sh ip');has('property','IP Routing');has('string','Enabled');has('property','VLAN         | IP Address      Std');has('comment','  ------------ + --------------- ---');
+ has('variable','DEFAULT_VLAN');has('number','192.0.2.2');has('comment','No');has('variable','A1-Trk2');has('comment','Down');has('string','Up');
+ has('keyword','sh run');has('comment','Running configuration:');has('keyword','module');has('keyword','untagged');has('variable','A5-A24,Trk1');
+ // Output words are not commands, and configuration values are not states.
+ assert(!html.includes('nt-ed-keyword">Port'));assert(!/nt-ed-(?:string|comment)">(?:up|no)</.test(api.highlight('vlan 5\n   no ip address\n','network-aruba-switch').replace('nt-ed-keyword">no<','')));
+});
+test('a view that starts below a show command colours its rows as that output (context lines)',()=>{
+ let text='hostname "LAB-SW"\nvlan 5\n   exit\nsh int brie\n  Port     | Status\n  -------- + ------\n';for(let i=1;i<=50;i++)text+='  A'+i+'       | Down\n';
+ const lines=text.split('\n'),row=40,at=lines.slice(0,row).join('\n').length+1,visible=lines.slice(row).join('\n');
+ assert(!api.paint(visible,'network-aruba-switch').html.includes('nt-ed-variable'),'without context the rows look like configuration');
+ const from=api.contextStart(text,at);assert.equal(text.slice(from,from+11),'sh int brie');
+ const before=text.slice(from,at),context=before.split('\n').length-1,html=api.paint(before+visible,'network-aruba-switch',{context}).html;
+ assert.equal(unpaint(html),visible);assert(html.startsWith('  <span class="nt-ed-variable">A35</span>'),html.slice(0,80));
+ // No resync line above: the start of the document; none within the limit: no context.
+ assert.equal(api.contextStart('vlan 5\n   exit\nx\n',15),0);assert.equal(api.contextStart('a\nb\nc\n',6,1),6);
+ // XML and exports drop the context lines; the limited fallback too.
+ assert.equal(unpaint(api.paint('a\nb\n<x/>','network-panos-xml',{context:2}).html),'<x/>');
+ const dense='sh x\n'+'1 2 3 4 5 6 7 8 9 10\n'.repeat(12000),cut=api.paint(dense,'network-aruba-switch',{context:1});assert(cut.limited);assert.equal(unpaint(cut.html),dense.slice(5));
+});

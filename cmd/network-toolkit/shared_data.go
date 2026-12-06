@@ -98,9 +98,11 @@ var sharedDataKeys = []sharedKey{
 	// Appearance of every app.
 	{Name: "theme", Kind: sharedValue, Live: true},
 	{Name: "accentColor", Kind: sharedValue, Live: true},
+	{Name: "uiScale", Kind: sharedValue, Live: true},              // interface size: "auto" or a percentage (internal/desktop/ui_scale.go)
 	{Name: "colorPickerPreferences", Kind: sharedMap, Live: true}, // recent and saved colors
 	{Name: "diagnosticColors", Kind: sharedMap, Live: true},       // good / warning / bad colors
 	{Name: "resultTimePreferences", Kind: sharedMap},              // 12/24-hour clock and time zone
+	{Name: "interfaceMode", Kind: sharedValue},                    // Windows main window: "native" (default) or "classic" (native_window_windows.go)
 
 	// Terminal settings (Appearance, Features, Mouse & keyboard, confirmations).
 	{Name: "terminalAppearance", Kind: sharedMap, Live: true},
@@ -150,7 +152,7 @@ var perWindowStateKeys = []string{
 	"transferServerSidebar", "graphWorkspacePreferences", "packetGraphPreferences",
 	// Work in progress: form drafts, inputs, current filters and searches.
 	"terminalConnection", "remoteBrowserSettings", "forms", "target", "networkRange", "networkRangeCleared", "networkAdapter",
-	"diagnosticSource", "reportLabel", "reportNotes", "subnetInput", "subnetPrefix", "subnetCompare", "bandwidth", "macInput",
+	"diagnosticSource", "reportLabel", "reportNotes", "subnetInput", "subnetPrefix", "subnetCompare", "bandwidth", "speedTest", "macInput",
 	"listPreferences", "resultFilters", "graphTimeRange",
 	// Per-app bookkeeping: welcome shown, update reminders, one-time upgrades.
 	"firstLaunchWelcomeSeen", "appUpdatePreferences", "discoveryWorkflowVersion", "hostnameColumnsVersion",

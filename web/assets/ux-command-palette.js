@@ -6,7 +6,7 @@ const doc=root.document;if(!doc)return;
 const toolGroups={overview:'Home',profiles:'Home',reports:'Home',
  quick:'Diagnose',ping:'Diagnose',trace:'Diagnose',dns:'Diagnose',smtp:'Diagnose',
  tcp:'Diagnose',http:'Diagnose',tls:'Diagnose',identify:'Diagnose',discover:'Diagnose',
- monitor:'Diagnose',capture:'Diagnose',terminal:'Connect',wol:'Connect',
+ monitor:'Diagnose',capture:'Diagnose',speedtest:'Diagnose',terminal:'Connect',wol:'Connect',
  sftp:'Transfer',ftp:'Transfer',tftp:'Transfer',
  local:'Configure',hosts:'Configure',subnet:'Configure',editor:'Configure'};
 const navGroup=id=>['quick','ping','trace','dns','tcp','monitor','identify'].includes(id)?'target':['http','tls'].includes(id)?'web':['sftp','ftp','tftp'].includes(id)?'transfer':id==='hosts'?'local':id;
@@ -48,6 +48,12 @@ function buttons(){
 // (standalone-apps.js). Opening "the tool" does nothing there, so tool entries
 // and former tool names are left out; the main window is unchanged.
 const standalone=()=>root.NetworkToolkitStandalone?.mode?.()?root.NetworkToolkitStandalone:null;
+// Opens a panel of the editor sidebar and puts the keyboard on its rail tab.
+// A tab turned off in More → View is turned back on (selectPanel).
+function showEditorSidebar(name){
+ root.NetworkToolkitEditorFiles?.selectPanel?.(name);
+ doc.querySelector('#networkToolkitFileEditor [data-editor-files-panel="'+name+'"]')?.focus({preventScroll:true});
+}
 function catalog(){
  const app=standalone();
  const tools=app?[]:[...doc.querySelectorAll('#navigation button[data-page]')].filter(btn=>allowedTool(btn.dataset.page)).map(btn=>{
@@ -88,6 +94,42 @@ function catalog(){
    const btn=doc.querySelector('.nt-editor-tab [data-ed-tab-actions]');if(btn)btn.click();
   }}
  );
+ // The Text Editor's text tools (editor-text-tools.js), while it shows a
+ // document: the main window's editor, detached editor windows and the
+ // standalone Text Editor. The standalone Terminal shows no editor.
+ const editor=root.NetworkToolkitFileEditor,textTools=root.NTKEditorTextTools,editorShown=doc.getElementById('networkToolkitFileEditor');
+ // The Find window (editor-find.js), its results panel and bookmarks.
+ const find=editor?.find;
+ if(allowedTool('editor')&&find&&editor?.active&&editorShown&&!editorShown.hidden&&standalone()?.mode?.()!=='terminal')global.push(
+  {id:'editor-find',label:'Find…',group:'Text Editor',shortcut:'Ctrl+F',keywords:'search text find next count find all',run:()=>void find.open('find')},
+  {id:'editor-replace',label:'Replace…',group:'Text Editor',shortcut:'Ctrl+H',keywords:'search and replace all in all opened documents',run:()=>void find.open('replace')},
+  {id:'editor-mark',label:'Mark…',group:'Text Editor',shortcut:'Ctrl+M',keywords:'mark all highlight bookmark line copy marked text',run:()=>void find.open('mark')},
+  {id:'editor-find-next',label:'Find next',group:'Text Editor',shortcut:'F3',keywords:'search again',run:()=>void find.findNext(false)},
+  {id:'editor-find-previous',label:'Find previous',group:'Text Editor',shortcut:'Shift+F3',keywords:'search again backward',run:()=>void find.findNext(true)},
+  {id:'editor-search-results',label:'Show or hide search results',group:'Text Editor',keywords:'find all results panel',run:()=>find.showResults()},
+  {id:'editor-bookmark',label:'Bookmark this line',group:'Text Editor',shortcut:'Ctrl+F2',keywords:'toggle bookmark remove',run:()=>find.toggleBookmark()},
+  {id:'editor-next-bookmark',label:'Next bookmark',group:'Text Editor',shortcut:'F2',keywords:'go to bookmark',run:()=>void find.nextBookmark(false)},
+  {id:'editor-previous-bookmark',label:'Previous bookmark',group:'Text Editor',shortcut:'Shift+F2',keywords:'go to bookmark',run:()=>void find.nextBookmark(true)}
+ );
+ if(allowedTool('editor')&&textTools&&editor?.active&&editorShown&&!editorShown.hidden&&standalone()?.mode?.()!=='terminal')for(const tool of textTools.TOOLS){
+  const group=textTools.GROUPS.find(entry=>entry.id===tool.group);
+  global.push({id:'text-tool-'+tool.id,label:'Text tools: '+tool.label.replace(/…$/,''),group:'Text Editor',shortcut:tool.shortcut||'',keywords:(group?.label||'')+' '+tool.description,run:()=>void editor.textMenu?.run(tool.id)});
+ }
+ // The Document Map and the Document List, while the editor is shown. The
+ // standalone Terminal's palette lists terminal commands only.
+ if(allowedTool('editor')&&editor?.toggleDocumentMap&&editorShown&&!editorShown.hidden&&standalone()?.mode?.()!=='terminal')global.push(
+  {id:'document-map',label:'Show or hide the document map',group:'Text Editor',keywords:'minimap overview miniature navigate scroll view',run:()=>editor.toggleDocumentMap()},
+  // Document list in More → View: Docs on the sidebar rail or not. Turning it
+  // on shows the list with the keyboard on the active document.
+  {id:'document-list',label:'Show or hide the document list',group:'Text Editor',keywords:'docs open documents tabs rail sidebar view more',run:()=>editor.toggleSidebarPanel?.('documents',{focus:true})},
+  // The editor sidebar opens from its rail (Docs, Connect, Files); the
+  // toolbar has no Files button. Each of these turns its tab back on if it
+  // was off in More → View.
+  {id:'editor-documents',label:'Show the documents sidebar',group:'Text Editor',keywords:'docs document list open documents tabs switch',run:()=>root.NetworkToolkitEditorFiles?.showDocuments?.(true,{focus:true})},
+  {id:'editor-files',label:'Show the files sidebar',group:'Text Editor',keywords:'file browser explorer local folders drives sftp ftp remote open',run:()=>showEditorSidebar('files')},
+  {id:'editor-connect',label:'Show the connections sidebar',group:'Text Editor',keywords:'connect sftp ftp ftps ssh session saved remote',run:()=>showEditorSidebar('connections')},
+  {id:'editor-sidebar',label:'Show or hide the editor sidebar',group:'Text Editor',keywords:'files connect docs documents panel rail',run:()=>root.NetworkToolkitEditorFiles?.toggle?.(editorShown)}
+ );
  return [...tools,...(app?app.commands(global):global),...buttons()];
 }
 function rank(item,words){
@@ -126,10 +168,22 @@ function highlight(){
 function helpText(){
  const all=[['Application','Ctrl+Shift+P','Search tools and commands'],['Application','F1','Open this help sheet'],['Application','Ctrl+Shift+T','Reopen an eligible recently closed tab'],
  ['Text Editor','Ctrl+N','New document'],['Text Editor','Alt+Shift+Left / Right','Reorder a document tab'],
+ ['Text Editor','Ctrl+F / Ctrl+H / Ctrl+M','Open the Find window on Find, Replace or Mark'],
+ ['Text Editor','F3 / Shift+F3','Find the next / previous match'],
+ ['Text Editor','Ctrl+F2','Bookmark the line of the cursor, or remove its bookmark'],
+ ['Text Editor','F2 / Shift+F2','Go to the next / previous bookmark'],
  ['Text Editor','Shift+F10','Open the document tab menu'],
+ ['Text Editor','Ctrl+Shift+U / Ctrl+U','Change the selection or the document to UPPERCASE / lowercase'],
+ ['Text Editor','Ctrl+J / Ctrl+Shift+L','Join lines / Split lines at a text'],
+ ['Text Editor','Ctrl+Shift+B','Base64 decode the selection or the document'],
+ ['Text Editor','More > Document map','Show a miniature of the whole document at the right edge; click or drag in it to move. Drag its left edge to widen it: wide enough, a short document shows its text'],
+ ['Text Editor','Documents (sidebar)','List the open documents; Up / Down and Enter switch, Shift+F10 opens the tab menu'],
+ ['Text Editor','More > Document list / Connections / Files','Show or remove Docs, Connect or Files on the sidebar rail; with all three off there is no sidebar'],
+ ['Text Editor','Docs / Connect / Files (sidebar rail)','Open that panel of the editor sidebar; the open one closes the sidebar. Up / Down move between them'],
+ ['Text Editor','More > Toolbar buttons','Show the toolbar buttons as icons or as text'],
  ['Terminal','Alt+Shift+Left / Right','Reorder a terminal tab'],
  ['Terminal','Shift+F10','Open the terminal tab menu'],
- ['Terminal','Ctrl+Shift+F','Find in terminal output'],
+ ['Terminal','Ctrl+Shift+F','Show or hide Find in terminal output'],
  ['File browser','F2','Rename selected file'],['File browser','Ctrl / Shift+click','Select multiple files'],
  ['Panels','Enter or Space on divider','Collapse or restore a sidebar'],
  ['Panels','Arrow keys on divider','Resize a panel']];

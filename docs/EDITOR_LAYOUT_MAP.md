@@ -72,10 +72,12 @@ Checks workflow prepares that baseline and runs the new gate. It covers:
 - Existing editor gates retain first-paste creation, saved disclosure preferences,
   source/save conflicts, close consent, history, tabs, failed launches and transfers.
 - Elements restyled per line Chromium inserts into a comparison editor (traced
-  24-line fill; median at most 150). A bare `div` subject after `:has()` once made
-  it ~600 and each 600-line fill ~20 s, the action limit (intermittent failure
-  until 2026-11-13; see the `:has()` rule in AGENTS.md). The results record both
-  fill times (`comparisonFillMs`).
+  24-line fill; median at most 150). The removed bare `div` subject after `:has()`
+  caused hundreds of unnecessary restyles per line; see the `:has()` rule in
+  AGENTS.md. Run `node scripts/editor-layout-map.browser.cjs --restyle-only`
+  for the focused guard without the baseline/layout cases. The complete fixture
+  retains trusted clipboard paste for its larger comparison setup and records
+  those times separately (`comparisonPasteMs`).
 
 Measured visible document heights at 1440×1000 (CSS px, dark; light also passes):
 

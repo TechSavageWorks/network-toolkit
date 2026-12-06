@@ -121,10 +121,84 @@ func (f *mixedFile) bulk(from, to int, text string) {
 	f.call(map[string]any{"action": "edit-commit", "requestId": id})
 }
 
+// textTool runs a text tool of the Tools menu in the engine and waits for it
+// (editor_text_tools.go). from == to means the whole document.
+func (f *mixedFile) textTool(id string, options map[string]any, from, to int) map[string]any {
+	f.t.Helper()
+	state := f.toolState(id, options, from, to)
+	if state["state"] == "failed" {
+		f.t.Fatalf("%s: %v", id, state["error"])
+	}
+	return state
+}
+
+// toolState runs a text tool and returns how it ended, failed or done.
+func (f *mixedFile) toolState(id string, options map[string]any, from, to any) map[string]any {
+	f.t.Helper()
+	started := f.call(map[string]any{"action": "tool-start", "revision": f.revision, "tool": id, "options": options, "from": from, "to": to})
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		state := f.call(map[string]any{"action": "tool-status", "job": started["job"]})
+		if state["state"] != "running" {
+			return state
+		}
+		if time.Now().After(deadline) {
+			f.t.Fatalf("%s did not finish", id)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// findReplace is Replace All of the Find window (editor_find.go): a
+// background job over the range within (nil: the whole document).
+func (f *mixedFile) findReplace(search map[string]any, replacement string, within []int64) map[string]any {
+	f.t.Helper()
+	body := map[string]any{"action": "find-start", "kind": "replace", "revision": f.revision, "search": search, "replacement": replacement}
+	if within != nil {
+		body["within"] = within
+	}
+	started := f.call(body)
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		r := editorHTTP(f.a, f.a.token, "/api/editor-views/find", map[string]any{"action": "status", "job": started["job"]})
+		var state map[string]any
+		json.Unmarshal(r.Body.Bytes(), &state)
+		switch state["state"] {
+		case "done":
+			if meta, _ := state["metadata"].(map[string]any); meta != nil {
+				f.revision = uint64(meta["revision"].(float64))
+			}
+			return state
+		case "failed":
+			f.t.Fatalf("Replace All: %v", state["error"])
+		}
+		if time.Now().After(deadline) {
+			f.t.Fatal("Replace All did not finish")
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+}
+
+// decodeBefore is the page's Decode the part before it: the decoder over
+// [from, to) stops at a character it does not decode, and runs again over
+// the range its failure names.
+func (f *mixedFile) decodeBefore(id string, from, to int) {
+	f.t.Helper()
+	state := f.toolState(id, nil, from, to)
+	partial, _ := state["partial"].(map[string]any)
+	if state["state"] != "failed" || partial == nil {
+		f.t.Fatalf("%s offered no part before the problem: %v", id, state)
+	}
+	if state = f.toolState(id, nil, partial["from"], partial["to"]); state["state"] != "done" {
+		f.t.Fatalf("%s of the part before: %v", id, state)
+	}
+}
+
 // The commands of the page that rewrite a range (web/assets/file-editor.js
-// transformDiskSelection, the disk view's replace, Replace All, Convert text,
-// insert from the Terminal) reach the engine as one of three requests: an
-// edit of the range, a bulk edit of the range, or replace-all. Each row is
+// transformDiskSelection, the disk view's replace, Replace All, insert from
+// the Terminal, the text tools of the Tools menu) reach the engine as one of
+// four requests: an edit of the range, a bulk edit of the range,
+// replace-all, or a text tool (tool-start). Each row is
 // one command on a file whose five lines end CRLF, LF, CR, CRLF, CRLF; the
 // saved bytes show which endings it kept.
 func TestEditorRangeCommandsKeepMixedLineEndings(t *testing.T) {
@@ -159,9 +233,51 @@ func TestEditorRangeCommandsKeepMixedLineEndings(t *testing.T) {
 		{"Paste over the whole document, other lines: all of it is new text", func(f *mixedFile) { f.edit(0, 24, "x\ny\n") }, "x\r\ny\r\n"},
 		{"A large paste over lines (bulk edit), as many lines", func(f *mixedFile) { f.bulk(4, 18, "TWO\nTHREE\nFOUR") }, "one\r\nTWO\nTHREE\rFOUR\r\nfive\r\n"},
 		{"A large paste (bulk edit) of more lines: the pasted lines are new text", func(f *mixedFile) { f.bulk(4, 18, "a\nb\nc\nd") }, "one\r\na\r\nb\r\nc\r\nd\r\nfive\r\n"},
+		// The Tools menu (editor_text_tools.go): a tool keeps what it does
+		// not change, so the lines it leaves keep their endings.
+		{"Tools: UPPERCASE of a selection across lines", func(f *mixedFile) { f.textTool("upper", nil, 4, 18) }, "one\r\nTWO\nTHREE\rFOUR\r\nfive\r\n"},
+		{"Tools: Title Case of the whole document", func(f *mixedFile) { f.textTool("title", nil, 0, 0) }, "One\r\nTwo\nThree\rFour\r\nFive\r\n"},
+		{"Tools: Sort A→Z, each place keeps its ending", func(f *mixedFile) { f.textTool("sort-asc", nil, 4, 18) }, "one\r\nfour\nthree\rtwo\r\nfive\r\n"},
+		{"Tools: Reverse line order, each place keeps its ending", func(f *mixedFile) { f.textTool("reverse", nil, 6, 16) }, "one\r\nfour\nthree\rtwo\r\nfive\r\n"},
+		{"Tools: Trim trailing spaces with nothing to trim", func(f *mixedFile) { f.textTool("trim-trailing", nil, 0, 0) }, raw},
+		{"Tools: Remove duplicate lines with none to remove", func(f *mixedFile) { f.textTool("dedupe", nil, 0, 0) }, raw},
+		{"Tools: Split at text, the new line break is new text", func(f *mixedFile) {
+			f.textTool("split", map[string]any{"separator": "h"}, 4, 18)
+		}, "one\r\ntwo\nt\r\nree\rfour\r\nfive\r\n"},
+		{"Tools: Join lines, only the joined breaks go", func(f *mixedFile) {
+			f.textTool("join", map[string]any{"separator": " "}, 4, 18)
+		}, "one\r\ntwo three four\r\nfive\r\n"},
+		{"Tools: Base64 encode of a selection (one line for two)", func(f *mixedFile) { f.textTool("base64-encode", nil, 4, 13) }, "one\r\ndHdvCnRocmVl\rfour\r\nfive\r\n"},
+		{"Tools: Tabs to spaces with no tabs", func(f *mixedFile) { f.textTool("tabs-to-spaces", map[string]any{"indent": 4}, 0, 0) }, raw},
+		// The Find window (editor_find.go): Replace All in the background,
+		// of the whole document or "In selection".
+		{"Find window: Replace All of the document", func(f *mixedFile) {
+			f.findReplace(map[string]any{"query": "t", "matchCase": true}, "T", nil)
+		}, "one\r\nTwo\nThree\rfour\r\nfive\r\n"},
+		{"Find window: Replace All in selection, lines two to four", func(f *mixedFile) {
+			f.findReplace(map[string]any{"query": "o", "matchCase": true}, "0", []int64{4, 18})
+		}, "one\r\ntw0\nthree\rf0ur\r\nfive\r\n"},
+		{"Find window: Replace All in selection with a regular expression at each line start", func(f *mixedFile) {
+			f.findReplace(map[string]any{"query": "^", "regex": true}, "# ", []int64{4, 18})
+		}, "one\r\n# two\n# three\r# four\r\nfive\r\n"},
+		{"Find window: Replace All in selection that joins lines (. matches newline)", func(f *mixedFile) {
+			f.findReplace(map[string]any{"query": `o.t`, "regex": true, "dotAll": true}, "o t", []int64{4, 18})
+		}, "one\r\ntwo three\rfour\r\nfive\r\n"},
+		// Decode the part before it: Base64 over two lines up to the "&&"; the
+		// line break inside the decoded part goes, the "&&" keeps its CR.
+		{"Tools: Base64 decode of the part before a character that is not Base64", func(f *mixedFile) { f.decodeBefore("base64-decode", 4, 15) }, "one\r\nhello!&&\rfour\r\nfive\r\n"},
+	}
+	// Rows that need other text, with the same line endings.
+	files := map[string]string{
+		// Lines two and three hold "aGVs" and "bG8h&&" (hello!).
+		"Tools: Base64 decode of the part before a character that is not Base64": "one\r\naGVs\nbG8h&&\rfour\r\nfive\r\n",
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			raw := raw
+			if file, ok := files[c.name]; ok {
+				raw = file
+			}
 			f := openMixed(t, raw)
 			c.run(f)
 			shown := f.text()

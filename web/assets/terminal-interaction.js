@@ -50,6 +50,9 @@
       copyOnClick:v.copyOnClick !== false,
       pasteReview:v.pasteReview !== false,
       pasteIncludeCommands:v.pasteIncludeCommands === true,
+      // Off unless chosen (owner request after v1.21.79): the user's own
+      // multiline paste ends with Enter so its last command runs.
+      pasteAddEnter:v.pasteAddEnter === true,
       autoPager:v.autoPager !== false,
       pagerKey:['auto','space','enter'].includes(v.pagerKey) ? v.pagerKey : 'auto',
       rightClick:v.rightClick === 'menu' ? 'menu' : 'paste',
@@ -95,25 +98,61 @@
     const breaks = text.match(/\r\n|\r|\n/g) || [];
     return {bytes:byteLength(text),breaks:breaks.length,lines:breaks.length + 1,trailing:/[\r\n]$/.test(text)};
   }
+  // Terminal paste and the command bar share delivery uncertainty. Closing a
+  // dialog or using the other input surface must not submit an unknown start twice.
+  function pasteStartState(targets) {
+    let pending=false, uncertain=false;
+    for(const target of targets||[]){const start=target&&pasteStarts.get(target.id);if(start&&start.generation===target.generation){pending=pending||!!start.pending;uncertain=uncertain||!!start.uncertain;}}
+    return {pending,uncertain};
+  }
+  function beginPasteStart(targets) {
+    const seen=new Set();
+    if(!Array.isArray(targets)||!targets.length)return null;
+    for(const target of targets){if(!target?.id||!Number.isSafeInteger(target.generation)||target.generation<=0||seen.has(target.id))return null;seen.add(target.id);}
+    const state=pasteStartState(targets);if(state.pending||state.uncertain)return null;
+    const handle=targets.map(target=>({id:target.id,state:{generation:target.generation,pending:true,uncertain:false}}));
+    for(const item of handle)pasteStarts.set(item.id,item.state);
+    updateReview();return handle;
+  }
+  function endPasteStart(handle,uncertain=false) {
+    for(const item of handle||[]){item.state.pending=false;item.state.uncertain=uncertain;if(!uncertain&&pasteStarts.get(item.id)===item.state)pasteStarts.delete(item.id);}
+    updateReview();
+  }
+  function resolvePasteStart(targets) {
+    if(pasteStartState(targets).pending)return false;
+    for(const target of targets||[]){const start=target&&pasteStarts.get(target.id);if(start&&start.generation===target.generation&&start.uncertain)pasteStarts.delete(target.id);}
+    updateReview();return true;
+  }
   function reviewText() {
     const field = review?.form.querySelector('#terminalPasteText');
     return field ? field.value === review.editorOriginal ? review.original : field.value : '';
   }
   // Paced paste is an explicit command-list operation, never a replacement for
   // bracketed/raw paste into editors, shells or an unfinished command.
-  function pacedPasteReason(token, text, target) {
-    const entry=token?.entry, term=token?.xterm;
-    if (!target || target.id!==token?.id || !Number.isSafeInteger(target.generation)) return 'Waiting for this connection. Reopen paste review when it is ready.';
-    if (entry?.info.type!=='ssh' || !term || term.buffer.active!==term.buffer.normal || term.modes?.bracketedPasteMode) return 'Use raw paste for this terminal mode.';
-    if (entry.inputSending || entry.inputBytes || entry.inputError || entry.renderPendingBytes || term.hasSelection?.()) return 'Finish pending input/output and clear the selection first, or use raw paste.';
-    const b=term.buffer.active, line=b.getLine(b.baseY+b.cursorY)?.translateToString(false)||'';
-    if (!/^[^\r\n]{0,160}[#>$%][ \t]*$/.test(line.slice(0,b.cursorX)) || line.slice(b.cursorX).trim()) return 'Start at an empty command prompt, or use raw paste.';
+  // Keep this grammar and byte bound aligned with internal/macros/paste.go.
+  // A closing bracket alone is not a prompt: ESXi requires user@host and a path.
+  // SSH and serial consoles (serial since 1.21.91: a console at 9600 baud is
+  // where a raw paste most often outruns the device's echo). Telnet stays raw.
+  const PACED_TYPES = ['ssh','serial'];
+  function isPacedPastePrompt(text) {
+    return byteLength(text)<=164 && /^(?:[^\r\n]{0,160}[#>$%][ \t]*|\[[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}@[A-Za-z0-9][A-Za-z0-9_.-]{0,99}:(?:~(?:\/[A-Za-z0-9_ .+@()~/-]*)?|\/[A-Za-z0-9_ .+@()~/-]*)\][ ]*)$/.test(text);
+  }
+  function pacedTextReason(text, minimumLines=2) {
     if (byteLength(text)>65536) return 'Paced paste supports up to 64 KiB; use raw paste or a smaller list.';
     if (/[\x00-\x09\x0b\x0c\x0e-\x1f\x7f-\x9f]/.test(text)) return 'Control characters need raw paste; no commands have been changed.';
     const lines=text.replace(/\r\n?/g,'\n').split('\n');
     if (lines.pop()!=='') return 'End the last command with a line break, or use raw paste without adding Enter.';
-    if (lines.length<2 || lines.length>1024) return 'Paced paste needs 2–1,024 complete lines.';
+    if (lines.length<minimumLines || lines.length>1024) return 'Paced paste needs '+minimumLines+'–1,024 complete lines.';
     return '';
+  }
+  function pacedPasteReason(token, text, target, minimumLines=2) {
+    const entry=token?.entry, term=token?.xterm;
+    if (!target || target.id!==token?.id || !Number.isSafeInteger(target.generation)) return 'Waiting for this connection. Reopen paste review when it is ready.';
+    if (!PACED_TYPES.includes(entry?.info.type) || !term || term.buffer.active!==term.buffer.normal || term.modes?.bracketedPasteMode) return 'Use raw paste for this terminal mode.';
+    if (entry.inputSending || entry.inputBytes || entry.inputError || entry.renderPendingBytes || term.hasSelection?.()) return 'Finish pending input/output and clear the selection first, or use raw paste.';
+    const b=term.buffer.active, line=b.getLine(b.baseY+b.cursorY)?.translateToString(false)||'';
+    if (!isPacedPastePrompt(line.slice(0,b.cursorX)) || line.slice(b.cursorX).trim()) return 'Start at an empty command prompt, or use raw paste.';
+    return pacedTextReason(text,minimumLines);
   }
   function pacedPagerPrefs(entry) {
     const p = root.NetworkToolkitTerminalExtras?.prefs?.(entry) || preferences();
@@ -135,7 +174,7 @@
     const count = review.form.querySelector('#terminalPasteStats');
     const submit = document.querySelector('#terminalPasteConfirm');
     count.textContent = stats.lines + (stats.lines === 1 ? ' line' : ' lines') + ' · ' + stats.breaks + (stats.breaks === 1 ? ' line break' : ' line breaks') + ' · ' + stats.bytes.toLocaleString() + ' bytes' + (stats.trailing ? ' · Ends with a line break' : '');
-    status.textContent = review.invalid ? 'This destination is no longer ready or the focused pane changed. Nothing has been sent. Cancel and paste again in the intended console.' : stats.bytes > MAX_PASTE_BYTES ? 'This paste exceeds the 1 MiB limit. Reduce the text before sending.' : stats.breaks ? 'Line breaks may execute commands on the device. Review or edit every line before sending.' : 'The edited text contains no line breaks. It will be pasted without pressing Enter.';
+    status.textContent = review.invalid ? 'This destination is no longer ready or the focused pane changed. Nothing has been sent. Cancel and paste again in the intended console.' : stats.bytes > MAX_PASTE_BYTES ? 'This paste exceeds the 1 MiB limit. Reduce the text before sending.' : paced && reason ? 'Cannot send lines: ' + reason : stats.breaks ? 'Line breaks may execute commands on the device. Review or edit every line before sending.' : 'The edited text contains no line breaks. It will be pasted without pressing Enter.';
     status.classList.toggle('terminal-paste-invalid', blocked && !!value);
     const hint=review.form.querySelector('#terminalPasteModeHint');
     if(hint)hint.textContent=review.error || (paced ? reason || 'Sends each complete line literally, then waits for a fresh prompt (30-second timeout, 100 ms stable output). Blank lines are kept. '+(pacedPagerNote(review.destination.entry))+' Stop or pause in Runs; stopping cannot undo commands already sent.' : 'Sends all text at once using the original paste behavior. Large command lists may overwhelm a device’s command echo.');
@@ -159,7 +198,9 @@
     review = {destination:token,original:text,editorOriginal:field.value,form,invalid:false,target,pending:false,uncertain:false,error:''};
     form.querySelector('#terminalPasteMode').value=pacedPasteReason(token,text,target)?'raw':'paced';
     updateReview();
-    requestAnimationFrame(()=>{ if (review?.form === form) { field.focus({preventScroll:true}); field.setSelectionRange(0,0); } });
+    // The cursor starts at the end of the pasted text, where a line can be
+    // added (owner request after v1.21.79), and the end is in view.
+    requestAnimationFrame(()=>{ if (review?.form === form) { field.focus({preventScroll:true}); const end=field.value.length; field.setSelectionRange(end,end); field.scrollTop=field.scrollHeight; } });
   }
   function sendPaste(token, text) {
     const start=pasteStarts.get(token?.id),target=root.NetworkToolkitTerminalMacros?.pasteTarget?.(token?.id);
@@ -182,11 +223,21 @@
       binding.nativePaste(text);
     } finally { approvedPaste = false; }
     token.xterm.focus();
+    token.xterm.scrollToBottom?.();
     return true;
   }
-  function acceptText(token, text) {
+  // A multiline paste of the user's own that does not end with a line break
+  // gets one in its own style when End multiline pastes with Enter is on.
+  // Only the user's pastes (Ctrl+V, Shift+Insert, right-click, the menu):
+  // text sent from the Text Editor or another window never gets an Enter.
+  function withFinalEnter(text) {
+    if (typeof text !== 'string' || !preferences().pasteAddEnter || !/[\r\n]/.test(text) || /[\r\n]$/.test(text)) return text;
+    return text + (text.match(/\r\n|\r|\n/)?.[0] || '\n');
+  }
+  function acceptText(token, text, own = false) {
     if (!validDestination(token)) { changedDestination(); return false; }
     if (typeof text !== 'string' || !text) return false;
+    if (own) text = withFinalEnter(text);
     if (review?.form.isConnected) { toast('Finish or cancel the open paste review before pasting again.'); return false; }
     if (byteLength(text) > MAX_PASTE_BYTES) { toast('Paste no more than 1 MiB of text at a time.','error'); return false; }
     if (/[\r\n]/.test(text) && root.NetworkToolkitTerminalExtras.prefs(token.entry).pasteReview || pasteWarnings(text).length) { openReview(token,text); return false; }
@@ -208,7 +259,7 @@
       const text = await navigator.clipboard.readText();
       if (sequence !== pasteSequence) return false;
       if (!validDestination(token)) { changedDestination(); return false; }
-      return acceptText(token,text);
+      return acceptText(token,text,true);
     } catch {
       if (sequence === pasteSequence && validDestination(token)) {
         token.xterm.focus();
@@ -364,7 +415,8 @@
       return false;
     }
     if (primary && event.shiftKey && !event.altKey && key === 'f') {
-      event.preventDefault(); event.stopPropagation(); showTerminalSearch(); return false;
+      // The shortcut toggles like the Find button: it closes Find when it is open.
+      event.preventDefault(); event.stopPropagation(); if (typeof toggleTerminalSearch === 'function') toggleTerminalSearch(); else showTerminalSearch(); return false;
     }
     if (!primary && !event.altKey && !event.isComposing && (['backspace','delete'].includes(key) || Array.from(event.key).length === 1) && root.NetworkToolkitTerminalInput?.selection(entry)) {
       const deleted = root.NetworkToolkitTerminalInput.deleteSelection(entry);
@@ -390,14 +442,14 @@
   }
 
   function settingsHTML() {
-    return '<section id="terminalInteractionSettings" class="terminal-tools-section terminal-interaction-settings"><h3>Mouse and keyboard defaults</h3><div class="terminal-interaction-fields"><label><input type="checkbox" id="terminalCopyOnSelect">Copy selected text automatically</label><label><input type="checkbox" id="terminalCopyOnClick">Click highlighted values to copy</label><label><input type="checkbox" id="terminalPasteReview">Review multiline pastes before sending</label><div class="field"><label for="terminalRightClick">Right-click in the console</label><select id="terminalRightClick"><option value="paste">Paste</option><option value="menu">Context menu</option></select><span class="hint">Shift + right-click temporarily does the opposite.</span></div><div class="field"><label for="terminalCtrlC">Ctrl+C behavior</label><select id="terminalCtrlC"><option value="send">Always send Ctrl+C to the device</option><option value="copy-selection">Copy selection; otherwise send Ctrl+C</option></select></div><label><input type="checkbox" id="terminalAutoPager">Automatically advance known More/pager prompts</label><div class="field"><label for="terminalPagerKey">Pager key</label><select id="terminalPagerKey"><option value="auto">Automatic</option><option value="space">Space</option><option value="enter">Enter</option></select></div></div><fieldset id="terminalPasteWarningSettings" class="terminal-paste-warning-settings"><legend>Warn before pasting</legend>' + PASTE_WARNING_IDS.map(id=>'<label><input type="checkbox" data-terminal-paste-warning="' + id + '">' + esc((root.NetworkToolkitPasteWarnings?.kinds.find(kind=>kind.id === id)?.label) || id) + '</label>').join('') + '<p class="hint">A paste with any of these opens the review first, even on one line. You can still send it.</p></fieldset><p class="terminal-interaction-help">Ctrl+A selects a recognized editable command without its prompt. Ctrl+Shift+C copies. Ctrl+V, Ctrl+Shift+V, and Shift+Insert paste. Ctrl+wheel changes console text size. Single-line pastes go directly to the console unless a paste warning applies. Multiline review is optional and enabled by default. Session controls in the console bar can override Review paste and Auto pager for the focused session.</p><details id="terminalContextMenuSettings"><summary>Choose context-menu tools</summary><div class="terminal-menu-options">' + MENU_ITEMS.map(item=>'<label><input type="checkbox" data-terminal-menu-option="' + item.id + '">' + esc(item.label) + '</label>').join('') + '</div><p class="hint">Mouse and keyboard settings always remain in the menu.</p></details></section>';
+    return '<section id="terminalInteractionSettings" class="terminal-tools-section terminal-interaction-settings"><h3>Mouse and keyboard defaults</h3><div class="terminal-interaction-fields"><label><input type="checkbox" id="terminalCopyOnSelect">Copy selected text automatically</label><label><input type="checkbox" id="terminalCopyOnClick">Click highlighted values to copy</label><label><input type="checkbox" id="terminalPasteReview">Review multiline pastes before sending</label><label><input type="checkbox" id="terminalPasteAddEnter">End multiline pastes with Enter</label><div class="field"><label for="terminalRightClick">Right-click in the console</label><select id="terminalRightClick"><option value="paste">Paste</option><option value="menu">Context menu</option></select><span class="hint">Shift + right-click temporarily does the opposite.</span></div><div class="field"><label for="terminalCtrlC">Ctrl+C behavior</label><select id="terminalCtrlC"><option value="send">Always send Ctrl+C to the device</option><option value="copy-selection">Copy selection; otherwise send Ctrl+C</option></select></div><label><input type="checkbox" id="terminalAutoPager">Automatically advance known More/pager prompts</label><div class="field"><label for="terminalPagerKey">Pager key</label><select id="terminalPagerKey"><option value="auto">Automatic</option><option value="space">Space</option><option value="enter">Enter</option></select></div></div><fieldset id="terminalPasteWarningSettings" class="terminal-paste-warning-settings"><legend>Warn before pasting</legend>' + PASTE_WARNING_IDS.map(id=>'<label><input type="checkbox" data-terminal-paste-warning="' + id + '">' + esc((root.NetworkToolkitPasteWarnings?.kinds.find(kind=>kind.id === id)?.label) || id) + '</label>').join('') + '<p class="hint">A paste with any of these opens the review first, even on one line. You can still send it.</p></fieldset><p class="terminal-interaction-help">Ctrl+A selects a recognized editable command without its prompt. Ctrl+Shift+C copies. Ctrl+V, Ctrl+Shift+V, and Shift+Insert paste. Ctrl+wheel changes console text size. Single-line pastes go directly to the console unless a paste warning applies. End multiline pastes with Enter adds a line break after your own multiline paste when it does not end with one, so its last command runs; text sent from the Text Editor is never changed. Multiline review is optional and enabled by default. Session controls in the console bar can override Review paste and Auto pager for the focused session.</p><details id="terminalContextMenuSettings"><summary>Choose context-menu tools</summary><div class="terminal-menu-options">' + MENU_ITEMS.map(item=>'<label><input type="checkbox" data-terminal-menu-option="' + item.id + '">' + esc(item.label) + '</label>').join('') + '</div><p class="hint">Mouse and keyboard settings always remain in the menu.</p></details></section>';
   }
   function updateSettings() {
     // Terminal settings → Mouse & keyboard (v1.21.11); the Tools panel only without it.
     const panel = document.querySelector('[data-terminal-settings-panel="input"]') || document.querySelector('#terminalToolsPanel');
     if (panel && !document.querySelector('#terminalInteractionSettings')) panel.insertAdjacentHTML('beforeend',settingsHTML());
     const p = preferences();
-    for (const [id,value] of [['terminalCopyOnSelect',p.copyOnSelect],['terminalCopyOnClick',p.copyOnClick],['terminalPasteReview',p.pasteReview],['terminalAutoPager',p.autoPager],['terminalPagerKey',p.pagerKey],['terminalRightClick',p.rightClick],['terminalCtrlC',p.ctrlC]]) {
+    for (const [id,value] of [['terminalCopyOnSelect',p.copyOnSelect],['terminalCopyOnClick',p.copyOnClick],['terminalPasteReview',p.pasteReview],['terminalPasteAddEnter',p.pasteAddEnter],['terminalAutoPager',p.autoPager],['terminalPagerKey',p.pagerKey],['terminalRightClick',p.rightClick],['terminalCtrlC',p.ctrlC]]) {
       const field = document.getElementById(id); if (!field) continue;
       if (field.type === 'checkbox') field.checked = value; else if (document.activeElement !== field) field.value = value;
     }
@@ -410,6 +462,7 @@
     else if (field.id === 'terminalCopyOnClick') p.copyOnClick = field.checked;
     else if (field.id === 'terminalPasteReview') p.pasteReview = field.checked;
     else if (field.id === 'terminalPasteIncludeCommands') p.pasteIncludeCommands = field.checked;
+    else if (field.id === 'terminalPasteAddEnter') p.pasteAddEnter = field.checked;
     else if (field.id === 'terminalAutoPager') p.autoPager = field.checked;
     else if (field.id === 'terminalPagerKey') p.pagerKey = field.value;
     else if (field.id === 'terminalRightClick') p.rightClick = field.value;
@@ -480,7 +533,7 @@
       case 'copy-paste-all': void root.NetworkToolkitTerminalExtras?.copy?.(entry,true,root.NetworkToolkitTerminalExtras.pasteChoice(entry)); break;
       case 'select-all': entry.xterm.selectAll(); if (preferences().copyOnSelect) void copyValue(entry.xterm.getSelection(),{entry,silent:true}); break;
       case 'search': showTerminalSearch(); return;
-      case 'clear': root.NetworkToolkitTerminalExtras.clear(entry); entry.xterm.clear(); entry.outputRevision = (entry.outputRevision || 0) + 1; break;
+      case 'clear': root.NetworkToolkitTerminalExtras.clearScrollback(entry); break;
       case 'export': exportTerminalTranscript(entry); break;
       case 'zoom-in': zoom(1); break;
       case 'zoom-out': zoom(-1); break;
@@ -513,7 +566,7 @@
       const token = native?.destination || destination(entry);
       if (!token || token.entry !== entry || !validDestination(token)) { changedDestination(); return; }
       const text = event.clipboardData?.getData('text/plain');
-      if (typeof text === 'string') acceptText(token,text);
+      if (typeof text === 'string') acceptText(token,text,true);
       else toast('The clipboard did not contain text.');
     },true);
     listen(element,'pointerdown',event=>{
@@ -582,5 +635,5 @@
     }
   }
   function noteInput(entry,data){if(!approvedPaste)root.NetworkToolkitTerminalExtras?.noteManualInput?.(entry,data);}
-  root.NetworkToolkitTerminalInteraction = Object.freeze({init,bind,sync,preferences,safePreferences,paste,pasteText,submitPaste,suppressesInput,copy,copyValue,cancelSelectionCopy,settingsHTML,pasteStats,noteInput});
+  root.NetworkToolkitTerminalInteraction = Object.freeze({init,bind,sync,preferences,safePreferences,withFinalEnter,paste,pasteText,submitPaste,suppressesInput,copy,copyValue,cancelSelectionCopy,settingsHTML,pasteStats,pasteWarnings,isPacedPastePrompt,pacedTextReason,pacedPasteReason,pasteStartState,beginPasteStart,endPasteStart,resolvePasteStart,noteInput});
 })(window);

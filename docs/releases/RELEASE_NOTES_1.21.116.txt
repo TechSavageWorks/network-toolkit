@@ -1,0 +1,14 @@
+Network Toolkit 1.21.116
+
+## What's New
+
+- Copied macro output no longer includes the switch's "-- MORE --" page prompts, and the line after each one starts on its own line with its indentation kept.
+- Select output now highlights the output right in the terminal, including after a macro, instead of opening a window.
+- After Clear scrollback, the next command, typed or run by a macro, now appears right after the prompt instead of near the bottom of the screen.
+
+## Additional Details
+
+- This affects Copy output, Select output, Last batch and Send to Text Editor on HP/Aruba ProCurve switches, which redraw their pager line in place, and Cisco devices, which erase " --More-- " with backspaces.
+- When Select output highlights a batch, the command lines between the outputs are part of the highlight, because the terminal can only highlight one continuous block. Copy output still leaves them out. The window now opens only when the output has left the terminal's history or differs from what the terminal shows.
+- Clear scrollback now removes the scrollback but keeps the visible screen where the device expects it, so the device's own cursor positions still land in the right place.
+- Saved targets, connection profiles, credential vault, macros, unsaved documents, sessions and settings are kept.

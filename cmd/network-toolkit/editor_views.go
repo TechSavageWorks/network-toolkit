@@ -107,6 +107,34 @@ type editorPreferences struct {
 	Palette                   string            `json:"palette"`
 	AppTheme                  string            `json:"appTheme,omitempty"`
 	Colors                    map[string]string `json:"colors"`
+	DocumentMap               *bool             `json:"documentMap,omitempty"` // the Document Map setting, for a new editor window
+	// DocumentMapWidth is the Document Map's width in CSS pixels, chosen on its
+	// separator (editor-document-map.js); 0 (absent) is the default width.
+	DocumentMapWidth int `json:"documentMapWidth,omitempty"`
+	// ToolbarLabels is the Toolbar buttons setting (More menu): "icons" (the
+	// default, also when empty) or "text".
+	ToolbarLabels string `json:"toolbarLabels,omitempty"`
+	// SidebarPanels says which tabs the editor sidebar's rail shows (More →
+	// View: Document list, Connections, Files). Absent, null or a missing
+	// member means shown, so an older window's batch keeps all three.
+	SidebarPanels *editorSidebarPanels `json:"sidebarPanels,omitempty"`
+	// FindTransparency is the Find window's Transparency setting
+	// (editor-find.js): on, "blur" (on losing focus) or "always", and the
+	// opacity in percent.
+	FindTransparency *editorFindTransparency `json:"findTransparency,omitempty"`
+}
+// editorSidebarPanels: each member false hides that rail tab and its panel;
+// the move batch is strict JSON, so another member or a non-boolean value is
+// refused when the batch is read.
+type editorSidebarPanels struct {
+	Documents   *bool `json:"documents,omitempty"`
+	Connections *bool `json:"connections,omitempty"`
+	Files       *bool `json:"files,omitempty"`
+}
+type editorFindTransparency struct {
+	Enabled bool   `json:"enabled"`
+	Mode    string `json:"mode"`
+	Level   int    `json:"level"`
 }
 type editorBatch struct {
 	Documents   []editorDocumentSnapshot `json:"documents"`
@@ -174,6 +202,8 @@ type editorViewRegistry struct {
 	homeCloseApproved        bool
 	nextView                 uint64
 	now                      func() time.Time
+	// find holds the Find window's search history and jobs (editor_find.go).
+	find editorFind
 }
 type editorViewContextKey struct{}
 
@@ -206,6 +236,7 @@ func newEditorViewRegistry(a *application) *editorViewRegistry {
 						}
 					}
 					m.mu.Unlock()
+					m.find.dropOwner("*")
 					for _, buffer := range buffers {
 						buffer.close()
 					}
@@ -403,6 +434,14 @@ func (m *editorViewRegistry) cancelHomeClose() error {
 func validEditorText(s string, limit int) bool {
 	return len(s) <= limit && utf8.ValidString(s) && !strings.ContainsRune(s, 0)
 }
+
+// The Document Map widths a window may carry (WIDTH_MAX and the narrow
+// default of editor-document-map.js).
+const (
+	editorMapWidthMin = 64
+	editorMapWidthMax = 640
+)
+
 func validateEditorBatch(batch editorBatch) error {
 	if p := batch.Preferences; p != nil {
 		if p.AppTheme != "" && p.AppTheme != "light" && p.AppTheme != "dark" {
@@ -415,6 +454,17 @@ func validateEditorBatch(batch editorBatch) error {
 		case "auto", "dark", "light", "pastel", "forest", "highContrast", "custom":
 		default:
 			return errors.New("Invalid editor palette.")
+		}
+		if f := p.FindTransparency; f != nil && (f.Mode != "blur" && f.Mode != "always" || f.Level < 20 || f.Level > 95) {
+			return errors.New("Invalid Find window transparency.")
+		}
+		if w := p.DocumentMapWidth; w != 0 && (w < editorMapWidthMin || w > editorMapWidthMax) {
+			return errors.New("Invalid Document Map width.")
+		}
+		switch p.ToolbarLabels {
+		case "", "icons", "text":
+		default:
+			return errors.New("Invalid editor toolbar buttons setting.")
 		}
 		allowed := map[string]bool{"bg": true, "fg": true, "comment": true, "string": true, "keyword": true, "number": true, "property": true}
 		for k, v := range p.Colors {
@@ -580,6 +630,14 @@ func editorCloneBatch(b editorBatch) editorBatch {
 	}
 	if b.Preferences != nil {
 		v := *b.Preferences
+		if b.Preferences.FindTransparency != nil {
+			f := *b.Preferences.FindTransparency
+			v.FindTransparency = &f
+		}
+		if b.Preferences.SidebarPanels != nil {
+			s := *b.Preferences.SidebarPanels
+			v.SidebarPanels = &s
+		}
 		if b.Preferences.Colors != nil {
 			v.Colors = make(map[string]string, len(b.Preferences.Colors))
 			for k, c := range b.Preferences.Colors {
@@ -1085,6 +1143,8 @@ func (m *editorViewRegistry) release(caller string) error {
 	}
 	delete(m.loaded, caller)
 	v.info.State = "returned"
+	// Its Find All results and searches go with it (editor_find.go).
+	go m.find.dropOwner(caller)
 	return nil
 }
 

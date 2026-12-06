@@ -11,7 +11,10 @@ Supported lexical families:
 - Aruba AOS-CX (including older ArubaOS-CX headers), ArubaOS-Switch/ProCurve,
   and HPE/H3C Comware.
 - Fortinet **FortiOS**, not every Fortinet product or export format.
-- SonicWall **SonicOS CLI text**, not an encoded/binary `.exp` decoder.
+- SonicWall **SonicOS CLI text**, and a **decoded SonicOS settings export**: the
+  `name=value` pairs of an `.exp` file after Base64 decoding (one per line, or
+  still joined by `&`; values URL-encoded or not). The editor does not decode
+  the `.exp` file itself; its Base64 decode tool does that.
 - Palo Alto PAN-OS set-style and structurally identifiable XML exports.
 - Cisco IOS/IOS-XE (combined unless the source itself distinguishes them),
   NX-OS and ASA. Ordinary overlapping switch syntax receives the neutral
@@ -26,6 +29,15 @@ command is not proof of a vendor. Conflicting vendor evidence stays generic.
 Quoted values and banner bodies are excluded from detection. Generic XML does
 not become PAN-OS merely because it has a `config` root.
 
+A decoded SonicOS settings export is the one format recognized **whatever the
+file's extension** (also over code and data extensions): at least 95% of the
+first 65,536 characters' lines must be `name=value` pairs, with SonicOS's own
+names from two families (such as `checksumVersion`, `shortProdName`,
+`addrObjId_0`, `zoneObj…_0`) or four names of one (a sorted export starts with
+`addrObj…` only). Its display colors names, their `_N` indexes, numbers and
+addresses, `on`/`off` and `%XX` escapes; the values of names that hold a
+password, key, secret, PSK, token or community string stay one opaque run.
+
 Highlighting is **lexical display**, not a parser, correctness check, security
 review, configuration conversion or device action. The editor does not execute
 commands, resolve XML entities, fetch remote schemas, decode opaque exports or
@@ -38,6 +50,22 @@ positions, and values separately. Comments, quoted text, banners, descriptions,
 and sensitive-value tails are opaque to command keyword coloring. This is not
 secret redaction: a configuration opened by its user still contains its original
 values, so avoid publishing screenshots of real configurations.
+
+**Captured CLI sessions** (a configuration saved together with the commands
+typed at the device, such as `sh run`, `sh ip route` or `sh int brief`): a line
+with a device prompt (`LAB-SW#`, `LAB-SW(config)#`) or a `show`/`display`
+command (also `sh`, `dis`) is colored as one command. A show command that is not
+a configuration (`sh run`, `show startup-config`, `display current-configuration`)
+starts **output**, colored as a report until the next command, prompt or
+configuration header (`Running configuration:`, `Building configuration...`, an
+ArubaOS-Switch `; … Configuration Editor` line): the heading rows above a `----`
+rule, the rule, the first cell of each table row, `name : value` names, IPv4
+addresses and prefixes, MAC addresses, standalone numbers, and state words
+(up, yes, enabled, on, active … in one color; down, no, disabled, off, blocking …
+in a dimmer one). In a configuration, the first lowercase word of a line is a
+command and ArubaOS-Switch port lists (`A1-A24,B3,Trk1`) are colored as names.
+The native Text Editor runs the same rules (`internal/nativeui/syntax/network.go`,
+checked against the page by `TestNetworkMatchesThePage`).
 
 Source text, whitespace, BOM, Unicode, CRLF, lone CR, tabs and control characters
 are never rewritten by detection/highlighting. XML is escaped before display and

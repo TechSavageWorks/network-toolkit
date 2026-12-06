@@ -1,0 +1,11 @@
+Network Toolkit 1.21.132
+
+## What's New
+
+- Text you send from a terminal to the Text Editor as a new document is now named after that terminal and what it holds, for example "core-sw1 show running-config.txt" or "leaf-01 output.json", instead of Untitled.txt.
+
+## Additional Details
+
+- The name uses the command of the last command's output when the terminal echoed it, "config" for a configuration, and .json or .xml for JSON or XML output, so highlighting matches. Save still asks where to keep the file, with that name filled in.
+- Works in the new and Classic interfaces, in separate windows and with the separate Text Editor app.
+- Saved targets, connection profiles, credential vault, macros, unsaved documents, sessions and settings are kept.

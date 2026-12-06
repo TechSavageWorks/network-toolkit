@@ -10,15 +10,20 @@ function withoutInput(entry,callback){return root.NetworkToolkitTerminalCopy?.wi
 function prefs(entry){return {...(root.NetworkToolkitTerminalInteraction?.preferences?.()||{}),autoScroll:true,...entry?._ntSessionPrefs};}
 function history(entry){return entry?(entry._ntOutputHistory||(entry._ntOutputHistory=[])):[];}
 function marker(entry,line){try{const b=entry.xterm.buffer.active;return entry.xterm.registerMarker(line===undefined?0:line-b.baseY-b.cursorY)||null}catch{return null}}
-function idlePrompt(text){return /^[\w.@:/()~\[\] -]{0,150}[#>$%]\s*$/.test(text);}
+function boundaryMarker(entry){try{return normal(entry)?marker(entry,promptBoundary(entry)):marker(entry);}catch{return marker(entry);}}
+// Cleanup keeps its narrower conventional prompt rule. Only the bracket-only
+// ESXi form reuses the execution grammar and byte bound; ordinary bracketed
+// output must never become a prompt just because it ends with ']'.
+function esxiPrompt(text){return typeof text==='string'&&text.startsWith('[')&&/\][ ]*$/.test(text)&&!/[\r\n]/.test(text)&&root.NetworkToolkitTerminalInteraction?.isPacedPastePrompt?.(text)===true;}
+function idlePrompt(text){return /^[\w.@:/()~\[\] -]{0,150}[#>$%]\s*$/.test(text)||esxiPrompt(text);}
 function echoMatches(line,echo){return echo.text===undefined||line.text.trimEnd()===echo.text.trimEnd()||echo.prefix&&line.text.startsWith(echo.text);}
 function live(m){return !!m&&!m.isDisposed&&m.line>=0;}
 function normal(entry){return !!entry?.xterm&&entry.xterm.buffer.active===entry.xterm.buffer.normal;}
 function disposeItem(item){for(const m of [item.start,item.end,...(item.echo||[]).flatMap(e=>[e.start,e.end])])try{m?.dispose()}catch{}}
 function touch(entry){entry.outputRevision=(entry.outputRevision||0)+1;}
-function finalize(entry){const item=history(entry).at(-1);if(item&&!item.closed){item.end=marker(entry);item.closed=true;root.NetworkToolkitTerminalOutputArchive?.close(entry,item);}}
+function finalize(entry){const item=history(entry).at(-1);if(item&&!item.closed){item.end=boundaryMarker(entry);item.closed=true;root.NetworkToolkitTerminalOutputArchive?.close(entry,item);}}
 function add(entry,kind,start,expected=[]){const list=history(entry);const item={id:'block-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,7),kind,start,end:null,closed:false,at:Date.now(),echo:[],expected,submitted:kind==='command'};list.push(item);while(list.length>MAX_HISTORY){const old=list.shift();root.NetworkToolkitTerminalOutputArchive?.dispose(entry,old);disposeItem(old);}entry._ntOutputChoice=kind==='paste'?'last-paste':'last-command';touch(entry);sync();return item;}
-function notePaste(entry,text){if(!normal(entry)||!text)return;if(pagerInput(entry,text)&&/^[ \r\nqQ\x03]+$/.test(text)){consumePagerInput(entry);return;}entry._ntInputDraft?.start?.dispose();entry._ntInputDraft=null;finalize(entry);const expected=String(text).replace(/\r\n?/g,'\n').split('\n').map(s=>s.trim()).filter(Boolean);const item=add(entry,'paste',marker(entry),expected);root.NetworkToolkitTerminalOutputArchive?.begin(entry,item,inputLine(entry,entry.xterm.buffer.normal.baseY+entry.xterm.buffer.normal.cursorY).text,expected);item.submitted=/[\r\n]/.test(text);entry._ntPendingPaste=item.submitted?null:item;return item;}
+function notePaste(entry,text){if(!normal(entry)||!text)return;if(pagerInput(entry,text)&&/^[ \r\nqQ\x03]+$/.test(text)){consumePagerInput(entry);return;}entry._ntInputDraft?.start?.dispose();entry._ntInputDraft=null;finalize(entry);const expected=String(text).replace(/\r\n?/g,'\n').split('\n').map(s=>s.trim()).filter(Boolean);const item=add(entry,'paste',boundaryMarker(entry),expected);root.NetworkToolkitTerminalOutputArchive?.begin(entry,item,inputLine(entry,entry.xterm.buffer.normal.baseY+entry.xterm.buffer.normal.cursorY).text,expected);item.submitted=/[\r\n]/.test(text);entry._ntPendingPaste=item.submitted?null:item;return item;}
 function lineText(buffer,row){
  const line=buffer.getLine(row),next=buffer.getLine(row+1);if(!line)return '';
  const wrapped=next?.isWrapped,last=line.getCell(line.length-1);
@@ -28,6 +33,9 @@ function lineText(buffer,row){
  return line.translateToString(!wrapped,0,line.length-(padding?1:0));
 }
 function logicalLine(entry,row){const b=entry.xterm.buffer.normal;let start=row,end=row;while(start>0&&b.getLine(start)?.isWrapped)start--;while(end+1<b.length&&b.getLine(end+1)?.isWrapped)end++;let text='';for(let y=start;y<=end;y++)text+=lineText(b,y);return{start,end,text};}
+// A datastore prompt can wrap before any input is entered. Keep that complete
+// prompt on the input side of a boundary; never rewind over unrelated output.
+function promptBoundary(entry){const b=entry.xterm.buffer.normal,row=b.baseY+b.cursorY;if(!normal(entry))return row;const line=logicalLine(entry,row);return idlePrompt(line.text)?line.start:row;}
 function inputLine(entry,row){
  const line=logicalLine(entry,row),b=entry.xterm.buffer.normal;
  if(line.end===row){const beforeCursor=b.getLine(row)?.translateToString(false,0,b.cursorX)||'',tail=lineText(b,row);if(beforeCursor.length>tail.length)line.text+=' '.repeat(beforeCursor.length-tail.length);}
@@ -48,7 +56,7 @@ function noteManualInput(entry,data){
  let draft=entry._ntInputDraft;
  if(!draft){
    if(/^[\x08\x7f]$/.test(data))return;
-   finalize(entry);draft=entry._ntInputDraft={start:marker(entry),row:b.baseY+b.cursorY};
+   finalize(entry);draft=entry._ntInputDraft={start:boundaryMarker(entry),row:b.baseY+b.cursorY};
  }
  if(enter){
    const line=logicalLine(entry,b.baseY+b.cursorY),item=add(entry,'command',draft.start);root.NetworkToolkitTerminalOutputArchive?.begin(entry,item,inputLine(entry,b.baseY+b.cursorY).text,[],true);
@@ -67,6 +75,14 @@ function discardPacedPaste(entry,item){
  if(entry._ntOutputChoice==='last-paste'&&!list.some(i=>i.kind==='paste'))entry._ntOutputChoice='last-command';
  touch(entry);sync();return true;
 }
+// A capture can hold a pager prompt with the next line glued to its end
+// ("-- MORE --, next page: Space, next line: Enter, quit: Control-Cip
+// directed-broadcast"): captures made before the engine kept the line start a
+// ProCurve cursor position gives, or a device that sends no line break at all.
+// Only the forms whose help text has a known end are split, and the text after
+// the prompt keeps its leading spaces (owner report on v1.21.114).
+const GLUED_PAGER=/^\s*(?:-{2,}\s*More\s*-{2,}|<-{2,}\s*More\s*-{2,}>),?\s*next\s+page:\s*(?:Space|<space>)(?:\s+key)?,\s*next\s+line:\s*(?:Enter|Return|<cr>)(?:\s+key)?,\s*quit:\s*(?:Control-C|Ctrl-C|Ctrl\+C|\^C|Esc)/i;
+function splitGluedPager(line){const m=GLUED_PAGER.exec(line);return m&&line.length>m[0].length?[m[0],line.slice(m[0].length)]:[line];}
 // A paced step has one known command and a separate device-output stream.
 // Always use the submitted text for Include commands; device echoes may be
 // prompt-prefixed or bare (for example, Aruba CX indented config commands).
@@ -77,7 +93,7 @@ function pacedOutput(item,includeCommands){
  const parts=[];
  for(const step of capture.steps){
   const command=String(step.command??''),cmd=command.trim();
-  const lines=String(step.output??'').replace(/\r\n?/g,'\n').split('\n');
+  const lines=String(step.output??'').replace(/\r\n?/g,'\n').split('\n').flatMap(splitGluedPager);
   const shown=[];let outputStarted=false,afterPager=false;
   for(const line of lines){
    // A device prints its pager prompt after a line break and erases it with a
@@ -96,7 +112,7 @@ function pacedOutput(item,includeCommands){
     const printed=line.trimEnd(),candidate=printed.trim();
     const at=printed.length-cmd.length,prefix=at>=0?printed.slice(0,at):'';
     const echoed=!!cmd&&(candidate===cmd||
-      at>0&&printed.endsWith(cmd)&&/^[^\r\n]{1,160}[#>$%]\s*$/.test(prefix));
+      at>0&&printed.endsWith(cmd)&&(/^[^\r\n]{1,160}[#>$%]\s*$/.test(prefix)||esxiPrompt(prefix)));
     if(echoed)continue;
    }
    shown.push(line);
@@ -119,17 +135,33 @@ function completePacedPaste(entry,item,capture){
    .map(s=>({index:s.index,command:s.command,output:s.output}));
  if(!steps.length){discardPacedPaste(entry,item);return true;}
  item.pacedCapture={steps,state:capture.state||'completed',truncated:!!capture.truncated};
- if(!item.closed){item.end=marker(entry);item.closed=true;root.NetworkToolkitTerminalOutputArchive?.close(entry,item);}
+ if(!item.closed){item.end=boundaryMarker(entry);item.closed=true;root.NetworkToolkitTerminalOutputArchive?.close(entry,item);}
  const last=[...steps].reverse().find(s=>s.command.trim());
  if(last){
   const commandItem={id:'block-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,7),
    kind:'command',start:null,end:null,closed:true,at:Date.now(),echo:[],expected:[],
    pacedCapture:{steps:[last],state:item.pacedCapture.state,truncated:item.pacedCapture.truncated}};
+  anchorLastCommand(entry,item,commandItem);
   // Insert beside the paste, not after later manually executed commands.
   list.splice(list.indexOf(item)+1,0,commandItem);
   while(list.length>MAX_HISTORY){const old=list.shift();root.NetworkToolkitTerminalOutputArchive?.dispose(entry,old);disposeItem(old);}
  }
  touch(entry);sync();return true;
+}
+// A run's Last command is anchored at the echo of the run's last command in
+// the console, so Select output can select it there (owner report on
+// v1.21.114: Select output opened a window on every macro run). Only an echo
+// recognized in order, for every command of the run, is used.
+function anchorLastCommand(entry,item,commandItem){
+ if(!normal(entry)||!live(item.end))return false;
+ const commands=item.pacedCapture.steps.filter(s=>s.command.trim()).length;
+ rows(entry,item);
+ const echo=item.echo.filter(e=>live(e.start)&&live(e.end));
+ if(!commands||echo.length!==commands)return false;
+ const at=echo.at(-1),start=marker(entry,at.start.line),end=marker(entry,item.end.line),echoStart=marker(entry,at.start.line),echoEnd=marker(entry,at.end.line);
+ if(!start||!end||!echoStart||!echoEnd){for(const m of [start,end,echoStart,echoEnd])try{m?.dispose()}catch{}return false;}
+ Object.assign(commandItem,{start,end,echo:[{start:echoStart,end:echoEnd,text:at.text,prefix:at.prefix}]});
+ return true;
 }
 function current(entry,choice=entry?._ntOutputChoice||'last-command'){
  const list=history(entry);if(choice==='last-command')return [...list].reverse().find(i=>i.kind==='command')||null;
@@ -155,7 +187,7 @@ function rows(entry,item){
    const cmd=item.expected[next];if(!cmd)break;
    const t=line.text.trim();const at=t.length-cmd.length;
    const prefix=at>=0?t.slice(0,at):'';
-   if(at>0&&t.endsWith(cmd)&&/^[^\r\n]{1,160}[#>$%]\s*$/.test(prefix)){
+   if(at>0&&t.endsWith(cmd)&&(/^[^\r\n]{1,160}[#>$%]\s*$/.test(prefix)||esxiPrompt(prefix))){
      item.echo.push({start:marker(entry,line.start),end:marker(entry,line.end),text:line.text,prefix:idlePrompt(line.text)});next++;
    }
  }item.matched=next;if(next>=item.expected.length){item.expected=[];item.matched=0;}}
@@ -167,7 +199,7 @@ function screenOutput(entry,item,includeCommands=false){
  if(!includeCommands&&lines[0]?.start===range.start&&idlePrompt(lines[0].text))lines=lines.slice(1);
  if(!includeCommands)lines=lines.filter(line=>!item.echo.some(e=>live(e.start)&&live(e.end)&&line.start>=e.start.line&&line.start<=e.end.line&&echoMatches(line,e)));
  // The final idle prompt is a boundary, rather than generated command output.
- if(lines.length&&!item.closed&&/^[\w.@:/()~\[\] -]{0,150}[#>$%]\s*$/.test(lines.at(-1).text))lines=lines.slice(0,-1);
+ if(lines.length&&!item.closed&&idlePrompt(lines.at(-1).text))lines=lines.slice(0,-1);
  while(lines.length&&!lines.at(-1).text.trim())lines=lines.slice(0,-1);
  return {...range,lines,text:lines.map(l=>l.text).join('\n')};
 }
@@ -178,7 +210,8 @@ function afterCapture(entry,item,action){
  if(!archive?.pending(entry,item))return action();
  return archive.flush(entry,item).then(()=>history(entry).includes(item)?action():false).catch(error=>{toast(error.message,'error');return false;});
 }
-function preview(entry,item,which='select',includeCommands=prefs(entry).pasteIncludeCommands===true){const result=output(entry,item,includeCommands);if(!result?.text){toast('No captured output is available for this block yet.');return false;}withoutInput(entry,()=>{openModal('Command output','<p class="hint">'+(result.truncated?'This window received a shortened output archive. The retained portion is shown.':'This output is retained separately from the console scrollback.')+'</p><textarea id="terminalSelectedOutput" class="mono terminal-selected-output" readonly spellcheck="false"></textarea>','<button class="btn ghost" data-action="close-modal">Close</button><button class="btn primary" data-terminal-extra="copy-selection-preview">'+icon('copy')+'Copy output</button>',true);const field=document.querySelector('#terminalSelectedOutput');field.value=result.text;field.focus();if(which==='select')field.select();else{const end=which==='end',firstBreak=field.value.indexOf('\n');const start=end?field.value.lastIndexOf('\n')+1:0,finish=end||firstBreak<0?field.value.length:firstBreak;field.setSelectionRange(start,finish);field.scrollTop=end?field.scrollHeight:0;}});return true;}
+function outputLabel(includeCommands){return includeCommands?'Output with command lines included':'Output with recognized command echoes excluded';}
+function preview(entry,item,which='select',includeCommands=prefs(entry).pasteIncludeCommands===true){const result=output(entry,item,includeCommands);if(!result?.text){toast('No captured output is available for this block yet.');return false;}withoutInput(entry,()=>{openModal('Command output','<p class="hint">'+(result.truncated?'This window received a shortened output archive. The retained portion is shown.':'This output is retained separately from the console scrollback.')+'</p><div class="field"><label for="terminalSelectedOutput">'+outputLabel(includeCommands)+'</label><textarea id="terminalSelectedOutput" class="mono terminal-selected-output" readonly spellcheck="false"></textarea></div>','<button class="btn ghost" data-action="close-modal">Close</button><button class="btn primary" data-terminal-extra="copy-selection-preview">'+icon('copy')+'Copy output</button>',true);const field=document.querySelector('#terminalSelectedOutput');field.value=result.text;field.focus();if(which==='select')field.select();else{const end=which==='end',firstBreak=field.value.indexOf('\n');const start=end?field.value.lastIndexOf('\n')+1:0,finish=end||firstBreak<0?field.value.length:firstBreak;field.setSelectionRange(start,finish);field.scrollTop=end?field.scrollHeight:0;}});return true;}
 function nativeFollow(entry,enabled){const service=entry?.xterm?._core?._bufferService;if(service)service.isUserScrolling=!enabled;}
 function followCurrent(entry){if(!entry?.xterm)return;const follow=prefs(entry).autoScroll;nativeFollow(entry,follow);if(follow)entry.xterm.scrollToBottom();}
 function beforeFit(entry){if(!entry?.xterm)return null;const follow=prefs(entry).autoScroll;nativeFollow(entry,follow);const buffer=!follow&&normal(entry)?entry.xterm.buffer.normal:null;return {epoch:entry._ntScrollEpoch||0,anchor:buffer?marker(entry,buffer.viewportY):null,viewportY:buffer?buffer.viewportY:null};}
@@ -202,15 +235,28 @@ function step(entry,delta){const list=history(entry).filter(i=>i.kind==='paste')
 function select(entry,includeCommands=prefs(entry).pasteIncludeCommands===true,choice){
  const item=current(entry,choice);return afterCapture(entry,item,()=>selectReady(entry,item,includeCommands));
 }
+// Output text compared line by line, without blank lines and trailing spaces:
+// a device's blank lines around a prompt and the padding of a row are not
+// output the user would miss in a selection.
+function comparable(text){return String(text||'').split('\n').map(l=>l.trimEnd()).filter(Boolean).join('\n');}
 function selectReady(entry,item,includeCommands){
  if(!rows(entry,item)&&available(entry,item))return preview(entry,item,'select',includeCommands);
  const result=output(entry,item,includeCommands);
  if(!result?.text){toast('No retained output is available for this block yet.');return false;}
- pauseFollow(entry);const displayed=screenOutput(entry,item,includeCommands),contiguous=displayed?.text===result.text&&displayed.lines.every((line,i)=>!i||line.start===displayed.lines[i-1].end+1);
- if(contiguous){withoutInput(entry,()=>{entry.xterm.selectLines(displayed.lines[0].start,displayed.lines.at(-1).end);entry.xterm.scrollToLine(displayed.lines[0].start);entry.xterm.focus();});return true;}
- // xterm supports one continuous selection. A plain-text selection preserves
- // output without reintroducing interleaved command echoes.
- withoutInput(entry,()=>{openModal('Select output','<div class="field"><label for="terminalSelectedOutput">Output with recognized command echoes excluded</label><textarea id="terminalSelectedOutput" class="mono terminal-selected-output" readonly spellcheck="false"></textarea></div>','<button class="btn ghost" data-action="close-modal">Close</button><button class="btn primary" type="button" data-terminal-extra="copy-selection-preview">'+icon('copy')+'Copy output</button>',true);
+ pauseFollow(entry);
+ // Select in the console whenever the output is still there (owner report on
+ // v1.21.114: "I don't want to have to have this popup all the time when i
+ // select output"). xterm has one continuous selection, so command lines
+ // between the outputs of a batch are inside it; Copy output and Send to Text
+ // Editor still leave them out. The window is only for output the console no
+ // longer shows as captured.
+ const plain=includeCommands?output(entry,item,false):result;
+ const shown=screenOutput(entry,item,false),displayed=screenOutput(entry,item,includeCommands);
+ const lines=displayed?.lines.filter(line=>line.text.trim())||[];
+ if(!result.truncated&&lines.length&&comparable(shown?.text)===comparable(plain?.text)){withoutInput(entry,()=>{entry.xterm.selectLines(lines[0].start,lines.at(-1).end);entry.xterm.scrollToLine(lines[0].start);entry.xterm.focus();});return true;}
+ const label=outputLabel(includeCommands);
+ const reason='The captured output differs from the text still in the terminal. Select or copy it here.';
+ withoutInput(entry,()=>{openModal('Select output','<p class="hint">'+(result.truncated?'This window received a shortened output archive. The retained portion is shown. ':'')+reason+'</p><div class="field"><label for="terminalSelectedOutput">'+label+'</label><textarea id="terminalSelectedOutput" class="mono terminal-selected-output" readonly spellcheck="false"></textarea></div>','<button class="btn ghost" data-action="close-modal">Close</button><button class="btn primary" type="button" data-terminal-extra="copy-selection-preview">'+icon('copy')+'Copy output</button>',true);
  const field=document.querySelector('#terminalSelectedOutput');field.value=result.text;field.focus();field.select();});return true;
 }
 // Text of the chosen output block (Last command / Last batch, with or without
@@ -219,15 +265,20 @@ function selectReady(entry,item,includeCommands){
 async function capture(entry,includeCommands=prefs(entry).pasteIncludeCommands===true,choice){const item=current(entry,choice);if(!item)return null;const result=await afterCapture(entry,item,()=>output(entry,item,includeCommands)||null);return result?.text?{text:result.text,truncated:!!result.truncated,kind:item.kind||entry?._ntOutputChoice||'last-command'}:null;}
 async function copy(entry,includeCommands=prefs(entry).pasteIncludeCommands===true,choice){const item=current(entry,choice);return afterCapture(entry,item,async()=>{const result=output(entry,item,includeCommands);if(!result?.text){toast('No retained output is available for this block yet.');return false;}const copied=await root.NetworkToolkitTerminalInteraction.copyValue(result.text,{entry});if(copied&&result.truncated)toast('Copied the retained portion. This window received a shortened output archive.');return copied;});}
 function scrollTop(entry){pauseFollow(entry);withoutInput(entry,()=>{entry?.xterm?.scrollToTop?.();entry?.xterm?.focus?.();});}
-function scrollBottom(entry){setFollow(entry,true);withoutInput(entry,()=>{entry?.xterm?.scrollToBottom?.();entry?.xterm?.focus?.();});sync();}
+function scrollBottom(entry,focus=true){setFollow(entry,true);withoutInput(entry,()=>{entry?.xterm?.scrollToBottom?.();if(focus)entry?.xterm?.focus?.();});sync();}
 // Match complete visible pager lines, never prose suffixes or confirmation prompts.
 // In particular, a bare "Press Enter to continue" is ambiguous and is NOT paging.
 function matchPagerLine(text){
  const line=String(text||'').trim();if(!line||line.length>512)return null;
- const marker='(?:-{2,}\\s*More\\s*-{2,}|<---\\s*More\\s*--->|\\(more\\)|More:)';
- const help='(?:,\\s*next page:\\s*Space,\\s*next line:\\s*(?:Enter|Return(?: key)?),\\s*quit:\\s*(?:q|Control-C|Ctrl-C|\\^C))?';
+ const marker='(?:-{2,}\\s*More\\s*-{2,}|<-{2,}\\s*More\\s*-{2,}>|\\(more\\)|More:)';
+ // Vendor help after the marker: ArubaOS-Switch/ProCurve, AOS-CX, ICX/FastIron, Comware.
+ const help='(?:,?\\s*next\\s+page:\\s*(?:Space|<space>)(?:\\s+key)?,\\s*next\\s+line:\\s*(?:Enter|Return|<cr>)(?:\\s+key)?,\\s*quit:\\s*(?:q|Esc|Control-C|Ctrl-C|Ctrl\\+C|\\^C)|\\s+or\\s+\\(q\\)uit|\\s*\\(q\\)uit)?';
  if(new RegExp('^'+marker+help+'$','i').test(line)||/^---\(more(?:\s+\d{1,3}%)?\)---$/i.test(line)||/^--More--\(\d{1,3}%\)$/i.test(line))return {key:'space',signature:line};
+ // Cisco Small Business / SG: "More: <space>,  Quit: q or CTRL+Z, One line: <return>".
+ if(/^More:\s*<space>\s*,\s*Quit:\s*q(?:\s+or\s+CTRL\+Z)?\s*,\s*One\s+line:\s*<return>$/i.test(line))return {key:'space',signature:line};
  if(/^\[?Press\s+(?:the\s+)?space(?:bar)?\s+(?:to\s+continue,?\s*['"]?q['"]?\s+to\s+quit\.?|for\s+(?:the\s+)?(?:next\s+)?page)\]?$/i.test(line))return {key:'space',signature:line};
+ // ExtremeXOS: "Press <SPACE> to continue or <Q> to quit:".
+ if(/^Press\s+<SPACE>\s+to\s+continue\s+or\s+<Q>\s+to\s+quit:?$/i.test(line))return {key:'space',signature:line};
  if(/^Press\s+(?:Enter|Return)\s+(?:for\s+more|for\s+(?:the\s+)?next\s+(?:page|line))$/i.test(line))return {key:'enter',signature:line};
  return null;
 }
@@ -235,8 +286,14 @@ function matchPagerLine(text){
 // xterm remains authoritative for cells/selection/archive. This parser only recognizes
 // bounded pager lines, handling split UTF-8, CSI/OSC, CR overwrite and backspace.
 function createPagerRecognizer(){
- let cells=[],column=0,state='text',sequence='',overflow=false,epoch=0,used=-1,rewrite=false,decoder=new TextDecoder();
- const reset=()=>{cells=[];column=0;overflow=false;rewrite=false;epoch++;};
+ // row is the screen row the line was drawn on when a cursor position set it,
+ // null when unknown (a line feed may have scrolled the screen).
+ let cells=[],column=0,row=null,state='text',sequence='',overflow=false,epoch=0,used=-1,rewrite=false,decoder=new TextDecoder();
+ const reset=()=>{cells=[];column=0;row=null;overflow=false;rewrite=false;epoch++;};
+ // A cursor position on the line's own row (ProCurve parks the cursor at column 1
+ // of its -- MORE -- row with ESC[<row>;1H) moves within the line like CR; another
+ // row starts a new line. A row is never guessed: an unknown row keeps the line.
+ const place=(target,col)=>{if(row!==null&&row!==target){reset();}else{rewrite=true;}row=target;column=Math.max(0,Math.min(4096,col));};
  function csi(final){
   const values=sequence.split(';').map(n=>Number(n)||0),n=values[0]||1;
   if(final==='K'){
@@ -247,8 +304,9 @@ function createPagerRecognizer(){
   else if(final==='G'||final==='`')column=Math.max(0,n-1);
   else if(final==='D')column=Math.max(0,column-n);
   else if(final==='C')column=Math.min(4096,column+n);
-  else if(final==='H'||final==='f'){reset();column=Math.max(0,(values[1]||1)-1);}
-  else if('ABEFd'.includes(final)){reset();}
+  else if(final==='H'||final==='f'){place(values[0]||1,(values[1]||1)-1);}
+  else if(final==='d'){place(n,column);}
+  else if('ABEF'.includes(final)){reset();}
   else if(!'mhlcn'.includes(final)){reset();}
   // SGR, private modes and reports change no visible pager characters.
  }
@@ -308,6 +366,26 @@ function observeOutput(entry,bytes){
 function beforeOutput(entry){if(!entry?.xterm)return null;nativeFollow(entry,prefs(entry).autoScroll);return {epoch:entry._ntScrollEpoch||0};}
 function afterOutput(entry,position){if(!entry?.xterm||!position)return;const follow=prefs(entry).autoScroll;nativeFollow(entry,follow);if(follow&&position.epoch===(entry._ntScrollEpoch||0))entry.xterm.scrollToBottom();scheduleOutputSync(entry);}
 function clear(entry){if(!entry)return;cancelPagerTimer(entry);entry._ntPagerState?.reset();root.NetworkToolkitTerminalInput?.clear(entry);for(const item of history(entry)){root.NetworkToolkitTerminalOutputArchive?.dispose(entry,item);disposeItem(item);}entry._ntOutputHistory=[];entry._ntInputDraft?.start?.dispose();entry._ntInputDraft=null;entry._ntPendingPaste=null;touch(entry);sync();}
+// Clear scrollback keeps every row of the screen where it is. Devices such as
+// ArubaOS-Switch/ProCurve draw with absolute cursor positions (the prompt on
+// the bottom row); xterm's clear() moved the prompt row to the top, so the
+// next command echo landed on the bottom row, far below the prompt (owner
+// report on v1.21.114). Erase Saved Lines (ED 3) drops the scrollback, and the
+// rows above the cursor are blanked in place; the cursor row and its column
+// stay. Nothing is sent to the device.
+function clearScrollback(entry){
+ const t=entry?.xterm;if(!t)return false;
+ clear(entry);
+ let data='\x1b[3J';
+ const b=t.buffer?.active,y=b?.cursorY,x=b?.cursorX;
+ // Origin mode moves positions into the scroll region, and a cursor past the
+ // last column has a wrap pending that a position would lose: keep those rows.
+ if(b?.type==='normal'&&!t.modes?.originMode&&Number.isSafeInteger(y)&&y>0&&Number.isSafeInteger(x)&&x<t.cols)
+  data+='\x1b['+y+';1H\x1b[2K\x1b[1J\x1b['+(y+1)+';'+(x+1)+'H';
+ t.write(data);
+ entry.outputRevision=(entry.outputRevision||0)+1;
+ return true;
+}
 function snapshot(entry){
  const list=history(entry);for(const item of list)rows(entry,item);let budget=4*1024*1024;const saved=new Map(),pacedSaved=new Map();
  for(const item of [...list].reverse()){const value=root.NetworkToolkitTerminalOutputArchive?.snapshot(entry,item);if(!value)continue;const bytes=new TextEncoder().encode(value.screen).length;if(bytes<=budget){saved.set(item,value);budget-=bytes;}}
@@ -362,7 +440,7 @@ function sync(){
    document.querySelector('.terminal-statusbar').insertAdjacentHTML('beforebegin',bottomHTML());
    // Keep the output itself free of hovering navigation and copy buttons.
    for(const action of ['scroll-top','scroll-bottom','paste-start'])bar.querySelector('[data-terminal-action="'+action+'"]')?.remove();
-   bar.querySelector('.terminal-quick-tools').insertAdjacentHTML('beforeend','<button class="btn small ghost" id="terminalSessionToggle" data-terminal-extra="session" aria-haspopup="dialog" aria-expanded="false" aria-controls="terminalSessionPanel" title="Terminal settings: appearance and highlighting, features, mouse and keyboard">'+icon('settings')+'Settings</button>');
+   bar.querySelector('.terminal-quick-tools').insertAdjacentHTML('beforeend','<button class="btn small ghost reveal-toggle" id="terminalSessionToggle" data-terminal-extra="session" aria-haspopup="dialog" aria-expanded="false" aria-controls="terminalSessionPanel" title="Terminal settings: appearance and highlighting, features, mouse and keyboard">'+icon('settings')+'Settings</button>');
    // Terminal settings (owner request, v1.21.11): one panel with tabs like
    // MobaXterm's settings instead of one long page. Pieces of the Tools panel
    // markup marked data-terminal-settings-target move into their tab.
@@ -399,7 +477,7 @@ function sync(){
  root.NetworkToolkitTerminalAppearance?.sync();
  for(const el of actions.querySelectorAll('[data-terminal-session]'))el.disabled=!entry?.xterm;
  for(const el of actions.querySelectorAll('[data-terminal-input]'))el.disabled=!terminalEntryAcceptsInput(entry);
- for(const el of actions.querySelectorAll('[data-terminal-action="open-sftp"],[data-terminal-action="browse-files"]'))el.disabled=!online||!entry||entry.info.type!=='ssh'||entry.info.state!=='connected'||!terminalOwnerCanMutate(entry)||!!entry.transferBusy||TERMINAL_ONLY&&(el.dataset.terminalAction==='open-sftp'||!root.NetworkToolkitTerminalSFTP?.available?.(entry));
+ for(const el of actions.querySelectorAll('[data-terminal-action="open-sftp"],[data-terminal-action="browse-files"]'))el.disabled=!online||!entry||entry.info.type!=='ssh'||entry.info.state!=='connected'||!terminalOwnerCanMutate(entry)||!!entry.transferBusy||TERMINAL_ONLY&&(el.dataset.terminalAction==='open-sftp'||!root.NetworkToolkitTerminalSFTP?.available?.(entry))||!!root.NetworkToolkitTerminalSFTP?.available?.(entry)&&root.NetworkToolkitTerminalSFTP?.offered?.(entry)===false;
  for(const el of actions.querySelectorAll('[data-terminal-connected]'))el.disabled=!entry||!terminalLive(entry)||entry.info.state==='disconnecting'||!online||!terminalOwnerCanMutate(entry)||!!entry.transferBusy;
  const selectedKind=choice==='last-paste'||current(entry)?.kind==='paste'?'last-paste':'last-command';
  for(const button of document.querySelectorAll('[data-terminal-output-kind]')){button.disabled=!entry;button.setAttribute('aria-pressed',String(button.dataset.terminalOutputKind===selectedKind));}
@@ -448,5 +526,5 @@ function bind(entry){if(!entry?.xterm||bindings.has(entry))return;bindings.add(e
  const scrolled=entry.xterm.onScroll?.(()=>{if(!prefs(entry).autoScroll)nativeFollow(entry,false);});const parsed=entry.xterm.onWriteParsed?.(()=>scheduleOutputSync(entry));
  entry.disposables.push({dispose(){entry.element?.removeEventListener('wheel',wheel,true);entry.element?.removeEventListener('pointerdown',pointer,true);entry.element?.removeEventListener('keydown',key,true);scrolled?.dispose();parsed?.dispose();clear(entry);}});
 }
-root.NetworkToolkitTerminalExtras=Object.freeze({openSettings,selectSettingsTab,settingsTab:()=>settingsTab,capture,notePaste,discardPacedPaste,completePacedPaste,noteManualInput,observeOutput,beforeOutput,afterOutput,beforeFit,afterFit,followCurrent,scrollTop,scrollBottom,jump,step,select,copy,sync,finalize,prefs,clear,snapshot,restore,current,output,rows,lineText,screenOutput,followInput,pauseFollow,flush:entry=>root.NetworkToolkitTerminalOutputArchive?.flush(entry),pagerPrompt,matchPagerLine,idlePrompt,echoMatches,createPagerRecognizer,pagerInput,pasteChoice});
+root.NetworkToolkitTerminalExtras=Object.freeze({openSettings,clearScrollback,selectSettingsTab,settingsTab:()=>settingsTab,capture,notePaste,discardPacedPaste,completePacedPaste,noteManualInput,observeOutput,beforeOutput,afterOutput,beforeFit,afterFit,followCurrent,scrollTop,scrollBottom,jump,step,select,copy,sync,finalize,prefs,clear,snapshot,restore,current,output,rows,lineText,promptBoundary,screenOutput,followInput,pauseFollow,flush:entry=>root.NetworkToolkitTerminalOutputArchive?.flush(entry),pagerPrompt,matchPagerLine,idlePrompt,echoMatches,createPagerRecognizer,pagerInput,pasteChoice});
 })(window);

@@ -270,8 +270,13 @@ func openSSHConnection(parent context.Context, req ConnectRequest, cb transportC
 		acceptedKey = append([]byte(nil), key.Marshal()...)
 		return nil
 	}
+	passwordAuth := newSSHPasswordAuthentication(req.AuthMethod, req.Password)
+	defer passwordAuth.clear()
 	challengeCount := 0
-	keyboard := ssh.KeyboardInteractive(func(_ string, instruction string, questions []string, echo []bool) ([]string, error) {
+	keyboard := ssh.KeyboardInteractive(func(name string, instruction string, questions []string, echo []bool) ([]string, error) {
+		if err := lifetime.Err(); err != nil {
+			return nil, err
+		}
 		challengeCount++
 		if challengeCount > 16 || len(questions) > 16 || len(echo) != len(questions) {
 			return nil, errors.New("SSH authentication challenge exceeded its limit")
@@ -282,6 +287,30 @@ func openSSHConnection(parent context.Context, req ConnectRequest, cb transportC
 		}
 		if err := validatePrompt(prompt); err != nil {
 			return nil, err
+		}
+		// Keep the raw server context for the conservative saved-password matcher.
+		// A notice is still an authentication round and closes that first-round
+		// opportunity, even when the user opted to continue notices automatically.
+		if answers, ok := passwordAuth.answerChallenge(name, instruction, questions, echo); ok {
+			return answers, nil
+		}
+		prompt.ServerName = sshAuthenticationServerName(name, req)
+		if len(questions) == 0 {
+			prompt.Title = "SSH sign-in notice"
+			if req.SSHAutoContinueNotices {
+				if err := lifetime.Err(); err != nil {
+					return nil, err
+				}
+				if cb.Output != nil {
+					if notice := sshAuthenticationNoticeOutput(name, instruction, req); len(notice) != 0 {
+						cb.Output(notice)
+					}
+				}
+				// RFC 4256 requires an empty response for a zero-question request.
+				// This acknowledges only the notice; the server still decides what
+				// authentication, if any, is required in a following round.
+				return []string{}, lifetime.Err()
+			}
 		}
 		reply, err := ask(lifetime, prompt)
 		if err != nil {
@@ -297,7 +326,12 @@ func openSSHConnection(parent context.Context, req ConnectRequest, cb transportC
 	case "key":
 		auth = append(auth, ssh.PublicKeys(signer))
 	case "password":
-		auth = append(auth, ssh.Password(req.Password))
+		auth = append(auth, ssh.PasswordCallback(func() (string, error) {
+			if err := lifetime.Err(); err != nil {
+				return "", err
+			}
+			return passwordAuth.takePassword()
+		}))
 	case "keyboard":
 	default:
 		return nil, errors.New("unsupported SSH authentication method")
@@ -324,6 +358,7 @@ func openSSHConnection(parent context.Context, req ConnectRequest, cb transportC
 	// transport, so clear the shared Auth backing array, not only config.Auth.
 	// Rekeying retains the host-key callback but never repeats user authentication.
 	releaseSSHAuthentication(config)
+	passwordAuth.clear()
 	signer = nil
 	req.Password, req.PrivateKey, req.Passphrase = "", "", ""
 	if err != nil {
@@ -413,7 +448,7 @@ func parseSSHSigner(ctx context.Context, req ConnectRequest, prompt func(context
 			return nil, errors.New("RSA key does not support SHA256/SHA512 signatures")
 		}
 		algorithms := []string{ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256}
-		if req.SSHCompatibility == SSHCompatibilityLegacy {
+		if req.SSHCompatibility != SSHCompatibilityStrict {
 			algorithms = append(algorithms, ssh.KeyAlgoRSA)
 		}
 		return ssh.NewSignerWithAlgorithms(algorithmSigner, algorithms)

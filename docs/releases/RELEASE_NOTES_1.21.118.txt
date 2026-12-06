@@ -1,0 +1,11 @@
+Network Toolkit 1.21.118
+
+## What's New
+
+- Speed test is now in the new interface too: Diagnose → Speed test measures download, upload, latency and jitter to the Internet or to another computer on your network.
+
+## Additional Details
+
+- It works like the Speed test of the Classic interface: the same Internet and LAN tests, the same server with its six digit access code, live progress and charts, Copy result and the history of this session.
+- Your speed test settings are shared with the Classic interface. The other computer's access code is never saved.
+- Saved targets, connection profiles, credential vault, macros, unsaved documents, sessions and settings are kept.
