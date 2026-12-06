@@ -8,6 +8,76 @@ const H = context.NTTerminalHighlight;
 const spans = line => Array.from(H.analyze(line, 'ssh'), hit => hit.kind + ':' + line.slice(hit.start, hit.end));
 const has = (line, expected) => { const got = spans(line); for (const item of expected) assert(got.includes(item), line + '\n  expected ' + item + '\n  got ' + JSON.stringify(got)); };
 
+test('switch configuration families distinguish command heads, options, modes and numbers', () => {
+  const cases = [
+    ['spanning-tree bpdu-guard', ['command:spanning-tree', 'field:bpdu-guard']],
+    ['spanning-tree port-type admin-edge', ['command:spanning-tree', 'field:port-type', 'value:admin-edge']],
+    ['no power-over-ethernet', ['command:no', 'command:power-over-ethernet']],
+    ['power-over-ethernet allocate-by class', ['command:power-over-ethernet', 'field:allocate-by', 'value:class']],
+    ['spanning-tree', ['command:spanning-tree']],
+    ['spanning-tree priority 4096', ['command:spanning-tree', 'field:priority', 'number:4096']],
+    ['spanning-tree mode mstp', ['command:spanning-tree', 'field:mode', 'protocol:mstp']],
+    ['spanning-tree portfast edge', ['command:spanning-tree', 'field:portfast', 'value:edge']],
+    ['no spanning-tree bpdu-protection', ['command:no', 'command:spanning-tree', 'field:bpdu-protection']],
+    ['default spanning-tree port-type', ['command:default', 'command:spanning-tree', 'field:port-type']],
+    ['undo lldp enable', ['command:undo', 'command:lldp', 'value:enable']],
+    ['power-over-ethernet priority critical', ['command:power-over-ethernet', 'field:priority', 'value:critical']],
+    ['power inline auto', ['command:power', 'field:inline', 'value:auto']],
+    ['poe power-limit 30', ['command:poe', 'field:power-limit', 'number:30']],
+    ['lldp transmit', ['command:lldp', 'value:transmit']],
+    ['lacp mode active', ['command:lacp', 'field:mode', 'value:active']],
+    ['loop-protect', ['command:loop-protect']],
+    ['storm-control broadcast-level 10', ['command:storm-control', 'field:broadcast-level', 'number:10']],
+    ['port-security maximum 4', ['command:port-security', 'field:maximum', 'number:4']],
+    ['mtu 9198', ['command:mtu', 'number:9198']],
+    ['speed auto', ['command:speed', 'value:auto']],
+    ['duplex full', ['command:duplex', 'value:full']],
+    ['hostname LAB-ACCESS', ['command:hostname', 'value:LAB-ACCESS']],
+    ['name LAB-USERS', ['command:name', 'value:LAB-USERS']],
+    ['interface 1/1/24', ['command:interface', 'interface:1/1/24']],
+    ['vlan trunk native 10', ['command:vlan', 'field:trunk', 'field:native', 'number:10']],
+    ['vlan trunk allowed 10,20,30', ['command:vlan', 'field:allowed', 'number:10,20,30']],
+    ['ip helper-address 192.0.2.25', ['command:ip', 'field:helper-address', 'address:192.0.2.25']],
+    ['description LAB-UPLINK', ['command:description', 'comment:LAB-UPLINK']],
+  ];
+  for (const [line, expected] of cases) {
+    has(line, expected);
+    has('    ' + line, expected);
+    has('lab-switch(config-if)# ' + line, ['prompt:lab-switch(config-if)#', ...expected]);
+  }
+});
+
+test('configuration recognition keeps prose, descriptions and disabled rules intact', () => {
+  for (const line of ['spanning-tree is enabled on this switch', 'power-over-ethernet was disabled by the operator',
+    'power is available for the building', 'name the primary contact', 'speed is measured in bits per second',
+    'lldp information is shown below', 'the spanning-tree bpdu-guard setting is configured', 'no power remains in the battery'])
+    assert.deepEqual(spans(line), [], line);
+  has('description no power-over-ethernet ERROR down', ['command:description', 'comment:no power-over-ethernet ERROR down']);
+  assert(!spans('power-over-ethernet priority critical').some(value => value.startsWith('error:')));
+  const line = 'spanning-tree port-type admin-edge';
+  const withoutCommands = Array.from(H.analyze(line, 'ssh', {command:false}), hit => hit.kind + ':' + line.slice(hit.start, hit.end));
+  assert.deepEqual(withoutCommands, ['field:port-type', 'value:admin-edge'], 'disabled command spans do not become another color');
+});
+
+test('Universal defaults separate configuration roles and preserve every custom color', () => {
+  const changed = ['command', 'field', 'protocol', 'value', 'number', 'comment'];
+  const luminance = hex => {
+    const rgb = hex.slice(1).match(/../g).map(value => parseInt(value,16)/255).map(value => value <= .04045 ? value/12.92 : ((value+.055)/1.055)**2.4);
+    return .2126*rgb[0]+.7152*rgb[1]+.0722*rgb[2];
+  };
+  for (const [theme, background] of [['dark','#0b1220'],['dark','#292638'],['light','#ffffff']]) {
+    const colors = Object.fromEntries(H.legend(theme).map(item=>[item.kind,item.color])), base = luminance(background);
+    assert.equal(new Set(changed.map(kind=>colors[kind])).size,changed.length);
+    for (const kind of changed) {
+      const value = luminance(colors[kind]);
+      assert((Math.max(value,base)+.05)/(Math.min(value,base)+.05)>=4.5, theme+' '+kind+' remains readable');
+    }
+    const custom = Object.fromEntries(Object.keys(colors).map(kind=>[kind,'#12AB34']));
+    assert(H.legend(theme,{colors:custom}).every(item=>item.color==='#12ab34'),'custom roles remain authoritative');
+    assert.equal(H.legend(theme,{colors:custom}).find(item=>item.kind==='field').color,'#12ab34');
+  }
+});
+
 test('log and system-message severities are classified wherever logs put them', () => {
   has('*Nov  7 10:00:01.123: %LINK-3-UPDOWN: Interface GigabitEthernet1/0/2, changed state to down', ['error:%LINK-3-UPDOWN', 'interface:GigabitEthernet1/0/2', 'error:down']);
   has('*Nov  7 10:00:02: %SYS-5-CONFIG_I: Configured from console by admin', ['info:%SYS-5-CONFIG_I']);

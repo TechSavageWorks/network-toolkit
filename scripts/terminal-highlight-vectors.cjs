@@ -70,7 +70,7 @@ const configs = [
   { name: 'custom-words', custom: { name: 'Words', regex: false, caseSensitive: true, rules: { red: 'ERROR,failed, not found', green: 'OK,up', yellow: '', blue: 'vlan', magenta: '', cyan: 'show ip', underline: '' } } },
   { name: 'powershell', language: 'powershell' }, { name: 'cmd', language: 'cmd' },
 ];
-const out = { lines: corpus, configs: [] };
+const out = { lines: corpus, configs: [], palettes: Object.fromEntries(['dark','light'].map(theme => [theme, Object.fromEntries(H.legend(theme).map(item=>[item.kind,item.color]))])) };
 for (const c of configs) {
   const set = c.ruleset ? R.builtIn(c.ruleset) : c.custom ? R.normalize(c.custom) : null;
   const matcher = set ? R.compile(set) : null;

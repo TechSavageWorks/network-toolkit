@@ -28,8 +28,8 @@ var Marks = map[string]struct {
 
 // Palettes are the Universal colors for the dark and light themes.
 var Palettes = map[string]map[string]string{
-	"dark":  {"address": "#69c7ff", "mac": "#7ed4d8", "url": "#69c7ff", "prompt": "#c6a6ff", "interface": "#c6a6ff", "command": "#f0a3d0", "field": "#a6b8f8", "protocol": "#e9bd81", "value": "#d0cb93", "number": "#bddf86", "comment": "#9ba7b8", "warning": "#f4c365", "error": "#ff9b9b", "success": "#91d8ae", "info": "#7fd0e8"},
-	"light": {"address": "#165aa0", "mac": "#007a79", "url": "#165aa0", "prompt": "#7748a9", "interface": "#7748a9", "command": "#a02678", "field": "#3f55ab", "protocol": "#99501a", "value": "#626300", "number": "#386712", "comment": "#596579", "warning": "#8b5b00", "error": "#a82033", "success": "#177344", "info": "#0b6f8a"},
+	"dark":  {"address": "#69c7ff", "mac": "#7ed4d8", "url": "#69c7ff", "prompt": "#c6a6ff", "interface": "#c6a6ff", "command": "#f0a3d0", "field": "#f0c674", "protocol": "#7ed4d8", "value": "#edb49a", "number": "#bddf86", "comment": "#b2b49a", "warning": "#f4c365", "error": "#ff9b9b", "success": "#91d8ae", "info": "#7fd0e8"},
+	"light": {"address": "#165aa0", "mac": "#007a79", "url": "#165aa0", "prompt": "#7748a9", "interface": "#7748a9", "command": "#a02678", "field": "#845612", "protocol": "#00746f", "value": "#934b2f", "number": "#386712", "comment": "#626b4f", "warning": "#8b5b00", "error": "#a82033", "success": "#177344", "info": "#0b6f8a"},
 }
 
 // Palette is the Universal palette with the user's colors.
@@ -50,10 +50,16 @@ func Palette(light bool, custom map[string]string) map[string]string {
 	return out
 }
 
-var commands = wordSet("config configure conf edit set unset append select unselect next end exit quit show sh get diagnose diag execute exec commit rollback delete remove purge move rename copy replace insert activate deactivate annotate wildcard display save write no default")
-var fields = wordSet("system global vdom interface interfaces ethernet loopback lag vlan vlans trunk tagged untagged switchport mode access native allowed address addresses ip ipv4 ipv6 netmask gateway subnet network networks route routes router routing routing-options routing-instances protocols protocol family inet inet6 unit description comment comments remark remarks hostname host-name name alias status type allowaccess management mtu speed duplex auto autonegotiation auto-negotiate flow-control vrf vrf-forwarding zone zones firewall policy policies security security-policy security-mode srcintf dstintf srcaddr dstaddr src-zone dst-zone source destination source-address destination-address source-zone destination-zone service services action schedule nat ippool pool poolname logtraffic log-setting log-profile members member group groups port ports port-range src-port dst-port destination-port source-port metric distance priority weight preference nexthop next-hop enable disable shutdown spanning-tree lacp lldp cdp authentication authorization accounting access-list access-group address-object address-group service-object service-group ip-assignment portshield layer2 layer3 link-state link-duplex virtual-router network-object object object-group neighbor peer remote-as local-as autonomous-system as-path route-map prefix-list community advertise redistribute import export import-policy export-policy filter filters term terms from to then vlan-id vlan-trunk vlan-access routing-interface switch-options ethernet-switching encapsulation flexible-vlan-tagging vlan-tagging voice qos rate-limit bandwidth poe vsf vsx stacking stack member-id chassis serial-number location option options dns-server domain-name ntp-server server server-name server-ip username user password secret private-key certificate inspection-profile ssl-ssh-profile utm-status webfilter-profile av-profile ips-sensor application-list internet-service tunnel-interface tunnel-source tunnel-destination aggregate sub-interface parent-interface virtual-wire-pair wildcard-vlan vlan-filter acl rule rules sequence seq ipsec phase1-interface phase2-interface ike-version proposal dhgrp psksecret remote-gw auto-negotiate monitor interval timeout keepalive retries version firmware release build revision enabled disabled state operstate carrier admin-state admin-status link protocol-state table mask ipmask permitted up down static dhcp pppoe physical tunnel aggregate redundant software-switch hard-switch virtual-switch l2bridge l3 ip-forwarding")
+var commands = wordSet("config configure conf edit set unset append select unselect next end exit quit show sh get diagnose diag execute exec commit rollback delete remove purge move rename copy replace insert activate deactivate annotate wildcard display save write no default undo")
+var fields = wordSet("system global vdom interface interfaces ethernet loopback lag vlan vlans trunk tagged untagged switchport mode access native allowed address addresses ip ipv4 ipv6 netmask gateway subnet network networks route routes router routing routing-options routing-instances protocols protocol family inet inet6 unit description comment comments remark remarks hostname host-name name alias status type allowaccess management mtu speed duplex auto autonegotiation auto-negotiate flow-control vrf vrf-forwarding zone zones firewall policy policies security security-policy security-mode srcintf dstintf srcaddr dstaddr src-zone dst-zone source destination source-address destination-address source-zone destination-zone service services action schedule nat ippool pool poolname logtraffic log-setting log-profile members member group groups port ports port-range src-port dst-port destination-port source-port metric distance priority weight preference nexthop next-hop enable disable shutdown spanning-tree lacp lldp cdp authentication authorization accounting access-list access-group address-object address-group service-object service-group ip-assignment portshield layer2 layer3 link-state link-duplex virtual-router network-object object object-group neighbor peer remote-as local-as autonomous-system as-path route-map prefix-list community advertise redistribute import export import-policy export-policy filter filters term terms from to then vlan-id vlan-trunk vlan-access routing-interface switch-options ethernet-switching encapsulation flexible-vlan-tagging vlan-tagging voice qos rate-limit bandwidth poe vsf vsx stacking stack member-id chassis serial-number location option options dns-server domain-name ntp-server server server-name server-ip username user password secret private-key certificate inspection-profile ssl-ssh-profile utm-status webfilter-profile av-profile ips-sensor application-list internet-service tunnel-interface tunnel-source tunnel-destination aggregate sub-interface parent-interface virtual-wire-pair wildcard-vlan vlan-filter acl rule rules sequence seq ipsec phase1-interface phase2-interface ike-version proposal dhgrp psksecret remote-gw auto-negotiate monitor interval timeout keepalive retries version firmware release build revision enabled disabled state operstate carrier admin-state admin-status link protocol-state table mask ipmask permitted up down static dhcp pppoe physical tunnel aggregate redundant software-switch hard-switch virtual-switch l2bridge l3 ip-forwarding power-over-ethernet power inline allocate-by usage threshold critical high low class dot3af dot3at pre-std-detect detection max-power power-limit power-budget bpdu-guard bpdu-protection bpdu-filter bpduguard bpdufilter port-type portfast root-guard loop-guard guard port-priority cost config-name config-revision mst instance hello-time max-age forward-delay transmit-hold-count extend-system-id edge-port admin-edge admin-network auto-edge point-to-point admin-point-to-point tx rx transmit receive med-tlv-select fast-start start-count holdtime fast-switchover rate key storm-control broadcast-level multicast-level unknown-unicast-level loop-protect port-security maximum violation sticky aaa snmp-server ntp sntp logging dhcp-snooping arp-inspection helper-address directed-broadcast proxy-arp igmp snooping trust host source-interface")
 var protocols = wordSet("ip ipv4 ipv6 tcp udp icmp icmpv6 icmp6 sctp arp rarp ndp ospf ospfv3 ospf6 bgp rip ripng isis is-is stp rstp mstp pvst rapid-pvst lacp lldp cdp vrrp hsrp dhcp dhcpv6 dns ntp sntp snmp snmpv3 syslog ssh ssh2 telnet http https ftp ftps tftp sftp scp smtp smtps imap imaps pop3 pop3s ldap ldaps radius radius-acct tacacs tacacs+ dot1x 802.1x eap peap tls ssl ike ikev1 ikev2 ipsec esp ah gre gretap vxlan geneve mpls ppp pppoe pppoa pptp l2tp bfd pim igmp mld ripng fgfm fabric ftm ping probe-response netconf restconf")
-var values = wordSet("static dynamic manual auto automatic enable disable enabled disabled yes no true false on off physical aggregate redundant tunnel vlan vdom-link loopback virtual-switch hard-switch soft-switch software-switch switch access trunk tagged untagged native-untagged routed transparent wire-mode tap-mode l2bridge l3 full half full-duplex half-duplex up down connected disconnected active inactive accept allow permit deny reject drop all any none always default unicast multicast broadcast passthrough proxy flow flow-based proxy-based server client root lan wan dmz mgmt internal external trusted untrusted local remote standalone primary secondary master backup slave passive")
+var values = wordSet("static dynamic manual auto automatic enable disable enabled disabled yes no true false on off physical aggregate redundant tunnel vlan vdom-link loopback virtual-switch hard-switch soft-switch software-switch switch access trunk tagged untagged native-untagged routed transparent wire-mode tap-mode l2bridge l3 full half full-duplex half-duplex up down connected disconnected active inactive accept allow permit deny reject drop all any none always default unicast multicast broadcast passthrough proxy flow flow-based proxy-based server client root lan wan dmz mgmt internal external trusted untrusted local remote standalone primary secondary master backup slave passive admin-edge admin-network auto-edge edge network class usage critical high low medium tx rx both transmit receive fast slow normal dot3af dot3at")
+
+// Recognized command heads and argument shapes keep configuration coloring
+// contextual. Keep these families aligned with terminal-highlight.js.
+var directives = wordSet("interface interfaces switchport vlan tagged untagged trunk router ip ipv6 address-object object-group hostname host-name name alias description comment comments remark remarks shutdown routing spanning-tree power-over-ethernet poe power lldp lacp cdp mtu speed duplex flow-control autonegotiation auto-negotiate qos rate-limit storm-control loop-protect port-security aaa snmp-server ntp-server ntp sntp logging dhcp-snooping arp-inspection voice vrf vlan-id vlan-trunk vlan-access vlan-tagging flexible-vlan-tagging")
+var bareDirectives = wordSet("shutdown routing spanning-tree power-over-ethernet poe lldp cdp loop-protect dhcp-snooping arp-inspection vlan-tagging flexible-vlan-tagging")
+var namedDirectives = wordSet("hostname host-name name alias")
 
 // ----- Format recognizers ---------------------------------------------------
 
@@ -195,6 +201,7 @@ type context struct {
 	tokens                                 []token
 	verb, isConfig, namedTable, ifaceTable bool
 	comments                               []span
+	directive                              *token
 	prompt                                 *span
 }
 
@@ -215,31 +222,32 @@ func (c *context) tok(i int) *token {
 }
 
 var (
-	prompt1     = mk(`^\s*(?:[A-Za-z0-9_.:@/~()\[\]-]+(?:\s+\([^()]{1,64}\))?\s*[#>$%]|<[A-Za-z0-9_.-]{1,120}>)(?:\s+|$)`)
-	promptNum   = mk(`^\s*[0-9.]+\s*[%$]\s*$`)
-	prompt2     = mk(`^\s*[A-Za-z][A-Za-z0-9_.:@/~()-]{1,62}[#>](?=[A-Za-z])`)
-	prompt3     = mk(`^\s*(?:PS )?[A-Za-z]:\\[^<>:"|?*\r\n]{0,200}>(?=\s|$|\S)`)
-	prompt4     = mk(`^\s*[A-Za-z0-9_.-]{1,64}@[A-Za-z0-9_.-]{1,64} (?:~|\/)[^\s]{0,200} [%#$](?=\s|$)`)
-	prompt5     = mk(`^\s*<[A-Za-z][\w.-]{0,63}>(?=(?:display|dis|system-view|sys|save|quit|return|undo|ping|tracert|reset|reboot|interface|screen-length|stelnet|telnet|ssh|sftp|ftp|tftp|copy|delete|dir|more|cd|pwd|super|terminal|debugging|clock|startup|compare|commit|rollback|local-user|user-interface|lldp|patch|upgrade|license|cls|language-mode)(?:\s|$))`)
-	prompt6     = mk(`^\s*\[[~*]?[A-Za-z][\w.-]{0,63}(?:-[\w./:-]{1,60})?\](?=[a-z]|\s*$)`)
-	notPrompt6  = mki(`^\[[~*]?(?:ok|done|info|warn|warning|error|err|debug|fail|failed|pass|passed|running|stopped|exit|killed|notice|crit|critical|fatal|y\/n|yes|no|\d+)\]`)
-	tokenRe     = mk(`"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s{}\[\];=]+`)
-	tokenTail   = mk(`[,;:]$`)
-	digitFirst  = mk(`^\d`)
-	rootDirect  = mk(`^(?:interface|interfaces|switchport|vlan|tagged|untagged|trunk|router|ip|ipv6|address-object|object-group|hostname|host-name|description|comment|comments|remark|remarks|shutdown)$`)
-	proseWord   = mk(`^(?:the|this|these|those|your|you|we|our|are|is|was|were|will|would|have|has|its|about)$`)
-	notField    = mk(`^(?:up|down|to|from|then|all|any|none)$`)
-	dashedWord  = mk(`^[a-z][a-z0-9]*-[a-z0-9-]+$`)
-	setVerbs    = mk(`^(?:set|unset|append|select|unselect|edit|config|configure|conf)$`)
-	showVerbs   = mk(`^(?:show|sh|get|diagnose|diag|display|no|default)$`)
-	commentWord = mk(`^(?:description|comment|comments|remark|remarks)$`)
-	hasAddrRe   = mki(`(?:^|\s)(?:\d{1,3}\.){3}\d{1,3}(?=\s|up\b|down\b|$)`)
-	hasStateRe  = mki(`(?:\b|\d)(?:up|down|connected|notconnect|disabled|err-disabled|active|inactive|FWD|BLK|BKN|LRN|LIS|forwarding|blocking|discarding|learning)(?=\s|$)`)
-	tableKind   = mki(`^(?:static|dhcp|pppoe|manual|auto)$`)
-	beVerb      = mki(`^(?:is|are|was|were)$`)
-	blockOpen   = mk(`^\s*[a-z][a-z0-9-]*(?:\s+[a-z0-9_.-]+)?\s*\{\s*$`)
-	commentLine = mk(`^\s*[!#]`)
-	setAppend   = mk(`^(?:set|append)$`)
+	prompt1         = mk(`^\s*(?:[A-Za-z0-9_.:@/~()\[\]-]+(?:\s+\([^()]{1,64}\))?\s*[#>$%]|<[A-Za-z0-9_.-]{1,120}>)(?:\s+|$)`)
+	promptNum       = mk(`^\s*[0-9.]+\s*[%$]\s*$`)
+	prompt2         = mk(`^\s*[A-Za-z][A-Za-z0-9_.:@/~()-]{1,62}[#>](?=[A-Za-z])`)
+	prompt3         = mk(`^\s*(?:PS )?[A-Za-z]:\\[^<>:"|?*\r\n]{0,200}>(?=\s|$|\S)`)
+	prompt4         = mk(`^\s*[A-Za-z0-9_.-]{1,64}@[A-Za-z0-9_.-]{1,64} (?:~|\/)[^\s]{0,200} [%#$](?=\s|$)`)
+	prompt5         = mk(`^\s*<[A-Za-z][\w.-]{0,63}>(?=(?:display|dis|system-view|sys|save|quit|return|undo|ping|tracert|reset|reboot|interface|screen-length|stelnet|telnet|ssh|sftp|ftp|tftp|copy|delete|dir|more|cd|pwd|super|terminal|debugging|clock|startup|compare|commit|rollback|local-user|user-interface|lldp|patch|upgrade|license|cls|language-mode)(?:\s|$))`)
+	prompt6         = mk(`^\s*\[[~*]?[A-Za-z][\w.-]{0,63}(?:-[\w./:-]{1,60})?\](?=[a-z]|\s*$)`)
+	notPrompt6      = mki(`^\[[~*]?(?:ok|done|info|warn|warning|error|err|debug|fail|failed|pass|passed|running|stopped|exit|killed|notice|crit|critical|fatal|y\/n|yes|no|\d+)\]`)
+	tokenRe         = mk(`"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s{}\[\];=]+`)
+	tokenTail       = mk(`[,;:]$`)
+	digitFirst      = mk(`^\d`)
+	proseWord       = mk(`^(?:the|this|these|those|your|you|we|our|are|is|was|were|will|would|have|has|its|about)$`)
+	notField        = mk(`^(?:up|down|to|from|then|all|any|none)$`)
+	dashedWord      = mk(`^[a-z][a-z0-9]*-[a-z0-9-]+$`)
+	setVerbs        = mk(`^(?:set|unset|append|select|unselect|edit|config|configure|conf)$`)
+	showVerbs       = mk(`^(?:show|sh|get|diagnose|diag|display|no|default|undo)$`)
+	commentWord     = mk(`^(?:description|comment|comments|remark|remarks)$`)
+	hasAddrRe       = mki(`(?:^|\s)(?:\d{1,3}\.){3}\d{1,3}(?=\s|up\b|down\b|$)`)
+	hasStateRe      = mki(`(?:\b|\d)(?:up|down|connected|notconnect|disabled|err-disabled|active|inactive|FWD|BLK|BKN|LRN|LIS|forwarding|blocking|discarding|learning)(?=\s|$)`)
+	tableKind       = mki(`^(?:static|dhcp|pppoe|manual|auto)$`)
+	beVerb          = mki(`^(?:is|are|was|were)$`)
+	blockOpen       = mk(`^\s*[a-z][a-z0-9-]*(?:\s+[a-z0-9_.-]+)?\s*\{\s*$`)
+	commentLine     = mk(`^\s*[!#]`)
+	setAppend       = mk(`^(?:set|append)$`)
+	negatingVerb    = mk(`^(?:no|default|undo)$`)
+	namedArgumentRe = mk(`^[A-Za-z0-9_][A-Za-z0-9_.:/-]*$`)
 )
 
 func syntaxContext(t []rune) *context {
@@ -289,7 +297,13 @@ func syntaxContext(t []rune) *context {
 		return t.word
 	}
 	argument := second != nil && (second.quoted || fields[second.word] || protocols[second.word] || values[second.word] || digitFirst.tests(second.value) || interfaceLabel(second.value, true))
-	rootDirective := rootDirect.tests(word(first))
+	rootDirective := directives[word(first)]
+	namedArgument := namedDirectives[word(first)] && len(c.tokens) == 2 && namedArgumentRe.tests(second.value)
+	if rootDirective {
+		c.directive = first
+	} else if negatingVerb.tests(word(first)) && directives[word(second)] {
+		c.directive = second
+	}
 	exactLower := first != nil && first.value == first.word
 	proseTail := false
 	for _, tk := range c.tokens {
@@ -299,7 +313,7 @@ func syntaxContext(t []rune) *context {
 	}
 	commandShape := second == nil || ((fields[second.word] && !notField.tests(second.word)) || second.quoted || dashedWord.tests(second.value)) && setVerbs.tests(word(first)) || argument && !values[word(second)] && showVerbs.tests(word(first))
 	c.verb = first != nil && !first.quoted && commands[first.word] && (offset > 0 || exactLower && commandShape && !proseTail) && (first.word != "no" || offset > 0 || fields[word(second)])
-	field := first != nil && !first.quoted && exactLower && rootDirective && !proseTail && (argument || second == nil && first.word == "shutdown" || commentWord.tests(first.word))
+	field := first != nil && !first.quoted && exactLower && rootDirective && !proseTail && (argument || namedArgument || second == nil && bareDirectives[first.word] || commentWord.tests(first.word))
 	rest := slice(t, offset, len(t))
 	hasAddress := hasAddrRe.test(rest)
 	hasState := hasStateRe.test(rest)

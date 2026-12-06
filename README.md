@@ -60,7 +60,7 @@ Network Toolkit is for network and systems administrators who want their everyda
 - Password authentication can reuse a saved password for a standard SSH login-password challenge, including ESXi; MFA and password changes still ask you.
 - SSH connections automatically continue through server notices that request no answer by default; you can turn this off in the connection settings, and saved off choices are kept.
 - With the Windows setup, make the Terminal your default app for `ssh://`, `telnet://` and `serial:` links; each link opens a filled-in connection form for you to confirm.
-- Color terminal output with universal highlighting (devices, servers and logs) or MobaXterm-style keyword rule sets, each with its own colors, including your own `.msyn` files. Pick a color (or none) for the device's name in its prompt, and choose the font size, cursor, color scheme, scrollback, bell and line-ending options.
+- Color terminal output with universal highlighting (devices, servers and logs) or MobaXterm-style keyword rule sets, each with its own colors, including your own `.msyn` files. Universal separates command heads, options, modes and numbers, including spanning-tree and PoE configuration. Pick a color (or none) for the device's name in its prompt, and choose the font size, cursor, color scheme, scrollback, bell and line-ending options.
 - Risky pastes are flagged before they are sent. Review multiline input from the terminal or command bar and choose raw paste or one line at a time, including at standard VMware ESXi shell prompts; a blocked send explains why.
 
 See the [Terminal guide](docs/guide/terminal.md).
