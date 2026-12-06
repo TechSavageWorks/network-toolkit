@@ -307,6 +307,9 @@ func (l *fileList) Event(x *ui.Ctx, e *ui.Event) bool {
 	rows := l.rows()
 	switch e.Kind {
 	case ui.MouseWheel:
+		if e.Ctrl() {
+			return false // Ctrl+wheel is the Interface size
+		}
 		if e.Shift() {
 			l.hx = math.Max(0, math.Min(l.hx-e.Wheel*40, l.maxHX()))
 		} else {

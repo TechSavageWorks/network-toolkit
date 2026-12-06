@@ -161,3 +161,32 @@ func ParseUIScaleChoice(choice string) float64 {
 func UIZoom(environment, choice string, workWidth, workHeight float64) float64 {
 	return chosenUIScale(environment, ParseUIScaleChoice(choice), autoUIScale(workWidth, workHeight))
 }
+
+// uiScaleSteps are the Interface size choices of the setting (UI_SCALE_CHOICES
+// without Automatic), in order.
+var uiScaleSteps = []int{50, 60, 65, 70, 75, 80, 90, 100, 110, 125}
+
+// StepUIScaleChoice is the Interface size choice one step larger (up) or
+// smaller than the zoom in use, for Ctrl+wheel in the native window, as the
+// WebView2 window's page zoom did. The answer is always one of the setting's
+// choices, so the setting shows it; at either end it stays there.
+func StepUIScaleChoice(current float64, up bool) string {
+	percent := int(math.Round(current * 100))
+	if percent <= 0 {
+		percent = 100
+	}
+	if up {
+		for _, step := range uiScaleSteps {
+			if step > percent {
+				return strconv.Itoa(step)
+			}
+		}
+		return strconv.Itoa(uiScaleSteps[len(uiScaleSteps)-1])
+	}
+	for i := len(uiScaleSteps) - 1; i >= 0; i-- {
+		if uiScaleSteps[i] < percent {
+			return strconv.Itoa(uiScaleSteps[i])
+		}
+	}
+	return strconv.Itoa(uiScaleSteps[0])
+}

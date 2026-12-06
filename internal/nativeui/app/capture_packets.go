@@ -1153,6 +1153,9 @@ func (t *packetTable) pick(x *ui.Ctx, i int) {
 func (t *packetTable) Event(x *ui.Ctx, e *ui.Event) bool {
 	switch e.Kind {
 	case ui.MouseWheel:
+		if e.Ctrl() {
+			return false // Ctrl+wheel is the Interface size
+		}
 		if e.Shift() {
 			t.hx = math.Max(0, math.Min(t.hx-e.Wheel*60, t.maxHX()))
 		} else {
