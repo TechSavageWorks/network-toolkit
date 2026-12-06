@@ -285,8 +285,9 @@ func (w *Workspace) stepBatch(delta int) {
 	}
 }
 
-// selectOutput selects the output in the console when exactly that text is
-// on consecutive rows there; otherwise it shows it in a text window.
+// selectOutput selects the output in the console whenever it is still there
+// as captured (selectReady); the text window is only for output that left
+// the scrollback or differs from the rows.
 func (w *Workspace) selectOutput() {
 	s := w.current()
 	if s == nil {
@@ -294,9 +295,8 @@ func (w *Workspace) selectOutput() {
 	}
 	b := s.out.current()
 	include := w.prefs(s).include
-	shown := b.screen(s.view.Emu, include)
 	res := b.output(s.view.Emu, include)
-	if shown == nil && res != nil && res.text != "" {
+	if b != nil && b.screen(s.view.Emu, include) == nil && res != nil && res.text != "" {
 		w.outputPreview(s, b, "select", include)
 		return
 	}
@@ -305,18 +305,9 @@ func (w *Workspace) selectOutput() {
 		return
 	}
 	w.pauseFollow(s)
-	contiguous := shown != nil && shown.text == res.text && len(shown.lines) > 0
-	if contiguous {
-		for i := 1; i < len(shown.lines); i++ {
-			if shown.lines[i].start != shown.lines[i-1].end+1 {
-				contiguous = false
-			}
-		}
-	}
-	if contiguous {
-		first, last := shown.lines[0], shown.lines[len(shown.lines)-1]
-		s.view.SelectRows(first.start, last.end)
-		s.view.ScrollToLine(first.start)
+	if first, last, ok := b.selection(s.view.Emu, include); ok && !res.truncated {
+		s.view.SelectRows(first, last)
+		s.view.ScrollToLine(first)
 		if w.x != nil {
 			w.x.Focus(s.view)
 		}
@@ -324,9 +315,6 @@ func (w *Workspace) selectOutput() {
 		return
 	}
 	reason := "The captured output differs from the text still in the terminal. Select or copy it here."
-	if shown != nil && shown.text == res.text {
-		reason = "The output is separated by other terminal lines. Select it here without including those lines."
-	}
 	if res.truncated {
 		reason = "This window received a shortened output archive. The retained portion is shown. " + reason
 	}

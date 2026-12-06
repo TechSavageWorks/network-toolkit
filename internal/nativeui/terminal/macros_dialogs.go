@@ -773,10 +773,16 @@ func (p *macroPreview) run(fromDialog bool) {
 	}
 	p.running = true
 	req := macros.StartRequest{Macro: p.macro, Targets: refs(p.targets), Values: p.values}
+	blocks := m.w.noteRunBlocks(p.targets, macroCommands(p.macro))
 	app.Go(m.w.shell, func() (macros.Run, error) {
 		return m.w.api.startMacro(context.Background(), req)
 	}, func(run macros.Run, err error) {
 		p.running = false
+		if err != nil {
+			m.w.linkRunBlocks(blocks, nil)
+		} else {
+			m.w.linkRunBlocks(blocks, &run)
+		}
 		if err != nil {
 			p.fail(err.Error())
 			return

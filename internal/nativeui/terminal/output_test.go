@@ -254,3 +254,100 @@ func TestPacedCaptureOutput(t *testing.T) {
 		t.Fatalf("paced with commands %q", got)
 	}
 }
+
+// selectedText runs Select output and returns what the console selected, or
+// the title of the window it opened instead.
+func selectedText(t *testing.T, w *Workspace, s *session) (string, string) {
+	t.Helper()
+	s.view.ClearSelection()
+	w.selectOutput()
+	if d := topDialog(w.x.UI); d != nil {
+		title := d.Title
+		d.Close()
+		return "", title
+	}
+	if !s.view.HasSelection() {
+		t.Fatal("Select output neither selected nor opened a window")
+	}
+	return s.view.SelectionText(), ""
+}
+
+// TestSelectOutputSelectsAMacroRunInTheConsole: a run's batch is noted
+// before it starts, so after its capture arrives Select output selects the
+// batch across its command lines and the Last command at the last echo, with
+// no window (owner report on v1.21.114 and native 1.21.117).
+func TestSelectOutputSelectsAMacroRunInTheConsole(t *testing.T) {
+	w, s, _ := pagerWorkspace(t)
+	feed(w, "switch# ")
+	target := macros.Target{ID: "one", Generation: 4}
+	blocks := w.noteRunBlocks([]macros.Target{target}, []string{"show clock", "show users", "  "})
+	w.linkRunBlocks(blocks, &macros.Run{ID: "run1", State: "running", Targets: []macros.RunTarget{{ID: "one", Generation: 4}}})
+	if b := s.out.awaiting("run1"); b == nil || s.out.current() != b {
+		t.Fatal("the run's batch was not noted")
+	}
+	feed(w, "show clock\r\n10:00\r\n\r\nswitch# show users\r\nadmin   \r\n"+procurve+"\r\x1b[2Koperator\r\n\r\nswitch# ")
+	steps := []macros.PasteCaptureStep{
+		{Index: 1, Command: "show clock", Output: "show clock\r\n10:00\r\n\r\nswitch# "},
+		{Index: 2, Command: "show users", Output: "switch# show users\r\nadmin   \r\n" + procurve + "\r\noperator\r\n\r\nswitch# "},
+	}
+	s.out.completePaced(s.view.Emu, steps, "run1")
+	if s.out.awaiting("run1") != nil {
+		t.Fatal("capture did not complete the noted batch")
+	}
+	s.out.choice = "last-paste"
+	text, window := selectedText(t, w, s)
+	if window != "" || !strings.HasPrefix(text, "10:00") || !strings.Contains(text, "switch# show users") || !strings.HasSuffix(strings.TrimSpace(text), "operator") {
+		t.Fatalf("batch: window %q, selection %q", window, text)
+	}
+	if got := s.out.current().output(s.view.Emu, false).text; got != "10:00\nadmin\noperator" && got != "10:00\nadmin   \noperator" {
+		t.Fatalf("Copy output must leave the command lines out: %q", got)
+	}
+	s.out.choice = "last-command"
+	text, window = selectedText(t, w, s)
+	if window != "" || !strings.HasPrefix(text, "admin") || !strings.HasSuffix(strings.TrimSpace(text), "operator") || strings.Contains(text, "MORE") || strings.Contains(text, "show users") {
+		t.Fatalf("last command: window %q, selection %q", window, text)
+	}
+	s.out.prefs.include = boolp(true)
+	text, window = selectedText(t, w, s)
+	if window != "" || !strings.HasPrefix(text, "switch# show users") {
+		t.Fatalf("last command with commands: window %q, selection %q", window, text)
+	}
+}
+
+// TestSelectOutputIgnoresBlankLinesAndPadding: a typed command whose rows
+// differ from the archive only by blank lines and padding is selected.
+func TestSelectOutputIgnoresBlankLinesAndPadding(t *testing.T) {
+	w, s, _ := pagerWorkspace(t)
+	feed(w, "switch# ")
+	typeLine(w, s, "show version")
+	feed(w, "\r\nVersion 1.0      \r\n\r\n\r\nUptime 3 days\r\n\r\nswitch# ")
+	text, window := selectedText(t, w, s)
+	if window != "" || !strings.HasPrefix(text, "Version 1.0") || !strings.HasSuffix(strings.TrimSpace(text), "Uptime 3 days") {
+		t.Fatalf("window %q, selection %q", window, text)
+	}
+}
+
+// TestSelectOutputWindowOnlyWhenTheOutputLeftTheConsole: a failed start
+// drops the noted batch, and output that scrolled out of the console still
+// opens the window.
+func TestSelectOutputWindowOnlyWhenTheOutputLeftTheConsole(t *testing.T) {
+	w, s, _ := pagerWorkspace(t)
+	feed(w, "host$ ")
+	blocks := w.noteRunBlocks([]macros.Target{{ID: "one"}}, []string{"seq 500"})
+	w.linkRunBlocks(blocks, nil)
+	if s.out.current() != nil {
+		t.Fatal("a run that did not start kept its batch")
+	}
+	s.view.Emu.SetOptions(term.Options{Scrollback: 50})
+	typeLine(w, s, "seq 500")
+	var b strings.Builder
+	b.WriteString("\r\n")
+	for i := 1; i <= 500; i++ {
+		b.WriteString("line\r\n")
+	}
+	b.WriteString("host$ ")
+	feed(w, b.String())
+	if _, window := selectedText(t, w, s); window != "Command output" {
+		t.Fatalf("window %q", window)
+	}
+}

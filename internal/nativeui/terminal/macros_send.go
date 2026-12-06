@@ -498,6 +498,10 @@ func (m *macroUI) dispatch(p *composerReview, text, method string) {
 			}
 		}
 	}
+	var blocks map[string]*outBlock
+	if p.execute || strings.ContainsAny(text, "\r\n") {
+		blocks = w.noteRunBlocks(p.targets, []string{text})
+	}
 	app.Go(w.shell, func() (sendResult, error) {
 		return w.api.sendMacro(context.Background(), req)
 	}, func(res sendResult, err error) {
@@ -514,6 +518,9 @@ func (m *macroUI) dispatch(p *composerReview, text, method string) {
 			if _, ok := err.(errText); ok {
 				unc = true
 			}
+			if !unc {
+				w.linkRunBlocks(blocks, nil)
+			}
 			w.endStart(refs, handle, unc)
 			w.toast(p.err)
 			if p.d != nil {
@@ -524,7 +531,7 @@ func (m *macroUI) dispatch(p *composerReview, text, method string) {
 			}
 			return
 		}
-		var failures []string
+		var failures, failed []string
 		accepted := 0
 		if res.Run != nil {
 			m.putRun(*res.Run)
@@ -537,6 +544,7 @@ func (m *macroUI) dispatch(p *composerReview, text, method string) {
 						msg = "Not sent"
 					}
 					failures = append(failures, nameOf(p.targets, t.ID, t.Label)+": "+msg)
+					failed = append(failed, t.ID)
 				} else {
 					accepted++
 				}
@@ -549,10 +557,20 @@ func (m *macroUI) dispatch(p *composerReview, text, method string) {
 						msg = "Not sent"
 					}
 					failures = append(failures, nameOf(p.targets, t.ID, t.Label)+": "+msg)
+					failed = append(failed, t.ID)
 				} else {
 					accepted++
 				}
 			}
+		}
+		for _, id := range failed {
+			if b := blocks[id]; b != nil {
+				w.linkRunBlocks(map[string]*outBlock{id: b}, nil)
+				delete(blocks, id)
+			}
+		}
+		if res.Run != nil {
+			w.linkRunBlocks(blocks, res.Run)
 		}
 		partial := len(failures) > 0 && accepted > 0
 		w.endStart(refs, handle, partial)
@@ -742,9 +760,16 @@ func (p *composerReview) sendDirect(text string) {
 	s.view.ScrollToBottom()
 	auto := p.options.auto
 	req := macros.PasteRequest{Target: macros.TargetRef{ID: t.ID, Generation: t.Generation}, Text: text, AutoPager: auto, PagerKey: p.options.key}
+	// The history boundary comes before the engine can send the first line.
+	blocks := w.noteRunBlocks(p.targets, []string{text})
 	app.Go(w.shell, func() (macros.Run, error) {
 		return w.api.pastePaced(context.Background(), req)
 	}, func(run macros.Run, err error) {
+		if err == nil && run.ID != "" {
+			w.linkRunBlocks(blocks, &run)
+		} else if !httpUncertain(err) {
+			w.linkRunBlocks(blocks, nil)
+		}
 		if err == nil && run.ID == "" {
 			err = errText("The paced paste response was not confirmed. Check Runs before sending again.")
 		}

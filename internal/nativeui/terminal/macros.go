@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -884,13 +885,15 @@ func (m *macroUI) runStartup(queue []macros.Definition, target macros.Target) {
 		return
 	}
 	d := queue[0]
+	blocks := m.w.noteRunBlocks([]macros.Target{target}, macroCommands(d))
 	app.Go(m.w.shell, func() (macros.Run, error) {
 		ctx := context.Background()
 		run, err := m.w.api.startMacro(ctx, macros.StartRequest{Macro: d, Targets: refs([]macros.Target{target}), Values: defaultValues(d)})
 		if err != nil {
+			m.w.shell.Post(func() { m.w.linkRunBlocks(blocks, nil) })
 			return run, err
 		}
-		m.w.shell.Post(func() { m.putRun(run); m.renderRuns() })
+		m.w.shell.Post(func() { m.w.linkRunBlocks(blocks, &run); m.putRun(run); m.renderRuns() })
 		for runActive(run) {
 			time.Sleep(750 * time.Millisecond)
 			if run, err = m.w.api.macroRun(ctx, run.ID); err != nil {
@@ -917,12 +920,24 @@ func (m *macroUI) runStartup(queue []macros.Definition, target macros.Target) {
 
 func (m *macroUI) collectCaptures(runs []macros.Run) {
 	for _, run := range runs {
-		if runActive(run) || (run.MacroID != "literal-paste" && run.MacroID != "send-commands") {
+		if runActive(run) {
 			continue
 		}
+		// Macro shortcuts (save Last command / Last batch as a macro) stay
+		// about what the user typed, pasted or entered in Run commands; a
+		// Library macro's commands only feed the output tools.
+		shortcuts := run.MacroID == "literal-paste" || run.MacroID == "send-commands"
 		for _, t := range run.Targets {
 			key := run.ID + "\x00" + t.ID
-			if m.pending[key] || m.pending["done\x00"+key] || m.w.sessions[t.ID] == nil {
+			s := m.w.sessions[t.ID]
+			if m.pending[key] || m.pending["done\x00"+key] || s == nil {
+				continue
+			}
+			if b := s.out.awaiting(run.ID); b != nil && b.pacedGen != t.Generation {
+				s.out.discardPaced(b)
+				m.w.syncConsole()
+			}
+			if !shortcuts && s.out.awaiting(run.ID) == nil {
 				continue
 			}
 			m.pending[key] = true
@@ -936,8 +951,11 @@ func (m *macroUI) collectCaptures(runs []macros.Run) {
 				}
 				m.pending["done\x00"+key] = true
 				if s := m.w.sessions[sid]; s != nil {
-					s.out.completePaced(c.Steps)
+					s.out.completePaced(s.view.Emu, c.Steps, runID)
 					m.w.syncConsole()
+				}
+				if !shortcuts {
+					return
 				}
 				tr := m.last[sid]
 				if tr == nil {
@@ -961,6 +979,73 @@ func (m *macroUI) collectCaptures(runs []macros.Run) {
 			})
 		}
 	}
+}
+
+// noteRunBlocks gives each target console a batch for a run's command lines
+// before the engine can send the first one (noteRunBlocks), so the run's
+// output keeps its place in the console for Select output. Templates stay
+// unexpanded; the run's capture replaces them.
+func (w *Workspace) noteRunBlocks(targets []macros.Target, commands []string) map[string]*outBlock {
+	var lines []string
+	for _, c := range commands {
+		if strings.TrimSpace(c) != "" {
+			lines = append(lines, c)
+		}
+	}
+	if len(lines) == 0 {
+		return nil
+	}
+	blocks := map[string]*outBlock{}
+	for _, t := range targets {
+		if s := w.sessions[t.ID]; s != nil {
+			if b := s.out.notePaste(s.view.Emu, strings.Join(lines, "\n")+"\n"); b != nil {
+				blocks[t.ID] = b
+			}
+		}
+	}
+	w.syncConsole()
+	return blocks
+}
+
+// linkRunBlocks ties the noted batches to the accepted run, or drops them
+// when it did not start (linkRunBlocks, trackPacedPaste).
+func (w *Workspace) linkRunBlocks(blocks map[string]*outBlock, run *macros.Run) {
+	if len(blocks) == 0 {
+		return
+	}
+	gens := map[string]uint64{}
+	accepted := run != nil && run.ID != "" && run.State != "failed"
+	if accepted {
+		for _, t := range run.Targets {
+			gens[t.ID] = t.Generation
+		}
+	}
+	for id, b := range blocks {
+		s := w.sessions[id]
+		if s == nil {
+			continue
+		}
+		if gen, ok := gens[id]; ok && slices.Contains(s.out.hist, b) {
+			b.pacedRun, b.pacedGen = run.ID, gen
+			continue
+		}
+		s.out.discardPaced(b)
+	}
+	w.syncConsole()
+	if accepted && w.mac != nil {
+		w.mac.collectCaptures([]macros.Run{*run})
+	}
+}
+
+// macroCommands are a macro's enabled command steps.
+func macroCommands(d macros.Definition) []string {
+	var out []string
+	for _, s := range d.Steps {
+		if !s.Disabled && (s.Kind == "" || s.Kind == "command") {
+			out = append(out, s.Text)
+		}
+	}
+	return out
 }
 
 // ---- macro shortcuts ----
