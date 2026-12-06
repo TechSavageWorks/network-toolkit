@@ -4,9 +4,40 @@
   const escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const notesView=typeof module==='object'&&module.exports?require('./app-update-notes.js'):root.NetworkToolkitUpdateNotes;
   function releaseNotes(data,version){return notesView.html({version,currentVersion:data?.currentVersion,notes:data?.latest?.version===version?data.latest.notes:''});}
+  // What an update restart does to open Text Editor documents (owner request
+  // on 1.21.130): documents the session keeps reopen afterwards and saved
+  // ones lose nothing, so only the rest are named and block the install.
+  // With exact, unsaved text counts as kept only once the session holds it
+  // as it is now (after prepareInstall); otherwise keeping is enough.
+  function editorOpenWork(editor=root.NetworkToolkitFileEditor,{exact=false}={}){
+    const lost=[];let kept=0;const docs=editor?.documents;
+    if(!docs?.size)return {lost,kept};
+    const session=editor.session,keeping=!!session?.keeping;
+    for(const d of docs.values()){
+      const name=String(d.path||'').split(/[\\/]/).pop()||'Untitled.txt';
+      if(d.loading)lost.push(name+' (still opening)');
+      else if(d.saving)lost.push(name+' (still saving)');
+      else if(keeping&&(!exact||session.isKept(d)))kept++;
+      else if(d.saveFailed===true)lost.push(name+' (last save failed)');
+      else if(d.dirty)lost.push(name+' (unsaved changes)');
+    }
+    return {lost,kept};
+  }
   function editorInstallBlockReason(editor=root.NetworkToolkitFileEditor,windows=root.NetworkToolkitEditorWindows){
     const state=windows?.state;
-    return editor?.documents?.size||editor?.windowAdapter?.hasPendingWindowClose?.()||state?.closing||state?.outgoing||state?.incoming?'Save your work and close all Text Editor documents and editor windows before installing. Finish or cancel any pending editor move or close; installation was not started.':'';
+    if(editor?.windowAdapter?.hasPendingWindowClose?.()||state?.closing||state?.outgoing||state?.incoming)return 'Finish or cancel the pending Text Editor move or window close before installing; installation was not started.';
+    const {lost}=editorOpenWork(editor,{exact:true});
+    if(!lost.length)return '';
+    return 'Save or close these Text Editor documents before installing: '+lost.join(', ')+'.'+(editor?.session&&!editor.session.keeping&&editor.session.phase!=='unavailable'?' Or turn on Reopen files and unsaved changes (Text Editor → More), which keeps unsaved text across the restart.':'')+' Installation was not started.';
+  }
+  const openWorkOf=state=>state?.openWork||{lost:[],kept:0};
+  const saveWorkHint=state=>openWorkOf(state).lost.length?' Save your work before restarting.':'';
+  function openWorkHTML(state){
+    const {lost,kept}=openWorkOf(state);
+    if(lost.length)return '<div class="notice warn mt">Save or close these Text Editor documents first: '+escape(lost.join(', '))+'.</div>';
+    if(kept===1)return '<p class="help-line">The open Text Editor document, with any unsaved changes, reopens after the restart.</p>';
+    if(kept>1)return '<p class="help-line">The '+kept+' open Text Editor documents, with any unsaved changes, reopen after the restart.</p>';
+    return '';
   }
   // The automatic install of the separate programs is about to run or runs.
   const companionsActive=data=>['pending','running'].includes(data?.companionsInstall?.state);
@@ -15,7 +46,7 @@
     const changed=()=>env.changed?.(snapshot());
     const channel=()=>env.channel?.()==='beta'?'beta':'stable';
     const visibleData=()=>data?.channel&&data.channel!==channel()?{...data,latest:null,hasUpdate:false}:data;
-    const snapshot=()=>({data:visibleData(),busy,error,message,backgroundError,checkAfter,progress});
+    const snapshot=()=>({data:visibleData(),busy,error,message,backgroundError,checkAfter,progress,openWork:env.openWork?.()||{lost:[],kept:0}});
     const render=()=>env.render(snapshot());
     function watchProgress(turn){
       let active=true,timer=null;
@@ -71,6 +102,7 @@
       busy=true;error='';progress={phase:'saving',version};message='Saving settings before restart…';render();
       try{
         if(!await env.save())throw new Error('Settings could not be saved. Installation was not started.');
+        await env.prepareInstall?.();
         guardEditor();
         const current=await env.api('/updates/status');data=current;guardEditor();
         if(!current.staged||current.staged.version!==version)throw new Error('The staged update changed. Refresh update status and try again.');
@@ -128,7 +160,7 @@
       '<details class="mt"><summary>Import a downloaded update instead</summary><p class="help-line">Select the binary-only Update.zip and SHA256SUMS from the same official release. No GitHub credentials are needed.</p><p class="help-line" style="overflow-wrap:anywhere">Official feed: '+RELEASES+'</p>'+
       (!available?'<p class="help-line">Open the executable to import and install updates.</p>':data?.supported===false?'<p class="help-line">In-app installation is supported only by the Windows x64 executable.</p>':'<div class="form-stack mt"><div class="field"><label for="appUpdatePackage">Official binary-only Update ZIP</label><input type="file" id="appUpdatePackage" accept=".zip" '+(disabled?'disabled':'')+'></div><div class="field"><label for="appUpdateChecksums">SHA256SUMS from the same release</label><input type="file" id="appUpdateChecksums" '+(disabled?'disabled':'')+'></div><div><button type="button" class="btn small" data-app-update="import" '+(disabled?'disabled':'')+'>Verify and stage update</button></div></div>')+
       '</details><p class="help-line">SHA-256 checks detect corruption, not publisher identity. Use files only from the official release page. Only the app\'s programs are replaced (Network_Toolkit.exe and, beside it, the separate Text Editor and Terminal programs); your app data folder is not changed.</p>'+
-      (staged?'<div class="notice info mt"><span>Ready to install version '+escape(staged.version)+(staged.beta?' (Beta)':'')+'. Save your work before restarting.</span></div><p class="help-line" style="overflow-wrap:anywhere">Executable SHA-256: '+escape(staged.sha256)+'</p>'+(Array.isArray(staged.companions)&&staged.companions.length?'<p class="help-line" style="overflow-wrap:anywhere">Also installs '+staged.companions.map(c=>escape(c.name)+' (SHA-256: '+escape(c.sha256)+')').join(', ')+'.</p>':'')+(staged.beta&&!betaEnabled?'<p class="help-line">Enable beta updates to install this staged beta.</p>':'<button type="button" class="btn primary" data-app-update="confirm" data-version="'+escape(staged.version)+'" '+(disabled?'disabled':'')+'>Install and restart</button>'):'')+
+      (staged?'<div class="notice info mt"><span>Ready to install version '+escape(staged.version)+(staged.beta?' (Beta)':'')+'.'+saveWorkHint(state)+'</span></div><p class="help-line" style="overflow-wrap:anywhere">Executable SHA-256: '+escape(staged.sha256)+'</p>'+(Array.isArray(staged.companions)&&staged.companions.length?'<p class="help-line" style="overflow-wrap:anywhere">Also installs '+staged.companions.map(c=>escape(c.name)+' (SHA-256: '+escape(c.sha256)+')').join(', ')+'.</p>':'')+(staged.beta&&!betaEnabled?'<p class="help-line">Enable beta updates to install this staged beta.</p>':'<button type="button" class="btn primary" data-app-update="confirm" data-version="'+escape(staged.version)+'" '+(disabled?'disabled':'')+'>Install and restart</button>'):'')+
       (data?.busy?.length?'<p class="help-line">Active operations: '+escape(data.busy.join(', '))+'. Finish or stop them before installing.</p>':'')+
       companionsHTML(data,disabled)+progressHTML(state)+'<div role="status" aria-live="polite">'+(message?'<p class="help-line">'+escape(message)+'</p>':'')+(busy&&!message?'<p class="help-line">Reading update status…</p>':'')+(backgroundError?'<p class="help-line">'+escape(backgroundError)+' Use Check for updates to retry.</p>':'')+(error?'<div class="notice warn mt">'+escape(error)+'</div>':'')+'</div>';
   }
@@ -197,9 +229,9 @@
   }
   function noticeHTML(state,preferences,now){
     const item=notice(state,preferences,now);if(!item)return '';
-    return '<div class="notice info row wrap gap6" role="status" aria-live="polite"><span style="flex:1;min-width:180px">Network Toolkit '+escape(item.version)+(item.kind==='install'?' is downloaded and verified. Save your work before restarting.':' is available. See what’s new before updating.')+'</span><button type="button" class="btn small primary" data-app-update="'+(item.kind==='install'?'confirm':'download')+'" data-version="'+escape(item.version)+'" '+(state.busy?'disabled':'')+'>'+(item.kind==='install'?'Install and restart':"See what's new")+'</button><button type="button" class="btn small ghost" data-app-update="later">Remind me tomorrow</button>'+(state.error?'<span style="flex-basis:100%" role="alert">'+escape(state.error)+'</span>':'')+(state.busy&&state.message?'<span style="flex-basis:100%">'+escape(state.message)+'</span>':'')+(state.busy?progressHTML(state):'')+'</div>';
+    return '<div class="notice info row wrap gap6" role="status" aria-live="polite"><span style="flex:1;min-width:180px">Network Toolkit '+escape(item.version)+(item.kind==='install'?' is downloaded and verified.'+saveWorkHint(state):' is available. See what’s new before updating.')+'</span><button type="button" class="btn small primary" data-app-update="'+(item.kind==='install'?'confirm':'download')+'" data-version="'+escape(item.version)+'" '+(state.busy?'disabled':'')+'>'+(item.kind==='install'?'Install and restart':"See what's new")+'</button><button type="button" class="btn small ghost" data-app-update="later">Remind me tomorrow</button>'+(state.error?'<span style="flex-basis:100%" role="alert">'+escape(state.error)+'</span>':'')+(state.busy&&state.message?'<span style="flex-basis:100%">'+escape(state.message)+'</span>':'')+(state.busy?progressHTML(state):'')+'</div>';
   }
-  if(typeof module==='object'&&module.exports)module.exports={createController,createScheduler,notice,noticeHTML,progressHTML,html,editorInstallBlockReason};
+  if(typeof module==='object'&&module.exports)module.exports={createController,createScheduler,notice,noticeHTML,progressHTML,html,editorInstallBlockReason,editorOpenWork,openWorkHTML};
   if(!root.document)return;
   // Owner request (v1.19.9): a release published while the app stays open must
   // be noticed without a manual check or a restart. Checks run at startup, every
@@ -285,7 +317,7 @@
   function getController(){
     if(controller)return controller;
     controller=createController({
-      api:(...args)=>boundedAPI(...args),channel:()=>preferences().beta===true?'beta':'stable',setTimeout:(...args)=>root.setTimeout(...args),clearTimeout:(...args)=>root.clearTimeout(...args),save:()=>flushState({closing:true}),editorInstallBlockReason:()=>editorInstallBlockReason(),
+      api:(...args)=>boundedAPI(...args),channel:()=>preferences().beta===true?'beta':'stable',setTimeout:(...args)=>root.setTimeout(...args),clearTimeout:(...args)=>root.clearTimeout(...args),save:()=>flushState({closing:true}),editorInstallBlockReason:()=>editorInstallBlockReason(),openWork:()=>editorOpenWork(),prepareInstall:async()=>{const session=root.NetworkToolkitFileEditor?.session;if(session?.keeping){try{await session.save();}catch{}}},
       upload:async(file,checksums)=>{
         const form=new FormData();form.append('package',file);form.append('checksums',checksums);
         const response=await fetch('/api/updates/import',{method:'POST',headers:{'X-Session-Token':SESSION},body:form});
@@ -308,7 +340,7 @@
   function showInstallConfirmation(version){
     const state=getController().snapshot();if(state.busy||state.data?.staged?.version!==version)return;
     openModal('Install Network Toolkit '+version,
-      releaseNotes(state.data,version)+'<p>Replace the current app with version '+escape(version)+' and restart?</p><div class="notice warn mt">Save your work before restarting.</div><div data-app-update-progress-host></div><div id="appUpdateInstallError" class="help-line" role="alert"></div>',
+      releaseNotes(state.data,version)+'<p>Replace the current app with version '+escape(version)+' and restart?</p>'+openWorkHTML(state)+'<div data-app-update-progress-host></div><div id="appUpdateInstallError" class="help-line" role="alert"></div>',
       '<button class="btn ghost" data-action="close-modal">Cancel</button><button class="btn primary" data-app-update="confirm" data-version="'+escape(version)+'">Install and restart</button>');
   }
   document.addEventListener('click',async event=>{

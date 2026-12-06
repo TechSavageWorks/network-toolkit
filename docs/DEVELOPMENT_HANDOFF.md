@@ -1,10 +1,25 @@
-# v1.21.133 Beta 1 - The window remembers its size and position
+# v1.21.134 Beta 1 - Switch prompts start on the bottom row
 
-The native window reopens at its last size and position (maximized when it was) after a restart or update, sharing Classic's `Network_Toolkit.window.json`. See CHANGELOG.md.
+New connections opened through Terminal's connection form or Saved/Recent use their actual destination pane size before the device draws its first screen. Reconnect also uses the current dimensions, including changes in font size, split panes, serial controls and connection notices. Native and Classic both preserve the device's cursor positioning and terminal text.
+
+Release channel: beta. Local native terminal/emulator suites, reconnect backend tests, focused JavaScript checks and the nine-case real-browser fixture passed. The same first-connection fixtures fail against 1.21.131 because its device receives 80 by 24 instead of the visible grid. Required hosted checks and release verification are pending for this candidate.
+
+Known limits: verified with synthetic switch sessions and application renders, not a physical switch or the owner's machine. File Transfer's separate promotion of an existing authenticated SFTP connection to a terminal is unchanged.
+
+## Prompt-position validation
+
+- Native: Go 1.26.11, go test -mod=vendor ./internal/nativeui/terminal/... ./internal/nativeui/term; Go vet on the same packages. The new connection fixture checks the actual painted row, copying, Clear scrollback, alternate screens, reconnect and stale resize callbacks.
+- Backend: go test -mod=vendor ./internal/terminal ./cmd/network-toolkit -run Reconnect. Optional dimensions retain the existing owner revision, credential and generation checks; malformed dimensions fail before changing a transport.
+- Classic: scripts/terminal-initial-size.browser.cjs passed all nine cases with Chrome Headless Shell 151.0.7922.34. The first fixture requests 91 columns by 25 rows and paints its prompt on row 25; baseline 1.21.131 requested 80 by 24 and left the prompt on row 24.
+- Native terminal and emulator packages are included in the existing quick Go check. The new browser fixture joins the existing nightly/manual browser-workflows107 job.
+
+# v1.21.133 Beta 1 - Updates name the documents a restart would lose
+
+Installing an update no longer refuses because Text Editor documents are open when the session keeps them; only documents that would lose unsaved changes (or are still opening or saving) block it, by name, in the install prompt and the error. Both interfaces. See CHANGELOG.md.
 
 Release channel: `beta` (unchanged).
 
-Known limits: checked with a real Win32 window in hosted CI, not yet on the owner's machine.
+Known limits: detached editor windows are not consulted by the updater (unchanged); their unsaved documents return to the main window or ask on close as before. Not yet confirmed on the owner's machine.
 
 # v1.21.132 Beta 1 - Name documents sent from the Terminal
 

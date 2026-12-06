@@ -1,0 +1,13 @@
+Network Toolkit 1.21.133
+
+## What's New
+
+- Open Text Editor documents no longer stop an update when they reopen afterwards. Documents kept for next time, and saved ones, never block it.
+- When a document would lose unsaved changes, the install prompt names it, so you know exactly what to save or close.
+- The "Save your work" warning appears only when something would be lost.
+
+## Additional Details
+
+- Right before installing, the Text Editor keeps its open files and unsaved changes for next time (when Reopen files and unsaved changes is on), then the update checks again.
+- Documents still opening or saving, or whose last save failed, are named too.
+- Saved targets, connection profiles, credential vault, macros, unsaved documents, sessions and settings are kept.

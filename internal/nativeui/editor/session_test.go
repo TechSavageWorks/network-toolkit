@@ -351,3 +351,43 @@ func TestSessionReportsAMissingCopy(t *testing.T) {
 		t.Fatalf("%d tabs, %d carried: %s", len(e.docs), len(s.carried), e.message.Text)
 	}
 }
+
+// An update restart loses nothing the session keeps, so only documents it
+// does not keep block the install, by name (owner request on 1.21.130).
+func TestInstallBlocksOnlyOnWorkTheRestartWouldLose(t *testing.T) {
+	dir := t.TempDir()
+	clean := writeFile(t, dir, "clean.txt", "one\n")
+	e, u, l, f, _ := newTestEditor(t, ui.Dark)
+	e.UsePreferences(&memStore{values: map[string]json.RawMessage{}, subs: map[string][]func(){}})
+	store := newMemSession(f)
+	s := e.startSession(store, nil, nil)
+	defer s.stop()
+	sessionReady(t, l, s)
+	openAndWait(t, e, l, clean)
+	if r := e.installBlock(); r != "" {
+		t.Fatalf("a saved document blocked the install: %s", r)
+	}
+	e.New()
+	l.pump(t, func() bool { return e.active != nil && !e.active.Loading })
+	typeText(u, "draft")
+	draft := e.active
+	l.pump(t, func() bool { return !draft.Busy() && draft.Dirty() })
+	if lost, kept := e.installReview(false); len(lost) != 0 || kept != 2 {
+		t.Fatalf("review %q %d", lost, kept)
+	}
+	prepared := false
+	e.installPrepare(func() { prepared = true })
+	l.pump(t, func() bool { return prepared })
+	if r := e.installBlock(); r != "" {
+		t.Fatalf("a kept document blocked the install: %s", r)
+	}
+	// With Reopen files off, unsaved text would be lost: named, and blocked.
+	e.setRestore(false)
+	r := e.installBlock()
+	if !strings.Contains(r, "Untitled.txt (unsaved changes)") || strings.Contains(r, "clean.txt") || !strings.Contains(r, "Reopen files") {
+		t.Fatalf("block %q", r)
+	}
+	if lost, _ := e.installReview(false); len(lost) != 1 {
+		t.Fatalf("review %q", lost)
+	}
+}
