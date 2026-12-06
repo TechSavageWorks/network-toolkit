@@ -59,11 +59,13 @@ jobs:
         shell: bash
         env:
           PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-parity/node_modules/playwright
+          PARITY_EDGE: '1'
         run: node scripts/parity-text-widths.browser.cjs
       - name: Draw the Classic screens and the side-by-side images
         shell: bash
         env:
           PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-parity/node_modules/playwright
+          PARITY_EDGE: '1'
         run: node scripts/parity-shots.browser.cjs "$RUNNER_TEMP/parity/native" "$RUNNER_TEMP/parity/classic" "$RUNNER_TEMP/parity/side-by-side"
       - uses: actions/upload-artifact@v7
         if: always()

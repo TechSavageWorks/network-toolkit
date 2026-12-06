@@ -54,7 +54,7 @@ func (e *Editor) receivePeer(r peersend.Request, name string) peersend.Result {
 	} else if e.docByUID(doc) == nil {
 		return peersend.Result{Error: "That document is no longer open. Nothing was added."}
 	}
-	if err := e.sendText(terminal.EditorInsert{Document: doc, Where: where, Line: r.Line, Text: r.Text}); err != nil {
+	if err := e.sendText(terminal.EditorInsert{Document: doc, Where: where, Line: r.Line, Text: r.Text, Title: r.Label}); err != nil {
 		return peersend.Result{Error: err.Error()}
 	}
 	if where == "pick" {

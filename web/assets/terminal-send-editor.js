@@ -47,6 +47,28 @@ function describe(text){const n=lines(text);return n.toLocaleString()+(n===1?' l
 function toastMessage(message,kind){const t=g('toast');if(typeof t==='function')t(message,kind);}
 function normalize(text){return String(text||'').replace(/\r\n?/g,'\n');}
 function sessionLabel(entry){const i=entry?.info||{};return i.label||i.host||i.serialPort||'Terminal';}
+/* Names of documents Send to Text Editor creates (owner request after
+ * v1.21.130): "<terminal> <command or content>.<ext>". The same rules are
+ * sendname.go of the native Terminal; scripts/fixtures/terminal-send-names.json
+ * holds the vectors both are checked against. The sender puts the command in
+ * the label, which already travels with the text on every path, so the
+ * receiver names the document from the label and the text alone. */
+const SPACES=/[\t\n\v\f\r ]+/g,PROMPT_COMMAND=/^(?:PS [^>\n]{1,200}>|\[[^\]\n]{1,100}\][#>$%]?|[^\t\n\v\f\r #>$%\]]{1,100}[#>$%])[\t\v\f ]*([^\t\v\f ].*?)[\t\v\f ]*$/,
+ LABEL_COMMAND=/^Output of “(.+?)” from (.+)$/,LABEL_SOURCE=/^(?:Last command output|Last batch output|Selected terminal text) from (.+)$/,
+ CONFIG_MARKER=/^(?:hostname[\t ]+[^\t\n\v\f\r ]|(?:current|running|startup) configuration|building configuration|#[\t ]*config-version=)/mi,
+ XML_START=/^<(?:\?xml|[A-Za-z])/,NAME_INVALID=/[<>:"/\\|?*\u0000-\u001f\u007f]+/g;
+const clipRunes=(s,n)=>{const r=[...s];return r.length<=n?s:r.slice(0,n).join('');};
+function commandOf(text){for(const line of String(text||'').replace(/\r/g,'\n').split('\n')){if(!line.trim())continue;const m=PROMPT_COMMAND.exec(line);return m?clipRunes(m[1],80):'';}return '';}
+function sendLabel(source,command,terminal){terminal=clipRunes(String(terminal||'').replace(SPACES,' ').trim(),60)||'Terminal';command=String(command||'').replace(SPACES,' ').trim();return command&&!/[“”]/.test(command)?'Output of “'+clipRunes(command,80)+'” from '+terminal:source+' from '+terminal;}
+function namePart(s){return clipRunes(String(s).replace(NAME_INVALID,' ').replace(SPACES,' ').trim(),60).trim().replace(/[. ]+$/,'');}
+function validJSON(text){try{JSON.parse(text);return true;}catch{return false;}}
+function documentName(label,text){label=String(label||'');text=String(text||'');let terminal='',topic='',m;
+ if((m=LABEL_COMMAND.exec(label)))[,topic,terminal]=m;else if((m=LABEL_SOURCE.exec(label)))terminal=m[1];
+ const trimmed=text.trim();let ext='txt';
+ if((trimmed.startsWith('{')&&trimmed.endsWith('}')||trimmed.startsWith('[')&&trimmed.endsWith(']'))&&validJSON(trimmed))ext='json';
+ else if(XML_START.test(trimmed)&&trimmed.endsWith('>'))ext='xml';
+ if(!topic&&ext==='txt'&&CONFIG_MARKER.test(text.replace(/\r/g,'\n')))topic='config';
+ return (namePart(terminal)||'Terminal')+' '+(namePart(topic)||'output')+'.'+ext;}
 async function open(entry){
  const blocked=unavailable();if(blocked){toastMessage(blocked);return false;}
  const openModal=g('openModal');if(!entry||typeof openModal!=='function')return false;
@@ -54,6 +76,8 @@ async function open(entry){
  let block=null;try{block=await root.NetworkToolkitTerminalExtras?.capture?.(entry);}catch{block=null;}
  if(id!==sequence)return false;
  const output=normalize(block?.text||''),kind=(entry._ntOutputChoice||'last-command')==='last-paste'?'Last batch output':'Last command output';
+ // The command of Last command output, read from its echo, names a new document.
+ let command='';if(output&&kind==='Last command output'){try{const echoed=await root.NetworkToolkitTerminalExtras?.capture?.(entry,true);command=commandOf(echoed?.text||'');}catch{}if(id!==sequence)return false;}
  if(!output&&!selection){toastMessage('No retained output or selected text to send yet.');return false;}
  // Standalone Terminal: the documents are those of the standalone Text Editor app.
  const other=peer();let remote=null;
@@ -69,7 +93,7 @@ async function open(entry){
  const noNew=detached()&&!other&&!newWindow;
  // The receiver: the Text Editor app, or the main Toolkit window when that app is not running.
  const name=other?remote.name||other.peerName():'';
- pending={id,entry,output,selection,kind,label:sessionLabel(entry),peer:other,names:new Map(docs.map(d=>[d.id,d.name])),remote:remoteDocs,newWindow,windows};
+ pending={id,entry,output,selection,kind,command,label:sessionLabel(entry),peer:other,names:new Map(docs.map(d=>[d.id,d.name])),remote:remoteDocs,newWindow,windows};
  const sourceRow=(value,title,text,checked)=>'<label class="toggle-row"><input type="radio" name="terminalSendSource" value="'+value+'" '+(text?(checked?'checked':''):'disabled')+'><span>'+title+' <span class="help-line">('+(text?describe(text):value==='selection'?'nothing selected':'nothing retained yet')+')</span></span></label>';
  openModal('Send to Text Editor',
   '<form id="terminalSendEditorForm" class="terminal-send-editor" data-send-id="'+id+'">'+
@@ -106,7 +130,7 @@ async function deliver(request){
  let busy=guard();if(busy)return fail(busy);
  const navigate=g('navigate');if(typeof navigate==='function')navigate('editor');await wait(report);
  if((busy=guard()))return fail(busy);
- if(!docId){const doc=await ed.newDocument?.();if(!doc?.id)return fail('Could not create a new document.');if((busy=guard()))return fail(busy);const r=await ed.insertText(doc.id,text,'start');return r?.ok?done('inserted'):fail(r?.error||'The text could not be inserted.');}
+ if(!docId){const doc=await ed.newDocument?.({name:documentName(label,text)});if(!doc?.id)return fail('Could not create a new document.');if((busy=guard()))return fail(busy);const r=await ed.insertText(doc.id,text,'start');return r?.ok?done('inserted'):fail(r?.error||'The text could not be inserted.');}
  if(where==='pick')return ed.pickInsert(docId,text,label)?done('pick'):fail('That document is not available. Nothing was added.');
  const r=await ed.insertText(docId,text,where);return r?.ok?done('inserted'):fail(r?.error||'The text could not be inserted.');
 }
@@ -120,7 +144,7 @@ async function submit(form){
   if(p.peer||p.remote?.has(docId)){if(!p.names.has(docId)){fail('That document is no longer open. Choose another.');return;}if(p.remote?.get(docId)?.blocked){fail('That document cannot take text right now. Choose another or try again.');return;}}
   else{const doc=(ed.listDocuments?.()||[]).find(d=>d.id===docId);if(!doc){fail('That document is no longer open. Choose another.');return;}if(doc.blocked){fail(doc.blocked);return;}}
   where=form.querySelector('#terminalSendWhere')?.value||'pick';if(where==='line'){const n=Number(form.querySelector('#terminalSendLine')?.value);if(!Number.isSafeInteger(n)||n<1){fail('Enter a line number of 1 or more.');return;}where={line:n};}}
- const label=(source==='selection'?'Selected terminal text':p.kind)+' from '+p.label;
+ const label=sendLabel(source==='selection'?'Selected terminal text':p.kind,source==='selection'?'':p.command,p.label);
  const closeModal=g('closeModal');
  if(p.peer){
   if(text.length*3>PEER_MAX_BYTES&&new TextEncoder().encode(text).length>PEER_MAX_BYTES){fail('Send no more than 8 MiB of text to the Text Editor at a time. Select a smaller part.');return;}
@@ -142,5 +166,5 @@ async function submit(form){
 }
 document.addEventListener('change',event=>{const form=event.target.closest?.('#terminalSendEditorForm');if(form)sync(form);});
 document.addEventListener('submit',event=>{const form=event.target;if(form?.id!=='terminalSendEditorForm')return;event.preventDefault();event.stopImmediatePropagation();void submit(form).catch(e=>toastMessage(e.message,'error'));},true);
-root.NetworkToolkitTerminalSendEditor=Object.freeze({open,deliver,available:()=>!unavailable()});
+root.NetworkToolkitTerminalSendEditor=Object.freeze({open,deliver,available:()=>!unavailable(),commandOf,sendLabel,documentName});
 })(window);

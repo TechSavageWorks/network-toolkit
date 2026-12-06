@@ -77,7 +77,7 @@ func TestPeerSendToEditorFromTerminal(t *testing.T) {
 	var info peerTargets
 	_ = json.Unmarshal([]byte(`{"name":"Network Toolkit Text Editor","running":true,"ready":true,"targets":[{"id":"d1","name":"notes.txt","active":true},{"id":"d2","name":"held.txt","busy":true}]}`), &info)
 	s := w.sessions[w.active]
-	w.openSendToEditor(s, "", "Version 16.1", "Last command output", false, peerDocs(info), &info)
+	w.openSendToEditor(s, "", "Version 16.1", "Last command output", "", false, peerDocs(info), &info)
 	d := topDialog(u)
 	if d == nil || d.Title != "Send to Text Editor" {
 		t.Fatal("dialog did not open")
