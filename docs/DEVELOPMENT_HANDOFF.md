@@ -1,6 +1,14 @@
-# v1.21.118 Beta 1 - Macros on ProCurve, Select output and Clear scrollback in the native Terminal
+# v1.21.119 Beta 1 - Macros on ProCurve, Select output and Clear scrollback in the native Terminal
 
 Owner report on v1.21.117 (ProCurve 8212, native Terminal): a macro ran only its first command and then timed out after 30 s, Select output still opened the "captured output differs" window, and Clear scrollback left the visible screen as it was. The macro capture now writes the carriage return for a move to column 1 only when text follows on that line, so ProCurve's prompt is recognized again (both interfaces). The native Terminal notes a run's batch in the console before it starts and completes it with the run's capture, anchors the run's Last command at its echo and compares rows without blank lines and trailing spaces, as Classic does since 1.21.116. Its Clear scrollback blanks the rows above the prompt as well. Details in CHANGELOG.md.
+
+# v1.21.118 Beta 1 - Speed test in the native interface
+
+The native interface gains Diagnose → Speed test (`internal/nativeui/tools/speedtest.go`), a port of the Classic page over the same `/api/speed-test` routes and `speedTest` form key.
+
+Release channel: `beta` (unchanged).
+
+Known limits: checked with a fake engine and rendered layouts in the cloud, not on the owner's machines; the Internet test against the real Cloudflare service is still unconfirmed on a real computer (the cloud sandbox blocks it).
 
 # v1.21.117 Beta 1 - Native interface
 
