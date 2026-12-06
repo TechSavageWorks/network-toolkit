@@ -2,6 +2,7 @@ package editor
 
 import (
 	"fmt"
+	"strings"
 
 	"networktoolkit/internal/nativeui/app"
 )
@@ -12,6 +13,8 @@ import (
 // hookShell connects the editor to its window's close and the updater.
 func (e *Editor) hookShell(sh *app.Shell) {
 	sh.InstallBlockers = append(sh.InstallBlockers, e.installBlock)
+	sh.InstallPrepare = append(sh.InstallPrepare, e.installPrepare)
+	sh.InstallReview = append(sh.InstallReview, func() ([]string, int) { return e.installReview(false) })
 	sh.BeforeClose = append(sh.BeforeClose, func() bool {
 		return e.beforeClose(func() { sh.Show("editor") }, func() {
 			if sh.ForceClose != nil {
@@ -22,10 +25,59 @@ func (e *Editor) hookShell(sh *app.Shell) {
 }
 
 func (e *Editor) installBlock() string {
-	if len(e.docs) > 0 || e.closing {
-		return "Save your work and close all Text Editor documents and editor windows before installing. Finish or cancel any pending editor move or close; installation was not started."
+	if e.closing {
+		return "The Text Editor is closing. Wait for it to finish, then install; installation was not started."
 	}
-	return ""
+	lost, _ := e.installReview(true)
+	if len(lost) == 0 {
+		return ""
+	}
+	msg := "Save or close these Text Editor documents before installing: " + strings.Join(lost, ", ") + "."
+	if !e.sessionKeeping() && sessionOf(e) != nil {
+		msg += " Or turn on Reopen files and unsaved changes (Text Editor → More), which keeps unsaved text across the restart."
+	}
+	return msg + " Installation was not started."
+}
+
+// sessionKeeping reports whether this editor keeps its documents for next
+// time (a primary window whose session is ready and turned on).
+func (e *Editor) sessionKeeping() bool {
+	s := sessionOf(e)
+	return s != nil && s.phase == "ready" && s.enabled()
+}
+
+// installReview lists the documents an update restart would lose, and counts
+// those that reopen afterwards. Saved documents lose nothing. With exact, a
+// document with unsaved text counts as kept only when the session holds it
+// as it is now (after installPrepare); otherwise keeping is enough.
+func (e *Editor) installReview(exact bool) (lost []string, kept int) {
+	keeping := e.sessionKeeping()
+	for _, d := range e.docs {
+		name := sessionName(d)
+		switch {
+		case d.Loading:
+			lost = append(lost, name+" (still opening)")
+		case d.locked || d.Busy():
+			lost = append(lost, name+" (still saving or replacing)")
+		case keeping && (!exact || e.SessionKept(d)):
+			kept++
+		case d.saveFailed:
+			lost = append(lost, name+" (last save failed)")
+		case d.Dirty():
+			lost = append(lost, name+" (unsaved changes)")
+		}
+	}
+	return lost, kept
+}
+
+// installPrepare keeps the session as it is now before an update installs.
+func (e *Editor) installPrepare(done func()) {
+	s := sessionOf(e)
+	if s == nil || !e.sessionKeeping() {
+		done()
+		return
+	}
+	s.save(true, func(error) { done() })
 }
 
 // beforeClose reports whether the window may close now. Otherwise it asks
