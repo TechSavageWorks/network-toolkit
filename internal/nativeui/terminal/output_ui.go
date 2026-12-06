@@ -27,7 +27,9 @@ type EditorDocument struct {
 // cursor, start, end or line. The text is added as an ordinary edit: the
 // document becomes unsaved and Undo removes it.
 type EditorInsert struct {
-	Text     string
+	Text string
+	// Title is the label of the text ("Output of “show run” from core-sw1"):
+	// it names a new document (DocumentName) and the insert bar.
 	Title    string
 	Document string
 	Where    string
@@ -492,12 +494,20 @@ func (w *Workspace) sendToEditor() {
 	if s.out.selectedKind() == "last-paste" {
 		kind = "Last batch output"
 	}
+	// The command of Last command output, read from its echo, names a new
+	// document in the Text Editor (sendname.go).
+	command := ""
+	if output != "" && kind == "Last command output" {
+		if res := s.out.current().output(s.view.Emu, true); res != nil {
+			command = commandOf(res.text)
+		}
+	}
 	if peer {
 		// Standalone Terminal: the documents are those of the app the
 		// engine picks (the Text Editor app, or the main window).
 		w.peerEditorTargets(func(info peerTargets) {
 			if w.current() == s {
-				w.openSendToEditor(s, selection, output, kind, truncated, peerDocs(info), &info)
+				w.openSendToEditor(s, selection, output, kind, command, truncated, peerDocs(info), &info)
 			}
 		})
 		return
@@ -506,12 +516,12 @@ func (w *Workspace) sendToEditor() {
 	if EditorDocuments != nil {
 		docs = EditorDocuments(w.shell)
 	}
-	w.openSendToEditor(s, selection, output, kind, truncated, docs, nil)
+	w.openSendToEditor(s, selection, output, kind, command, truncated, docs, nil)
 }
 
 // openSendToEditor is the Send to Text Editor dialog; peer is the other
 // app's answer in the standalone Terminal (nil inside one window).
-func (w *Workspace) openSendToEditor(s *session, selection, output, kind string, truncated bool, docs []EditorDocument, peer *peerTargets) {
+func (w *Workspace) openSendToEditor(s *session, selection, output, kind, command string, truncated bool, docs []EditorDocument, peer *peerTargets) {
 	var active *EditorDocument
 	for i := range docs {
 		if !docs[i].Busy && (active == nil || docs[i].Active && !active.Active) {
@@ -622,7 +632,11 @@ func (w *Workspace) openSendToEditor(s *session, selection, output, kind string,
 		if useOutput {
 			text = output
 		}
-		req := EditorInsert{Text: text, Title: label}
+		source, cmd := kind, command
+		if !useOutput {
+			source, cmd = "Selected terminal text", ""
+		}
+		req := EditorInsert{Text: text, Title: sendLabel(source, cmd, label)}
 		if existing {
 			req.Document, req.Where = docSel.Value, where.Value
 			for _, doc := range docs {
@@ -645,11 +659,7 @@ func (w *Workspace) openSendToEditor(s *session, selection, output, kind string,
 				errB.show("Send no more than 8 MiB of text to the Text Editor at a time. Select a smaller part.")
 				return
 			}
-			source := kind
-			if !useOutput {
-				source = "Selected terminal text"
-			}
-			payload := map[string]any{"target": "new", "text": text, "label": source + " from " + label}
+			payload := map[string]any{"target": "new", "text": text, "label": req.Title}
 			target := "a new document"
 			if existing {
 				payload["target"], payload["where"] = req.Document, req.Where

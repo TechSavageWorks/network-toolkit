@@ -68,7 +68,7 @@ func sendToEditor(sh *app.Shell, req terminal.EditorInsert) error {
 // sendText adds req's text to a new document or an open one.
 func (e *Editor) sendText(req terminal.EditorInsert) error {
 	if req.Document == "" {
-		e.New()
+		e.NewNamed(terminal.DocumentName(req.Title, req.Text))
 		d := e.active
 		d.whenOpen(func() { e.insert(d, "start", 0, req.Text) })
 		return nil
@@ -84,7 +84,11 @@ func (e *Editor) sendText(req terminal.EditorInsert) error {
 	}
 	e.activate(d)
 	if req.Where == "pick" {
-		e.pickInsert(d, req.Text, "Terminal output")
+		label := req.Title
+		if label == "" {
+			label = "Terminal output"
+		}
+		e.pickInsert(d, req.Text, label)
 		return nil
 	}
 	e.insert(d, req.Where, int64(req.Line), req.Text)

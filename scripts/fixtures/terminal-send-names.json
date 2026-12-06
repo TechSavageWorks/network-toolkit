@@ -1,0 +1,37 @@
+{
+  "comment": "Send to Text Editor document names: web/assets/terminal-send-editor.js (commandOf, sendLabel, documentName) and internal/nativeui/terminal/sendname.go must give exactly these results.",
+  "commands": [
+    {"line": "core-sw1# show running-config", "command": "show running-config"},
+    {"line": "\n\ncore-sw1(config)#   show run  \nBuilding configuration...", "command": "show run"},
+    {"line": "Router>enable", "command": "enable"},
+    {"line": "admin@fw:~$ ls -la", "command": "ls -la"},
+    {"line": "[root@esx01:~] esxcli network nic list", "command": "esxcli network nic list"},
+    {"line": "[root@web01 ~]# uptime", "command": "uptime"},
+    {"line": "PS C:\\Users\\Ops Team> Get-NetIPAddress", "command": "Get-NetIPAddress"},
+    {"line": "C:\\Windows\\System32>ipconfig /all", "command": "ipconfig /all"},
+    {"line": "core-sw1#", "command": ""},
+    {"line": "Building configuration...\ncore-sw1# show run", "command": ""},
+    {"line": "Total: 5 interfaces", "command": ""},
+    {"line": "", "command": ""}
+  ],
+  "labels": [
+    {"source": "Last command output", "command": "show running-config", "terminal": "core-sw1", "label": "Output of “show running-config” from core-sw1"},
+    {"source": "Last batch output", "command": "", "terminal": "192.0.2.10", "label": "Last batch output from 192.0.2.10"},
+    {"source": "Selected terminal text", "command": "", "terminal": "  ", "label": "Selected terminal text from Terminal"},
+    {"source": "Last command output", "command": "say “hi”", "terminal": "lab", "label": "Last command output from lab"}
+  ],
+  "names": [
+    {"label": "Output of “show running-config” from core-sw1", "text": "hostname core-sw1\n!", "name": "core-sw1 show running-config.txt"},
+    {"label": "Output of “show int | include up” from core-sw1", "text": "Gi1/0/1 up", "name": "core-sw1 show int include up.txt"},
+    {"label": "Output of “show version | json” from leaf-01", "text": "  {\"version\": \"4.30\"}\n", "name": "leaf-01 show version json.json"},
+    {"label": "Last command output from core-sw1", "text": "Building configuration...\n\nCurrent configuration : 1234 bytes\n", "name": "core-sw1 config.txt"},
+    {"label": "Last batch output from 192.0.2.10", "text": "[{\"a\":1},{\"b\":2}]", "name": "192.0.2.10 output.json"},
+    {"label": "Selected terminal text from COM3", "text": "<?xml version=\"1.0\"?><rpc-reply/>", "name": "COM3 output.xml"},
+    {"label": "Selected terminal text from COM3", "text": "{not json}", "name": "COM3 output.txt"},
+    {"label": "Last command output from web: prod/01", "text": "load average: 0.10", "name": "web prod 01 output.txt"},
+    {"label": "Last command output from core-sw1", "text": "line one\r\nhostname edge-1\r\n", "name": "core-sw1 config.txt"},
+    {"label": "Output of “cat notes...” from host.", "text": "x", "name": "host cat notes.txt"},
+    {"label": "Terminal output", "text": "hello", "name": "Terminal output.txt"},
+    {"label": "", "text": "", "name": "Terminal output.txt"}
+  ]
+}
