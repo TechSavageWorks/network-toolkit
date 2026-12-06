@@ -123,18 +123,29 @@ func (r *diagResults) update() {
 // setContent shows the result: scrolling, or filling the panel when it
 // holds a graph workspace.
 func (r *diagResults) setContent(ws []ui.Widget) {
-	graph := false
+	graph, network := false, false
 	for _, w := range ws {
-		if _, ok := w.(*graphWS); ok {
+		switch w.(type) {
+		case *graphWS:
 			graph = true
+		case *discoverWorkspace:
+			// .network-results-workspace fills the panel: its scan status
+			// stays above the list, which scrolls on its own.
+			graph, network = true, true
 		}
 	}
 	r.scroll.Hidden, r.fill.Hidden = graph, !graph
+	r.fill.Style.Padding = ui.Sym(12, 13)
+	r.fill.Gap = 6
+	if network {
+		r.fill.Style.Padding, r.fill.Gap = ui.Insets{}, 0
+	}
 	if graph {
 		r.fill.Children, r.body.Children = ws, nil
 		return
 	}
 	r.body.Children, r.fill.Children = ws, nil
+	stickTo(r.scroll, ws)
 }
 
 func boolInt(b bool) int {

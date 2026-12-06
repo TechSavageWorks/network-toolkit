@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"math"
 	"regexp"
 	"sort"
 	"strconv"
@@ -1123,6 +1124,7 @@ func (e *env) renderDiscover(jd *jobData) []ui.Widget {
 		return []ui.Widget{ui.HBox(8, iconWidget("refresh", 14, ui.ToneMuted), ui.Text("Collecting diagnostic results...", 13, ui.WeightNormal, ui.ToneMuted))}
 	}
 	w := &discoverWorkspace{e: e, jd: jd, snap: s, run: j.ID + "|" + j.Started}
+	w.Grow = 1
 	w.build()
 	out := []ui.Widget{w}
 	if n := fieldStr(jd.d, "note"); n != "" {
@@ -1143,7 +1145,15 @@ type discoverWorkspace struct {
 	pane   *discoverPane
 	div    *paneDivider
 	bottom bool
+	// rows is the list's own scroll area (#toolResultsScroll inside
+	// .network-results-workspace): the scan status above it and the filter
+	// bar stay put while the addresses scroll.
+	rows *ui.Scroll
 }
+
+// discoverOffsets keeps each run's list position across redraws while it
+// runs (every progress update builds the workspace again).
+var discoverOffsets = map[string]float64{}
 
 func (w *discoverWorkspace) build() {
 	e, j, s := w.e, w.jd.j, w.snap
@@ -1192,9 +1202,14 @@ func (w *discoverWorkspace) build() {
 	if s.notStarted != nil && *s.notStarted > 0 {
 		counts.Children = append(counts.Children, newCountButton(num(*s.notStarted, 0), "not started", ui.ToneText, nil, nil))
 	}
-	head := ui.VBox(10, counts, &discoverProgress{j: j, s: s})
+	// .network-pinned-status: padding 8px 13px 9px, a line below; the
+	// counts keep gap 4px 12px and 5 px above the progress.
+	counts.Gap, counts.RowGap = 12, 4
+	head := ui.VBox(5, counts, &discoverProgress{j: j, s: s})
 	head.Align = ui.AlignStretch
-	head.Style.Padding = ui.Insets{Bottom: 12}
+	head.StyleFn = func(x *ui.Ctx) ui.Style {
+		return ui.Style{Padding: ui.Insets{Top: 8, Right: 13, Bottom: 9, Left: 13}, Background: x.Theme.Panel, Border: x.Theme.Line, BorderW: 1, BorderSides: ui.Sides(false, false, true, false)}
+	}
 	w.head = head
 
 	cols := []ListCol{
@@ -1287,7 +1302,17 @@ func (w *discoverWorkspace) build() {
 	}
 	cfg.Filtered = empty
 	w.list = e.dataList(cfg)
-	w.listUI = ui.VBox(0, w.toolbar(f), w.list)
+	body := ui.VBox(0, w.list)
+	body.Align = ui.AlignStretch
+	body.Style.Padding = ui.Insets{Top: 8, Right: 13, Bottom: 12, Left: 13}
+	w.rows = ui.NewScroll(body)
+	w.rows.Grow = 1
+	w.rows.Offset = discoverOffsets[w.run]
+	w.list.stick = w.rows
+	bar := ui.VBox(0, w.toolbar(f))
+	bar.Align = ui.AlignStretch
+	bar.Style.Padding = ui.Insets{Top: 12, Right: 13, Left: 13}
+	w.listUI = ui.VBox(0, bar, w.rows)
 	w.listUI.Align = ui.AlignStretch
 	w.pane = newDiscoverPane(w)
 	w.div = &paneDivider{drag: func(dx float64) {
@@ -1679,7 +1704,8 @@ func (w *discoverWorkspace) toolbar(f listPref) ui.Widget {
 	bar := ui.VBox(10, filters, tools)
 	bar.Align = ui.AlignStretch
 	bar.StyleFn = func(x *ui.Ctx) ui.Style {
-		return ui.Style{Padding: ui.Insets{Top: 12, Bottom: 10}, Border: x.Theme.Line, BorderW: 1, BorderSides: ui.Sides(true, false, false, false)}
+		// .network-list-toolbar: padding 8px 0, a line below.
+		return ui.Style{Padding: ui.Sym(8, 0), Border: x.Theme.Line, BorderW: 1, BorderSides: ui.Sides(false, false, true, false)}
 	}
 	return bar
 }
@@ -1708,18 +1734,12 @@ type discoveryDetailsPref struct {
 	Dock   string  `json:"dock"`
 }
 
+// Measure fills the results panel (.network-results-workspace flex:1).
 func (w *discoverWorkspace) Measure(x *ui.Ctx, a ui.Size) ui.Size {
-	hs := w.head.Measure(x, ui.Size{W: a.W, H: a.H})
-	listW, paneW := w.widths(a.W)
-	ls := w.listUI.Measure(x, ui.Size{W: listW, H: a.H})
-	ps := w.pane.Measure(x, ui.Size{W: paneW, H: a.H})
-	h := ls.H
-	if w.bottom {
-		h += 6 + ps.H
-	} else if ps.H > h {
-		h = ps.H
+	if !math.IsInf(a.H, 1) {
+		return a
 	}
-	return ui.Size{W: a.W, H: hs.H + h}
+	return ui.Size{W: a.W, H: 600}
 }
 
 // widths is layoutDetails: the pane docks right (or left) beside the list
@@ -1746,30 +1766,35 @@ func (w *discoverWorkspace) Layout(x *ui.Ctx, r ui.Rect) {
 	hs := w.head.Measure(x, ui.Size{W: r.W, H: r.H})
 	w.head.Layout(x, ui.Rect{X: r.X, Y: r.Y, W: r.W, H: hs.H})
 	y := r.Y + hs.H
+	h := math.Max(0, r.Bottom()-y)
 	listW, paneW := w.widths(r.W)
-	ls := w.listUI.Measure(x, ui.Size{W: listW, H: r.H})
 	if w.bottom {
-		w.listUI.Layout(x, ui.Rect{X: r.X, Y: y, W: r.W, H: ls.H})
 		w.div.Hidden = true
-		ps := w.pane.Measure(x, ui.Size{W: r.W, H: r.H})
-		w.pane.Layout(x, ui.Rect{X: r.X, Y: y + ls.H + 6, W: r.W, H: ps.H})
+		ps := w.pane.Measure(x, ui.Size{W: r.W, H: h})
+		// The list keeps its toolbar and a few rows (minimumListHeight).
+		ph := math.Max(0, math.Min(ps.H, h-6-220))
+		w.listUI.Layout(x, ui.Rect{X: r.X, Y: y, W: r.W, H: h - ph - 6})
+		w.pane.Layout(x, ui.Rect{X: r.X, Y: r.Bottom() - ph, W: r.W, H: ph})
 		return
 	}
 	w.div.Hidden = w.e.discoveryDetails().Hidden
-	h := r.Bottom() - y
-	left := w.e.discoveryDetails().Dock == "left"
-	if left {
+	if w.e.discoveryDetails().Dock == "left" {
 		w.pane.Layout(x, ui.Rect{X: r.X, Y: y, W: paneW, H: h})
 		w.div.Layout(x, ui.Rect{X: r.X + paneW, Y: y, W: 6, H: h})
-		w.listUI.Layout(x, ui.Rect{X: r.X + paneW + 6, Y: y, W: listW, H: ls.H})
+		w.listUI.Layout(x, ui.Rect{X: r.X + paneW + 6, Y: y, W: listW, H: h})
 		return
 	}
-	w.listUI.Layout(x, ui.Rect{X: r.X, Y: y, W: listW, H: ls.H})
+	w.listUI.Layout(x, ui.Rect{X: r.X, Y: y, W: listW, H: h})
 	w.div.Layout(x, ui.Rect{X: r.X + listW, Y: y, W: 6, H: h})
 	w.pane.Layout(x, ui.Rect{X: r.X + listW + 6, Y: y, W: paneW, H: h})
 }
 
-func (w *discoverWorkspace) Paint(x *ui.Ctx, c ui.Canvas)  { ui.PaintChildren(x, c, &w.Node) }
+func (w *discoverWorkspace) Paint(x *ui.Ctx, c ui.Canvas) {
+	if w.rows != nil {
+		discoverOffsets[w.run] = w.rows.Offset
+	}
+	ui.PaintChildren(x, c, &w.Node)
+}
 func (w *discoverWorkspace) Event(*ui.Ctx, *ui.Event) bool { return false }
 
 // countButton is .network-summary-button: a bold coloured number and its
