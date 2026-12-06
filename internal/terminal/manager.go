@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"networktoolkit/internal/diag"
 	"networktoolkit/internal/model"
+	"networktoolkit/internal/sshpolicy"
 	"sort"
 	"strings"
 	"sync"
@@ -140,15 +141,14 @@ func normalizeConnectionRequest(req ConnectRequest, alreadyAuthenticated bool) (
 	if req.Type != "cmd" && req.Type != "powershell" && (req.WorkingDirectory != "" || req.RunAsAdministrator) {
 		return req, errors.New("starting directory and administrator mode apply only to local CMD or PowerShell")
 	}
-	switch req.SSHCompatibility {
-	case "":
-		req.SSHCompatibility = SSHCompatibilityModern
-	case SSHCompatibilityModern, SSHCompatibilityLegacy:
-	default:
-		return req, errors.New("SSH compatibility must be modern or legacy")
+	compatibility, ok := sshpolicy.Normalize(req.SSHCompatibility)
+	if !ok {
+		return req, errors.New("SSH compatibility must be automatic or strict")
 	}
+	req.SSHCompatibility = compatibility
 	if req.Type != "ssh" {
-		req.SSHCompatibility = SSHCompatibilityModern
+		req.SSHCompatibility = SSHCompatibilityAuto
+		req.SSHAutoContinueNotices = false
 	}
 	if req.Cols == 0 {
 		req.Cols = 80
@@ -180,7 +180,7 @@ func normalizeConnectionRequest(req ConnectRequest, alreadyAuthenticated bool) (
 		if err != nil {
 			return req, err
 		}
-		return ConnectRequest{Type: req.Type, WorkingDirectory: directory, RunAsAdministrator: req.RunAsAdministrator, ProfileID: req.ProfileID, DisplayName: req.DisplayName, DisplayNameExplicit: req.DisplayNameExplicit, Cols: req.Cols, Rows: req.Rows, Terminal: req.Terminal, TimeoutMs: req.TimeoutMs, LineEnding: "cr", SSHCompatibility: SSHCompatibilityModern}, nil
+		return ConnectRequest{Type: req.Type, WorkingDirectory: directory, RunAsAdministrator: req.RunAsAdministrator, ProfileID: req.ProfileID, DisplayName: req.DisplayName, DisplayNameExplicit: req.DisplayNameExplicit, Cols: req.Cols, Rows: req.Rows, Terminal: req.Terminal, TimeoutMs: req.TimeoutMs, LineEnding: "cr", SSHCompatibility: SSHCompatibilityAuto}, nil
 	}
 	if req.Type == "serial" {
 		req.Username, req.Password, req.PrivateKey, req.Passphrase = "", "", "", ""
@@ -203,8 +203,20 @@ func normalizeConnectionRequest(req ConnectRequest, alreadyAuthenticated bool) (
 		return req, errors.New("port must be between 1 and 65535")
 	}
 	if req.Type == "telnet" {
-		req.Username, req.Password, req.PrivateKey, req.Passphrase = "", "", "", ""
-		req.CredentialID = ""
+		req.PrivateKey, req.Passphrase = "", ""
+		if req.CredentialID == "" {
+			// Only a saved credential, resolved by the application for an
+			// approved Telnet destination, signs in automatically.
+			req.Username, req.Password, req.AuthMethod = "", "", ""
+			return req, nil
+		}
+		if len(req.Username) > 256 || strings.IndexFunc(req.Username, unicode.IsControl) >= 0 {
+			return req, errors.New("enter a Telnet username of at most 256 bytes without control characters")
+		}
+		if len(req.Password) > 16*1024 || strings.ContainsAny(req.Password, "\r\n") {
+			return req, errors.New("the saved Telnet password is too long or contains a line break")
+		}
+		req.AuthMethod = "password"
 		return req, nil
 	}
 	if req.Username == "" || len(req.Username) > 256 || strings.IndexFunc(req.Username, unicode.IsControl) >= 0 {
@@ -356,14 +368,29 @@ func newLiveSession(parent context.Context, id string, req ConnectRequest) *live
 	}
 	return &liveSession{automation: make(map[*AutomationSubscription]struct{}), ctx: ctx, cancel: cancel, request: reconnectSettings(req), done: make(chan struct{}), input: make(chan []byte, 64), resize: make(chan struct{}, 1), controls: make(chan ControlRequest, 16),
 		info: SessionInfo{ID: id, ProfileID: req.ProfileID, LineEnding: req.LineEnding, Type: req.Type, Label: label, ManualName: req.DisplayName, NameExplicit: req.DisplayNameExplicit, LabelSource: labelSource, Host: req.Host, Port: req.Port, Username: req.Username,
-			SSHCompatibility: req.SSHCompatibility,
-			SerialPort:       req.SerialPort, State: "connecting", CreatedAt: now, UpdatedAt: now, Cols: req.Cols, Rows: req.Rows}}
+			SSHCompatibility: req.SSHCompatibility, SSHAutoContinueNotices: req.SSHAutoContinueNotices,
+			SerialPort: req.SerialPort, State: "connecting", CreatedAt: now, UpdatedAt: now, Cols: req.Cols, Rows: req.Rows}}
 }
 
 // Reconnect replaces only the transport. The session ID, owning window and
 // retained display remain the same. Saved credentials are resolved afresh;
 // manual password/private-key authentication is never retained for reconnect.
 func (m *Manager) Reconnect(ctx context.Context, id string) (SessionInfo, error) {
+	return m.reconnect(ctx, id, nil)
+}
+
+// ReconnectWithSize opens the replacement transport at the current pane's
+// dimensions, including when the previous transport has already disconnected.
+// Validate before reserving or closing that transport; a rejected size must not
+// change the retained session or its authentication state.
+func (m *Manager) ReconnectWithSize(ctx context.Context, id string, cols, rows int) (SessionInfo, error) {
+	if err := validDimensions(cols, rows); err != nil {
+		return SessionInfo{}, err
+	}
+	return m.reconnect(ctx, id, &[2]int{cols, rows})
+}
+
+func (m *Manager) reconnect(ctx context.Context, id string, size *[2]int) (SessionInfo, error) {
 	if err := ctx.Err(); err != nil {
 		return SessionInfo{}, err
 	}
@@ -383,6 +410,9 @@ func (m *Manager) Reconnect(ctx context.Context, id string) (SessionInfo, error)
 	}
 	req := cloneConnectRequest(s.request)
 	req.Cols, req.Rows = s.info.Cols, s.info.Rows
+	if size != nil {
+		req.Cols, req.Rows = size[0], size[1]
+	}
 	resolve := m.resolveCredential
 	if req.Type == "ssh" && req.CredentialID == "" && req.AuthMethod != "keyboard" {
 		m.mu.Unlock()
@@ -634,7 +664,7 @@ func (m *Manager) finish(s *liveSession, err error) {
 		s.info.State = "error"
 		s.info.Error = safeMessage(err.Error(), 2048)
 		var legacyRequired *sshLegacyRequiredError
-		if s.info.Type == "ssh" && s.info.SSHCompatibility == SSHCompatibilityModern && errors.As(err, &legacyRequired) {
+		if s.info.Type == "ssh" && s.info.SSHCompatibility == SSHCompatibilityStrict && errors.As(err, &legacyRequired) {
 			s.info.ErrorCode = "ssh_legacy_required"
 		}
 		message = s.info.Error
@@ -1139,7 +1169,7 @@ func (m *Manager) Reply(id string, reply PromptReply) error {
 }
 
 func validatePrompt(prompt Prompt) error {
-	if len(prompt.Title) > 1024 || len(prompt.Message) > 16*1024 || len(prompt.Fields) > 16 || len(prompt.Actions) > 4 {
+	if len(prompt.Title) > 1024 || len(prompt.ServerName) > 1024 || len(prompt.Message) > 16*1024 || len(prompt.Fields) > 16 || len(prompt.Actions) > 4 {
 		return errors.New("remote authentication prompt exceeded its limit")
 	}
 	total := 0
@@ -1221,7 +1251,7 @@ func eventSize(e Event) int {
 	n := 256 + len(e.Data) + len(e.Message)
 	addPrompt := func(p *Prompt) {
 		if p != nil {
-			n += 256 + len(p.Title) + len(p.Message) + len(p.Host) + len(p.Fingerprint)
+			n += 256 + len(p.Title) + len(p.ServerName) + len(p.Message) + len(p.Host) + len(p.Fingerprint)
 			for _, f := range p.Fields {
 				n += 64 + len(f.Label)
 			}

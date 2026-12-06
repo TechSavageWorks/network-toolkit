@@ -50,7 +50,7 @@ async function start(width,detached=false){
 }
 async function retained(page){assert(await page.evaluate(()=>NetworkToolkitFileEditor.active===saved113Doc&&document.querySelector('#networkToolkitFileEditor')===saved113Editor&&NetworkToolkitFileEditor.active.content.includes('UNSAVED_SYNTHETIC_113')&&NetworkToolkitFileEditor.active.dirty));}
 async function choose(page,id){
- const files=page.locator('[data-ed="files"]');if(await files.getAttribute('aria-expanded')!=='true')await files.click();
+ if(await page.locator('[data-ed-files-sidebar]').evaluate(el=>el.hidden))await page.locator('[data-editor-files-reopen]').click();
  await page.locator('[data-editor-files-panel="connections"]').click();
  await page.locator('[data-ed-page="refreshRemote"]').click();await page.waitForFunction(id=>[...document.querySelector('#ntEditorRemoteSource').options].some(o=>o.value==='saved:'+id),id);
  await page.locator('#ntEditorRemoteSource').selectOption('saved:'+id);await page.locator('[data-ed-page="connectSaved"]').click();
@@ -61,7 +61,7 @@ async function choose(page,id){
   const indicator=page.locator('#navigation [data-page="editor"]');await page.waitForFunction(()=>document.querySelector('#navigation [data-page="editor"]')?.getAttribute('data-activity-summary')==='1 loaded document');
   assert((await indicator.getAttribute('aria-label')).includes('1 loaded document'));await page.locator('.nt-editor-more>summary').click();const box=page.locator('[data-ed-ask-save-close]');assert(await box.isChecked());
   await box.click();await page.locator('.nt-editor-dialog').waitFor({state:'visible'});assert(await box.isChecked(),'Policy remains enabled until disabling is explicitly confirmed');await page.locator('[data-ed-dialog-action="cancel"]').click();assert(await box.isChecked());await retained(page);
-  await box.click();await page.locator('.nt-editor-dialog').waitFor({state:'visible'});assert(await box.isChecked());assert.equal(await page.locator('[data-ed-dialog-action="accept"]').textContent(),'Allow discard');await page.locator('[data-ed-dialog-action="accept"]').click();await page.waitForFunction(()=>state.editorPreferences.askSaveBeforeClose===false);assert(!await box.isChecked());await retained(page);
+  await page.locator('.nt-editor-more>summary').click();await box.click();await page.locator('.nt-editor-dialog').waitFor({state:'visible'});assert(await box.isChecked());assert.equal(await page.locator('[data-ed-dialog-action="accept"]').textContent(),'Allow discard');await page.locator('[data-ed-dialog-action="accept"]').click();await page.waitForFunction(()=>state.editorPreferences.askSaveBeforeClose===false);assert(!await box.isChecked());await retained(page);
   await page.screenshot({path:path.join(out,'editor-close113-preference-'+width+'.png')});
   const original=await page.evaluate(()=>NetworkToolkitFileEditor.active.content);
   for(const flag of ['saving','frozen']){assert.equal(await page.evaluate(async flag=>{const d=NetworkToolkitFileEditor.active;d[flag]=true;try{return await NetworkToolkitFileEditor.closeAll()}finally{d[flag]=false}},flag),false);}

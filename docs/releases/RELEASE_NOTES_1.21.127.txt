@@ -1,0 +1,10 @@
+Network Toolkit 1.21.127
+
+## What's New
+
+- Hold Ctrl and turn the mouse wheel to make the whole window larger or smaller, as in the classic window. Over a terminal or the Text Editor, Ctrl and the wheel still change only that text's size.
+
+## Additional Details
+
+- Each wheel notch moves App settings → General → Interface size one choice (50% to 125%) and saves it, so the size stays after a restart and the setting shows it. Choose Automatic there to go back to the size picked for your display.
+- Saved targets, connection profiles, credential vault, macros, unsaved documents, sessions and settings are kept.

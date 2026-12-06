@@ -207,8 +207,12 @@ test('continuous scroll uses bounded packet windows, keeps important events visi
  assert(h.api.model.windowStart>=1200);assert(h.doc.querySelectorAll('#packetTableScroll [data-packet-number]').length<=302);assert(h.doc.querySelector('[data-packet-number="1300"]'));
  h.doc.emit('click',h.doc.querySelector('[data-packet-jump="1500"]'));await h.settle();
  assert.equal(h.api.model.detail?.packet.number,1501);assert(h.doc.querySelector('.packet-layer-tree').textContent.includes('Frame 1501'));
- h.doc.emit('click',h.doc.querySelector('[data-packet-action="toggle-insights"]'));assert.equal(h.doc.getElementById('packetInsights').hidden,true);
+ // Show/Hide insights is a toggle (owner rule): it is the only control for the panel and shows its state.
+ const insightsToggles=h.doc.querySelectorAll('[data-packet-action="toggle-insights"]'),insightsToggle=insightsToggles[0];assert.equal(insightsToggles.length,1,'No separate close button in the insights panel');assert(insightsToggle.closest('.packet-list-actions'));assert(insightsToggle.className.includes('reveal-toggle'));assert.equal(insightsToggle.getAttribute('aria-expanded'),'true');
+ h.doc.emit('click',insightsToggle);assert.equal(h.doc.getElementById('packetInsights').hidden,true);assert.equal(insightsToggle.getAttribute('aria-expanded'),'false');assert.equal(insightsToggle.textContent,'Show insights');
  assert.equal(h.c.state.packetInsightsOpen,false);assert.equal(h.api.model.total,1800);
+ h.doc.emit('click',insightsToggle);assert.equal(h.doc.getElementById('packetInsights').hidden,false);assert.equal(insightsToggle.getAttribute('aria-expanded'),'true');assert.equal(insightsToggle.textContent,'Hide insights');assert.equal(h.c.state.packetInsightsOpen,true);
+ h.doc.emit('click',insightsToggle);assert.equal(h.c.state.packetInsightsOpen,false);
 });
 
 test('packet overview clicks select the exact proportional frame and keep viewport centered',async()=>{
@@ -236,14 +240,16 @@ test('packet overview clicks select the exact proportional frame and keep viewpo
  assert(h.calls.some(c=>c.path.includes('overview=0')),'Adjacent pages omit full-capture overview computation');
 });
 
-test('the detailed map defaults to one pixel per packet and virtualizes offscreen stripes',async()=>{
+test('a 1 px detailed map draws one pixel per packet and virtualizes offscreen stripes',async()=>{
  const n=2000,packets=Array.from({length:n},(_,i)=>({number:i+1,relative:i/100,source:'192.0.2.1',destination:'192.0.2.2',protocol:'UDP',length:60,captured:60,info:String(i),expert:[]}));
  // A=ordinary, h=warning DNS (32+3), R=note TCP (16+1).
  const marks=Array.from({length:n},(_,i)=>i===600?'j':i===1021?'R':'C').join('');
  const h=harness({id:'d'.repeat(24),name:'Granular',state:'completed',count:n,bytes:n*60,revision:7},{packets,total:n,paginate:true,overview:{packetMarks:marks,bins:[],signals:[],counts:{},interesting:0},detail:num=>({packet:packets[num-1],layers:[],data:'',ascii:''})});
- await h.settle();h.doc.emit('click',h.doc.querySelector('[data-packet-view="packets"]'));await h.settle();
+ await h.settle();h.api.mergePreferences({packetMapSettings:{version:2,lineHeight:1}});h.doc.emit('click',h.doc.querySelector('[data-packet-view="packets"]'));await h.settle();
  const lane=h.doc.getElementById('packetDetailMap'),content=h.doc.getElementById('packetDetailMapContent'),scroll=h.doc.getElementById('packetTableScroll');
  lane.clientHeight=400;lane.scrollHeight=n;scroll.clientHeight=350;scroll.scrollHeight=n*21+26;
+ // The map follows the list like the Text Editor's map: at the list's start it shows the start.
+ scroll.scrollTop=0;h.doc.emit('scroll',scroll);await h.settle();assert.equal(lane.scrollTop,0);
  assert.equal(content.style.height,n+'px');
  assert.equal(h.doc.querySelector('[data-map-index="0"]').getAttribute('style'),'top:0px');
  assert.equal(h.doc.querySelector('[data-map-index="1"]').getAttribute('style'),'top:1px');
@@ -258,6 +264,37 @@ test('the detailed map defaults to one pixel per packet and virtualizes offscree
  assert.equal(h.api.model.detail.packet.number,expected,'clicking a specific 1-pixel line selects that packet');
  assert.equal(h.api.model.selectedIndex,expected-1);
  assert(h.api.model.windowStart>=before-180);
+});
+
+test('the wheel over the close-up map scrolls the map alone, like the Text Editor map, until the list is scrolled',async()=>{
+ const n=3000,packets=Array.from({length:n},(_,i)=>({number:i+1,relative:i/100,source:'192.0.2.1',destination:'192.0.2.2',protocol:'TCP',transport:'TCP',length:60,captured:60,info:'packet '+(i+1),expert:[]}));
+ const h=harness({id:'e'.repeat(24),name:'Wheel',state:'completed',count:n,bytes:n*60,revision:3},{packets,total:n,paginate:true,overview:{packetMarks:'C'.repeat(n),bins:[],signals:[],counts:{},interesting:0},detail:num=>({packet:packets[num-1],layers:[],data:'',ascii:''})});
+ await h.settle();h.api.mergePreferences({packetMapSettings:{version:3,lineHeight:2}});h.doc.emit('click',h.doc.querySelector('[data-packet-view="packets"]'));await h.settle();
+ const lane=h.doc.getElementById('packetDetailMap'),scroll=h.doc.getElementById('packetTableScroll');
+ lane.clientHeight=400;lane.scrollHeight=n*2;scroll.clientHeight=350;scroll.scrollHeight=n*21+26;
+ scroll.scrollTop=21*100;h.doc.emit('scroll',scroll);await h.settle();
+ const listTop=scroll.scrollTop,mapTop=Number(lane.scrollTop)||0;let prevented=false;
+ h.doc.emit('wheel',lane,{deltaY:900,deltaMode:0,preventDefault(){prevented=true;}});h.doc.emit('scroll',lane);await h.settle();
+ assert(prevented,'the map handles its own wheel');
+ assert.equal(lane.scrollTop,mapTop+900,'the wheel moves the map');
+ assert.equal(scroll.scrollTop,listTop,'the list stays where it is');
+ h.api.refresh&&await h.api.refresh();
+ assert.equal(lane.scrollTop,mapTop+900,'a held map is not pulled back to the list by a redraw');
+ scroll.scrollTop=21*102;h.doc.emit('scroll',scroll);await h.settle();
+ const overlay=h.doc.getElementById('packetDetailMapViewport'),top=parseFloat(overlay.style.transform.match(/,\s*([\d.]+)px/)[1]);
+ assert(top>=lane.scrollTop&&top+parseFloat(overlay.style.height)<=lane.scrollTop+400+0.5,'scrolling the list brings the map back to its window');
+ // A map that fits scrolls the list instead.
+ h.api.mergePreferences({packetMapSettings:{version:3,lineHeight:1}});await h.settle();lane.scrollHeight=n;lane.clientHeight=n+10;
+ const before=scroll.scrollTop;h.doc.emit('wheel',lane,{deltaY:120,deltaMode:0,preventDefault(){}});await h.settle();
+ assert.equal(scroll.scrollTop,before+120,'over a map that fits, the wheel scrolls the list');
+});
+
+test('settings from before v1.21.89 move to one close-up map; v1.21.89 choices stay',()=>{
+ const h=harness();
+ h.api.mergePreferences({packetMapSettings:{version:2,lineHeight:2,showOverview:true,detailWidth:15,mapColors:'alerts'}});
+ assert.equal(h.c.state.packetMapSettings.showOverview,false);assert.equal(h.c.state.packetMapSettings.detailWidth,24);assert.equal(h.c.state.packetMapSettings.mapColors,'mixed');assert.equal(h.c.state.packetMapSettings.lineHeight,2);
+ h.api.mergePreferences({packetMapSettings:{version:3,showOverview:true,detailWidth:15}});
+ assert.equal(h.c.state.packetMapSettings.showOverview,true);assert.equal(h.c.state.packetMapSettings.detailWidth,15);
 });
 
 test('dragging the main map thumb retains the pointer offset; outside-clicks still select the exact frame',async()=>{
@@ -287,6 +324,8 @@ test('compact packet guidance explains common patterns and applies supported fil
  const guide=h.doc.getElementById('packetQuickGuide'),scroll=h.doc.getElementById('packetTableScroll');
  assert.equal(guide.hasAttribute('hidden'),true);assert(h.doc.querySelector('[data-packet-action="toggle-guide"]'));
  h.doc.emit('click',h.doc.querySelector('[data-packet-action="toggle-guide"]'));assert.equal(guide.hidden,false);
+ // What to look for is a toggle (owner rule): pressing it again closes the guide, and it shows its state.
+ {const toggle=h.doc.querySelector('[data-packet-action="toggle-guide"]');assert(toggle.className.includes('reveal-toggle'));assert.equal(toggle.getAttribute('aria-expanded'),'true');assert.equal(guide.querySelector('header button'),null,'The guide has no separate close button');h.doc.emit('click',toggle);assert.equal(guide.hidden,true);assert.equal(toggle.getAttribute('aria-expanded'),'false');h.doc.emit('click',toggle);assert.equal(guide.hidden,false);assert.equal(toggle.getAttribute('aria-expanded'),'true');}
  assert.match(guide.textContent,/DHCP Discover/);assert.match(guide.textContent,/NXDOMAIN/);assert.match(guide.textContent,/SYN\/ACK/);assert.match(guide.textContent,/retransmission/);
  const action=guide.querySelector('[data-packet-filter="dns"]');h.doc.emit('click',action);await h.settle();
  assert.equal(h.api.model.expression,'dns');assert.equal(h.api.model.guideOpen,false);
@@ -299,13 +338,15 @@ test('compact packet guidance explains common patterns and applies supported fil
 test('packet colors and map sizes can be customized without removing the packet list or restarting capture',async()=>{
  const n=800,packets=Array.from({length:n},(_,i)=>({number:i+1,relative:i/100,source:'192.0.2.1',destination:'192.0.2.2',protocol:i%2?'DNS':'TCP',length:64,captured:64,info:'Frame '+(i+1),expert:[]}));
  const h=harness({id:'e'.repeat(24),name:'Color options',state:'completed',count:n,bytes:n*64,revision:1},{packets,total:n,paginate:true,overview:{packetMarks:'A'.repeat(n),bins:[{protocol:'TCP',level:'normal'}],signals:[],counts:{},interesting:0},detail:num=>({packet:packets[num-1],layers:[],data:'',ascii:''})});
- await h.settle();h.doc.emit('click',h.doc.querySelector('[data-packet-view="packets"]'));await h.settle();
+ await h.settle();h.api.mergePreferences({packetMapSettings:{version:2,lineHeight:1}});h.doc.emit('click',h.doc.querySelector('[data-packet-view="packets"]'));await h.settle();
  h.api.model.follow=false;h.doc.emit('click',h.doc.querySelector('[data-packet-action="scroll-first"]'));await h.settle();
  const viewport=h.doc.getElementById('packetTableScroll'),lane=h.doc.getElementById('packetDetailMap'),content=h.doc.getElementById('packetDetailMapContent');
- assert.equal(content.style.height,n+'px','one pixel per packet is the default');
+ assert.equal(content.style.height,n+'px','a chosen 1 px scale draws one pixel per packet');
  assert(h.doc.querySelector('[data-packet-action="toggle-appearance"]'));
  h.doc.emit('click',h.doc.querySelector('[data-packet-action="toggle-appearance"]'));
  const panel=h.doc.getElementById('packetAppearanceSettings');assert.equal(panel.hidden,false);
+ // Colors & maps is a toggle (owner rule): pressing it again closes the panel, and it shows its state.
+ {const toggle=h.doc.querySelector('[data-packet-action="toggle-appearance"]');assert(toggle.className.includes('reveal-toggle'));assert.equal(toggle.getAttribute('aria-expanded'),'true');assert.equal(panel.querySelector('header button'),null,'Colors & maps has no separate close button');h.doc.emit('click',toggle);assert.equal(panel.hidden,true);assert.equal(toggle.getAttribute('aria-expanded'),'false');h.doc.emit('click',toggle);assert.equal(panel.hidden,false);assert.equal(toggle.getAttribute('aria-expanded'),'true');}
  const color=h.doc.querySelector('[data-packet-color="tcp"]');color.value='#123abc';h.doc.emit('input',color);
  assert.equal(h.c.state.packetMapSettings.colors.tcp,'#123abc');
  assert.equal(h.doc.getElementById('packetCaptureWorkspace').style['--packet-color-tcp'],'#123abc');
@@ -316,8 +357,9 @@ test('packet colors and map sizes can be customized without removing the packet 
  assert(h.doc.getElementById('packetCaptureWorkspace').classList.contains('packet-row-mode-strong'));
  const overview=h.doc.getElementById('packetOverviewWidth');overview.value='24';h.doc.emit('change',overview);
  const width=h.doc.getElementById('packetDetailWidth');width.value='32';h.doc.emit('change',width);
- const mode=h.doc.getElementById('packetMapColorMode');mode.value='alerts';h.doc.emit('change',mode);
- assert(h.doc.getElementById('packetCaptureWorkspace').classList.contains('packet-map-mode-alerts'));
+ // The maps always use the rows' colors: there is no separate map color mode.
+ assert.equal(h.doc.getElementById('packetMapColorMode'),null);
+ assert(h.doc.getElementById('packetCaptureWorkspace').classList.contains('packet-map-mode-mixed'));
  assert.equal(h.doc.getElementById('packetCaptureWorkspace').style['--packet-map-overview-width'],'24px');
  assert.equal(h.doc.getElementById('packetCaptureWorkspace').style['--packet-map-detail-width'],'32px');
  const scale=h.doc.getElementById('packetMapLineHeight');scale.value='4';h.doc.emit('change',scale);
@@ -326,14 +368,13 @@ test('packet colors and map sizes can be customized without removing the packet 
  assert.equal(h.doc.getElementById('packetTableScroll'),viewport);
  assert.equal(h.doc.getElementById('packetDetailMap'),lane);
  lane.scrollHeight=n*4;lane.clientHeight=380;lane.scrollTop=0;viewport.scrollHeight=n*21+26;viewport.clientHeight=350;
- const rect=lane.getBoundingClientRect();h.doc.emit('click',lane,{clientY:rect.top+42});await h.settle();
- const expected=Math.floor((lane.scrollTop+42)/4)+1;
+ const rect=lane.getBoundingClientRect(),expected=Math.floor((lane.scrollTop+42)/4)+1;h.doc.emit('click',lane,{clientY:rect.top+42});await h.settle();
  assert.equal(h.api.model.detail.packet.number,expected,'custom line-height preserves exact click selection');
  assert(h.saved.length>=1,'appearance changes persist');
  h.doc.emit('click',h.doc.querySelector('[data-packet-action="reset-appearance"]'));
- assert.equal(h.c.state.packetMapSettings.lineHeight,1);
- assert.equal(h.c.state.packetMapSettings.colors.tcp,'#a7c6e9');
- assert.equal(content.style.height,n+'px');
+ assert.equal(h.c.state.packetMapSettings.lineHeight,'auto');
+ assert.equal(h.c.state.packetMapSettings.colors.tcp,'#5b8def');
+ assert.match(content.style.height,/^\d+px$/);assert.notEqual(content.style.height,(n*4)+'px','reset returns the close-up map to Auto');
  assert.equal(h.c.state.packetMapSettings.rowStyle,'marker');
 });
 
@@ -344,14 +385,21 @@ test('saved packet map settings are validated, restored, and cannot inject CSS v
  assert.equal(h.c.state.packetMapSettings.overviewWidth,20);
  assert.equal(h.c.state.packetMapSettings.colors.dns,'#1a2b3c');
  assert.equal(h.c.state.packetMapSettings.colors.error,'#ffff00');
- assert.equal(h.c.state.packetMapSettings.colors.tcp,'#a7c6e9','invalid CSS is rejected');
+ assert.equal(h.c.state.packetMapSettings.colors.tcp,'#5b8def','invalid CSS is rejected');
  assert(h.doc.getElementById('packetCaptureWorkspace').classList.contains('packet-row-mode-subtle'));
- assert(h.doc.getElementById('packetCaptureWorkspace').classList.contains('packet-map-mode-protocols'));
+ assert(h.doc.getElementById('packetCaptureWorkspace').classList.contains('packet-map-mode-mixed'),'a saved map color mode no longer differs from the rows');
  h.api.mergePreferences({packetMapSettings:{lineHeight:0,overviewWidth:500,rowStyle:'javascript:',colors:{dns:'blue'}}});
- assert.equal(h.c.state.packetMapSettings.lineHeight,1);
+ assert.equal(h.c.state.packetMapSettings.lineHeight,'auto');
  assert.equal(h.c.state.packetMapSettings.overviewWidth,12);
  assert.equal(h.c.state.packetMapSettings.rowStyle,'marker');
- assert.equal(h.c.state.packetMapSettings.colors.dns,'#b8a5d9');
+ assert.equal(h.c.state.packetMapSettings.colors.dns,'#e0a03c');
+ h.api.mergePreferences({packetMapSettings:{lineHeight:1}});
+ assert.equal(h.c.state.packetMapSettings.lineHeight,'auto','the old 1 px default becomes Auto');
+ h.api.mergePreferences({packetMapSettings:{version:2,lineHeight:1}});
+ assert.equal(h.c.state.packetMapSettings.lineHeight,1,'1 px chosen in this version stays');
+ h.api.mergePreferences({packetMapSettings:{colors:{tcp:'#a7c6e9',udp:'#123456'}}});
+ assert.equal(h.c.state.packetMapSettings.colors.tcp,'#5b8def','an old pastel default becomes the new default');
+ assert.equal(h.c.state.packetMapSettings.colors.udp,'#123456','a chosen color stays');
 });
 
 test('fine map viewport drag follows pointer one-to-one at 1, 2, and 4 pixels per packet',async()=>{
@@ -417,7 +465,7 @@ test('full map supports Fit and exact 1-4 pixel packets, click selection, draggi
  assert.equal(h.doc.getElementById('packetOverviewContent').style.height,'');
  h.doc.emit('click',h.doc.querySelector('[data-packet-action="reset-appearance"]'));
  assert.equal(h.c.state.packetMapSettings.overviewScale,'fit');
- assert.equal(h.c.state.packetMapSettings.lineHeight,1);
+ assert.equal(h.c.state.packetMapSettings.lineHeight,'auto');
  assert.equal(h.doc.getElementById('packetTableScroll'),list);
 });
 
@@ -466,7 +514,10 @@ test('backend alert severity drives matching packet row and fine map colors; ind
  assert(h.doc.querySelector('#packetOverviewMap .packet-map-bin').classList.contains('packet-map-warn'),'overview bin has matching severity');
  h.doc.emit('click',h.doc.querySelector('[data-packet-action="toggle-appearance"]'));
  const overviewToggle=h.doc.querySelector('[data-packet-visibility="showOverview"]'),fineToggle=h.doc.querySelector('[data-packet-visibility="showDetail"]');
- assert.equal(h.c.state.packetMapSettings.showOverview,true);assert.equal(h.c.state.packetMapSettings.showDetail,true);
+ // One close-up map by default (v1.21.89); the whole-capture map is a choice.
+ assert.equal(h.c.state.packetMapSettings.showOverview,false);assert.equal(h.c.state.packetMapSettings.showDetail,true);
+ assert.equal(h.doc.getElementById('packetOverviewMap').hidden,true,'the whole-capture map is off by default');
+ overviewToggle.checked=true;h.doc.emit('change',overviewToggle);assert.equal(h.doc.getElementById('packetOverviewMap').hidden,false);assert.equal(h.c.state.packetMapSettings.showOverview,true);
  overviewToggle.checked=false;h.doc.emit('change',overviewToggle);assert.equal(h.doc.getElementById('packetOverviewMap').hidden,true);
  assert.equal(h.doc.getElementById('packetDetailMap').hidden,false,'fine map independently remains visible');
  fineToggle.checked=false;h.doc.emit('change',fineToggle);assert.equal(h.doc.getElementById('packetDetailMap').hidden,true);
@@ -567,7 +618,9 @@ test('packet graph and packet rows highlight each other with half-open interval 
  const h=harness({id:'5'.repeat(24),name:'Correlated',state:'completed',count:4,bytes:400,revision:1},{packets,statistics});await h.settle();h.doc.emit('click',h.doc.querySelector('[data-packet-view="packets"]'));await h.settle();
  const row=n=>h.doc.querySelector('#packetRows [data-packet-number="'+n+'"]'),first=h.doc.querySelector('[data-packet-bucket="0"]'),last=h.doc.querySelector('[data-packet-bucket="1"]');
  h.doc.emit('pointerover',first);assert(row(1).classList.contains('packet-graph-hovered'));assert(!row(2).classList.contains('packet-graph-hovered'),'boundary time belongs to the later interval');assert(!row(4).classList.contains('packet-graph-hovered'));h.doc.emit('pointerout',first);
- h.doc.emit('pointerover',row(2));assert(last.classList.contains('packet-bucket-hovered'));assert(row(2).classList.contains('packet-graph-hovered'));assert(row(3).classList.contains('packet-graph-hovered'),'the final observed endpoint is included');assert(!row(4).classList.contains('packet-graph-hovered'));h.doc.emit('pointerout',row(2));assert(!last.classList.contains('packet-bucket-hovered'));
+ h.doc.emit('pointerover',last);assert(row(2).classList.contains('packet-graph-hovered'));assert(row(3).classList.contains('packet-graph-hovered'),'the final observed endpoint is included');assert(!row(4).classList.contains('packet-graph-hovered'));h.doc.emit('pointerout',last);
+ // Hovering a packet marks only its bar (owner report on v1.21.85): no card over the list and no marks on the other rows.
+ h.doc.emit('pointerover',row(2));assert(last.classList.contains('packet-bucket-hovered'));assert.equal(h.doc.getElementById('packetGraphPopup'),null,'hovering a packet shows no interval card');assert(!row(3).classList.contains('packet-graph-hovered'),'hovering a packet marks no other rows');h.doc.emit('pointerout',row(2));assert(!last.classList.contains('packet-bucket-hovered'));
  h.doc.emit('click',last);assert(row(2).classList.contains('packet-graph-pinned'));assert(row(3).classList.contains('packet-graph-pinned'));h.doc.emit('pointerover',row(4));assert.equal(h.doc.getElementById('packetGraphPopup'),null,'unknown timestamps cannot highlight a guessed interval');
 });
 
@@ -803,7 +856,7 @@ test('late explicit packet detail completion does not override newer scroll, fil
 test('native map clamp after docking is acknowledged without converting it into packet navigation',async()=>{
  for(const kind of ['fine','overview']){
   const n=402,packets=Array.from({length:n},(_,i)=>({number:i+1,relative:i/100,source:'192.0.2.1',destination:'192.0.2.2',protocol:'UDP',length:60,captured:60,info:String(i),expert:[]}));
-  const h=harness({id:'d'.repeat(24),name:'Synthetic map clamp',state:'completed',count:n,revision:1},{packets,total:n,paginate:true});await h.settle();h.doc.emit('click',h.doc.querySelector('[data-packet-view="packets"]'));await h.settle();
+  const h=harness({id:'d'.repeat(24),name:'Synthetic map clamp',state:'completed',count:n,revision:1},{packets,total:n,paginate:true});await h.settle();h.api.mergePreferences({packetMapSettings:{version:2,lineHeight:1}});h.doc.emit('click',h.doc.querySelector('[data-packet-view="packets"]'));await h.settle();
   if(kind==='overview'){h.c.state.packetMapSettings.overviewScale=1;h.api.refreshTimeDisplay();}
   const reader=h.doc.getElementById('packetTableScroll'),map=h.doc.getElementById(kind==='fine'?'packetDetailMap':'packetOverviewMap'),expected=kind==='fine'?'mapExpectedTop':'overviewMapExpectedTop';
   h.api.model.measuredRowHeight=21;h.api.model.measuredHeaderHeight=29.5;
@@ -819,13 +872,14 @@ test('native map clamp after docking is acknowledged without converting it into 
 });
 test('map synchronization does not swallow a real wheel offset merely because the old expected offset became invalid',async()=>{
  for(const kind of ['fine','overview']){
-  const h=harness({id:'e'.repeat(24),name:'Synthetic real wheel',state:'completed',count:402,revision:1},{total:402});await h.settle();h.doc.emit('click',h.doc.querySelector('[data-packet-view="packets"]'));await h.settle();
+  const h=harness({id:'e'.repeat(24),name:'Synthetic real wheel',state:'completed',count:402,revision:1},{total:402});await h.settle();h.api.mergePreferences({packetMapSettings:{version:2,lineHeight:1}});h.doc.emit('click',h.doc.querySelector('[data-packet-view="packets"]'));await h.settle();
   if(kind==='overview'){h.c.state.packetMapSettings.overviewScale=1;h.api.refreshTimeDisplay();}
   const reader=h.doc.getElementById('packetTableScroll'),map=h.doc.getElementById(kind==='fine'?'packetDetailMap':'packetOverviewMap'),expected=kind==='fine'?'mapExpectedTop':'overviewMapExpectedTop';
   h.api.model.measuredRowHeight=21;h.api.model.measuredHeaderHeight=29.5;
   reader.scrollHeight=402*21+29.5;reader.clientHeight=244;reader.scrollTop=21*150+29.5;map.clientHeight=244;map.scrollTop=100;h.api.model[expected]=262;
-  h.doc.emit('scroll',reader);assert.equal(h.api.model[expected],262,kind+' interior offset is not evidence of a native clamp');
-  const before=reader.scrollTop;h.doc.emit('scroll',map);assert.notEqual(reader.scrollTop,before,kind+' genuine interior wheel is processed');await h.settle();
+  // Since v1.21.89 a following map is placed by the list's share of the capture (as the Text Editor's map is).
+  h.doc.emit('scroll',reader);assert.equal(h.api.model[expected],map.scrollTop,kind+' map follows the list to its proportional place');assert(map.scrollTop>0&&map.scrollTop<402-244);
+  map.scrollTop=20;const before=reader.scrollTop;h.doc.emit('scroll',map);assert.notEqual(reader.scrollTop,before,kind+' genuine interior wheel is processed');await h.settle();
  }
 });
 const checkSteps=[{id:'lookup',label:'Name lookup',state:'skipped',detail:'Not needed: you entered an IP address.'},{id:'reach',label:'Reach the device',state:'ok',detail:'192.0.2.12 answered.',packetNumbers:[7],filter:'ip.addr == "192.0.2.12"'},{id:'connect',label:'Connect',state:'fail',detail:'<b>refused</b> on Remote Desktop (port 3389)',packetNumbers:[8,9],filter:'tcp.port == 3389'},{id:'respond',label:'Service reply',state:'unexpected',detail:'Not reached.'}];

@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"os"
 	"strings"
 	"syscall"
 	"unsafe"
@@ -18,8 +19,32 @@ func runLifecycle(ctx context.Context, url, sessionToken string, stop context.Ca
 		return
 	}
 	defer stop()
+	if appLaunchGate != nil && runBrowserWindow(ctx, url, stop, dataDir, activate, onClosing, onReady) {
+		return
+	}
+	if nativeWindowChosen(title) {
+		if onReady != nil {
+			onReady()
+		}
+		err := runNativeWindow(ctx, url, sessionToken, title, stop)
+		if err == nil || ctx.Err() != nil {
+			return
+		}
+		// The native window could not open: show today's interface instead,
+		// and let detached windows follow it.
+		_ = os.Unsetenv("NETWORK_TOOLKIT_WINDOW")
+		onReady = nil
+	}
+	icon := uint16(desktop.IconToolkit)
+	switch title {
+	case appName + " Terminal":
+		icon = desktop.IconTerminal
+	case appName + " Text Editor":
+		icon = desktop.IconEditor
+	}
 	err := desktop.Run(ctx, desktop.Config{
 		Title:                title,
+		IconResource:         icon,
 		MinWidth:             minimumDesktopWidth(title),
 		MinHeight:            minimumDesktopHeight(title),
 		RequireCloseApproval: mainEditorCloseApproval(title),
@@ -30,6 +55,7 @@ func runLifecycle(ctx context.Context, url, sessionToken string, stop context.Ca
 		Activate:             activate,
 		OnClosing:            onClosing,
 		OnReady:              onReady,
+		InstallRuntime:       appWebViewInstall,
 	})
 	if err != nil {
 		platform.NotifyFatal("Unable to open Network Toolkit.\n\n" + err.Error())

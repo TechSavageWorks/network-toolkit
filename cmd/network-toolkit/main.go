@@ -30,6 +30,7 @@ import (
 	"networktoolkit/internal/macros"
 	"networktoolkit/internal/model"
 	"networktoolkit/internal/platform"
+	"networktoolkit/internal/sharedfile"
 	"networktoolkit/internal/terminal"
 )
 
@@ -83,6 +84,8 @@ type application struct {
 	storageWritable              bool
 	storageError                 string
 	state                        json.RawMessage
+	stateMark                    [32]byte    // digest of state as last set by the shared-data layer
+	shared                       *sharedData // settings shared by every app of the data folder (shared_data.go)
 	terminals                    *terminal.Manager
 	terminalAutomation           *macros.Engine
 	terminalError                string
@@ -91,11 +94,18 @@ type application struct {
 	windowActivationToken        string
 	windowActivate               chan struct{}
 	windowInbox                  terminalWindowInbox
+	editorLaunchInbox            editorLaunchInbox
+	editorLaunchAvailable        bool
+	editorLaunchReusable         bool
+	peer                         peerSendState   // text from a standalone Text Editor or Terminal (peer_send.go)
+	windowSend                   windowSendState // text between the windows of this engine (window_send.go)
 	windowLaunchMu               sync.Mutex
 	shutdownRequested            atomic.Bool
+	editorTypesAdded             atomic.Int64 // file types added after an approved update (text_editor_types.go)
 	openTerminalWindow           func(context.Context, *terminalWindowPreset) (bool, error)
 	views                        *terminalViewRegistry
 	editorViews                  *editorViewRegistry
+	editorSession                editorSessionStore
 	launchEditorView             func(context.Context, editorViewLaunch) (<-chan error, error)
 	launchTerminalView           func(context.Context, terminalViewLaunch) (<-chan error, error)
 	headless                     bool
@@ -105,14 +115,15 @@ type application struct {
 	storage                      *appStorageManager
 	localTools                   *localToolsManager
 	publicIP                     *publicIPManager
+	speedTests                   *speedTestManager
 	credentials                  *credentialVault
 	credentialChanges            sync.Mutex
 	promptVaultSecret            func(context.Context, desktop.VaultSecretRequest) (desktop.VaultSecretResponse, error)
 	confirmVaultAction           func(context.Context, desktop.VaultActionRequest) (bool, error)
 	confirmVaultRecovery         func(context.Context, string) (bool, error)
 	confirmCredentialDestination func(context.Context, desktop.CredentialDestinationConfirmation) (bool, error)
+	confirmCredentialPrompt      func(context.Context, string) (bool, error)
 	promptSaveFile               func(context.Context, desktop.SaveFileRequest) (desktop.SaveFileResponse, error)
-	inspectCredentialDestination func(context.Context, credentialBinding) (string, error)
 	packetCaptures               *packetCaptureManager
 	transfers                    *transferHostManager
 	browserMu                    sync.Mutex
@@ -122,8 +133,14 @@ type application struct {
 	dragTickets                  map[string]remoteDragTicket
 	httpGate                     sync.RWMutex
 	updater                      appUpdater
+	fullInstall                  fullInstallState    // "Install the full version" (full_install.go)
+	webViewRuntime               webViewRuntimeState // Own window on Windows Server (webview_runtime_install.go)
 	updateHealthDir              string
 	updateFinalizing             atomic.Bool
+	// updateCommitPending: started by the update helper (--update-health),
+	// which has not confirmed the update yet and may still put every program
+	// back; no separate program is started meanwhile.
+	updateCommitPending atomic.Bool
 }
 
 func randomHex(n int) string {
@@ -135,6 +152,12 @@ func randomHex(n int) string {
 }
 
 func main() {
+	if err := waitAdminReopenIfRequested(); err != nil {
+		if !errors.Is(err, errAdminReopenCancelled) {
+			platform.NotifyFatal("Network Toolkit could not restart as administrator: " + err.Error())
+		}
+		return
+	}
 	if err := waitUpdateReopenIfRequested(); err != nil {
 		platform.NotifyFatal("Network Toolkit could not finish reopening: " + err.Error())
 		return
@@ -153,7 +176,9 @@ func main() {
 	printVersion := flag.Bool("version", false, "Print version")
 	terminalOnly := flag.Bool("terminal", false, "Open the independent Terminal application window")
 	terminalPreset := flag.String("terminal-preset", "", "Encoded nonsecret settings for a Terminal connection form")
+	flag.String(terminalLinkFlag, "", "Open an ssh://, telnet:// or serial: link in the Terminal connection form (with --terminal)")
 	terminalView := flag.Bool("terminal-view", false, "Open a live terminal view using its private stdin bootstrap")
+	editorOptions := registerEditorLaunchOptions(flag.CommandLine)
 	editorView := flag.Bool("editor-view", false, "Open an editor view using its private stdin bootstrap")
 	localHelper := flag.String("local-tools-helper", "", "Private local configuration helper pipe")
 	localParent := flag.Uint("local-tools-parent", 0, "Expected local configuration helper parent process")
@@ -161,7 +186,41 @@ func main() {
 	packetParent := flag.Uint("packet-capture-parent", 0, "Expected packet capture helper parent process")
 	shellHelper := flag.String("terminal-shell-helper", "", "Private administrator terminal pipe")
 	shellParent := flag.Uint("terminal-shell-parent", 0, "Expected administrator terminal parent")
+	editorRegistration := flag.String(textEditorRegistrationFlag, "", "Private Text Editor registration action for the hosted Setup check")
+	notepadRedirect := flag.String(notepadRedirectFlag, "", "Private elevated action to set or remove the Notepad replacement (notepad_redirect.go)")
+	flag.Bool(notepadRedirectShimFlag, false, "Open the file Windows passed when this copy replaces Notepad")
 	flag.Parse()
+	// Alone only: the elevated one-shot that sets or removes the Notepad
+	// replacement opens no window, settings or data folder (notepad_redirect.go).
+	notepadRedirectRequested, notepadRedirectOther := false, false
+	flag.Visit(func(f *flag.Flag) {
+		if f.Name == notepadRedirectFlag {
+			notepadRedirectRequested = true
+		} else {
+			notepadRedirectOther = true
+		}
+	})
+	if notepadRedirectRequested {
+		if notepadRedirectOther || flag.NArg() != 0 {
+			os.Exit(2)
+		}
+		os.Exit(runNotepadRedirectCommand(*notepadRedirect))
+	}
+	// Alone only: no other switch, no argument, no window and no data folder.
+	registrationRequested, registrationOther := false, false
+	flag.Visit(func(f *flag.Flag) {
+		if f.Name == textEditorRegistrationFlag {
+			registrationRequested = true
+		} else {
+			registrationOther = true
+		}
+	})
+	if registrationRequested {
+		if registrationOther || flag.NArg() != 0 {
+			os.Exit(2)
+		}
+		os.Exit(runTextEditorRegistrationCommand(*editorRegistration))
+	}
 	shellRequested, shellOther := false, false
 	flag.Visit(func(f *flag.Flag) {
 		if f.Name == "terminal-shell-helper" || f.Name == "terminal-shell-parent" {
@@ -217,6 +276,53 @@ func main() {
 		}
 		return
 	}
+	// When this copy replaces Notepad, Windows runs it as
+	// "<program>" --notepad-shim <notepad's command line>. Rewrite that into
+	// the standalone Text Editor open it stands for before any other argument
+	// handling (notepad_redirect.go). The rest of the flow (forwarding to the
+	// separate Text Editor program, the standalone workspace) is unchanged.
+	notepadShimRequested := false
+	flag.Visit(func(f *flag.Flag) {
+		if f.Name == notepadRedirectShimFlag {
+			notepadShimRequested = true
+		}
+	})
+	if notepadShimRequested {
+		argv, err := notepadShimArgs(flag.Args(), buildEdition)
+		if err != nil {
+			platform.NotifyFatal(err.Error())
+			return
+		}
+		os.Args = append([]string{os.Args[0]}, argv...)
+		if err := flag.CommandLine.Parse(argv); err != nil {
+			platform.NotifyFatal(err.Error())
+			return
+		}
+	}
+	// Windows' own "Open with" entry passes the file alone; it is read as
+	// --editor-standalone --open-file "<file>" (editor_launch.go).
+	if err := applyOpenWithArgument(flag.CommandLine, os.Args[1:], buildEdition, runtime.GOOS); err != nil {
+		platform.NotifyFatal(err.Error())
+		return
+	}
+	// The separate Text Editor and Terminal programs open their app without a
+	// switch (edition.go, docs/SEPARATE_EXECUTABLES.md).
+	if err := applyBuildEdition(flag.CommandLine, buildEdition); err != nil {
+		platform.NotifyFatal(err.Error())
+		return
+	}
+	editorLaunch, err := editorOptions.request(flag.CommandLine, *terminalOnly || *terminalPreset != "" || *terminalView || *editorView || *printVersion || *previewHost != "")
+	if err != nil {
+		platform.NotifyFatal(err.Error())
+		return
+	}
+	editorStandalone := *editorOptions.standalone
+	// A link from Windows Default apps only prefills the connection form.
+	linkLaunch, err := terminalLinkLaunch(flag.CommandLine, runtime.GOOS)
+	if err != nil {
+		platform.NotifyFatal(err.Error())
+		return
+	}
 	if *printVersion {
 		fmt.Println(appName, model.Version, runtime.GOOS, runtime.GOARCH)
 		return
@@ -231,6 +337,12 @@ func main() {
 		if err := runDetachedTerminalView(os.Stdin, *noBrowser); err != nil {
 			platform.NotifyFatal("Unable to open the detached terminal: " + err.Error())
 		}
+		return
+	}
+	// Network_Toolkit.exe started for a standalone app hands the same
+	// arguments to that app's separate program when it is beside it.
+	if *terminalOnly && forwardToSeparateProgram("terminal", os.Args[1:]) ||
+		editorStandalone && forwardToSeparateProgram(standaloneEditorMode, os.Args[1:]) {
 		return
 	}
 	if *port < 0 || *port > 65535 {
@@ -273,8 +385,38 @@ func main() {
 		platform.NotifyFatal(err.Error())
 		return
 	}
+	var editorWorkspaceOwner bool
+	if editorStandalone {
+		editorDir, release, reused, err := prepareStandaloneEditor(rootDataDir, editorLaunch)
+		if err != nil {
+			platform.NotifyFatal("Unable to open the Text Editor workspace: " + err.Error())
+			return
+		}
+		if reused {
+			return
+		}
+		defer release()
+		*dataDir, editorWorkspaceOwner = editorDir, true
+	} else if runtime.GOOS == "windows" && !*noBrowser && !*terminalOnly {
+		release, reused, err := prepareEditorWorkspace(rootDataDir, "main", editorLaunch)
+		if err != nil && editorLaunch != nil {
+			platform.NotifyFatal("Unable to open Text Editor: " + err.Error())
+			return
+		}
+		if reused {
+			return
+		}
+		if release != nil {
+			defer release()
+			editorWorkspaceOwner = true
+		}
+	}
+	terminalRequest := terminalWindowEnvelope{Config: initialPreset}
+	if linkLaunch != nil {
+		terminalRequest = terminalWindowEnvelope{Config: &linkLaunch.Preset, Link: &linkLaunch.Link}
+	}
 	if *terminalOnly {
-		terminalDir, release, reused, err := prepareTerminalWindow(rootDataDir, initialPreset)
+		terminalDir, release, reused, err := prepareTerminalWindowRequest(rootDataDir, terminalRequest)
 		if err != nil {
 			platform.NotifyFatal("Unable to open the Terminal workspace: " + err.Error())
 			return
@@ -288,41 +430,91 @@ func main() {
 	if err := os.MkdirAll(*dataDir, 0700); err != nil {
 		log.Print("Settings folder unavailable: ", err)
 	}
+	// Bring what an earlier version kept per standalone window into the data
+	// folder's shared files (once; see shared_migration.go).
+	if err := migrateSharedData(rootDataDir); err != nil {
+		log.Print("Shared app data: ", err)
+	}
 	if err := identity.Configure(*dataDir); err != nil {
 		log.Print("Vendor database: ", err)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	a := newApplication(ctx, filepath.Join(*dataDir, "Network_Toolkit.settings.json"))
+	a := newApplicationForRoot(ctx, filepath.Join(*dataDir, "Network_Toolkit.settings.json"), rootDataDir)
 	a.updateHealthDir = *updateHealth
+	a.updateCommitPending.Store(*updateHealth != "")
 	if _, official := updateOfficialExecutableVersion(filepath.Base(executable)); official {
 		a.updateFinalizing.Store(true)
 	}
 	defer a.cleanupStagedUpdate()
-	a.storage = storage
+	defer a.cleanupFullInstall()
+	if !editorStandalone {
+		a.storage = storage
+	}
 	a.headless = *noBrowser
-	if runtime.GOOS == "windows" || *noBrowser {
-		a.launchTerminalView = launchDetachedTerminal
-		a.launchEditorView = launchDetachedEditor
+	a.editorLaunchAvailable = editorLaunch != nil
+	if editorLaunch != nil {
+		a.editorLaunchInbox.add(*editorLaunch)
+	}
+	// Windows without the WebView2 Runtime (Windows Server) shows the interface
+	// in an Edge or Chrome window, as the Linux edition does (browser_window.go).
+	// The main window on Windows opens the native interface unless the user
+	// chose the classic one (interfaceMode) or NETWORK_TOOLKIT_WINDOW forces a
+	// mode; it needs neither WebView2 nor a browser (native_window_windows.go).
+	// The standalone Text Editor and the standalone Terminal follow the same
+	// choice (their separate programs, --editor-standalone and --terminal).
+	nativeMain := runtime.GOOS == "windows" && !*noBrowser && a.nativeInterfaceChosen()
+	if nativeMain {
+		// Detached Terminal and Text Editor windows inherit the choice.
+		_ = os.Setenv("NETWORK_TOOLKIT_WINDOW", "native")
+	}
+	browserWindow := runtime.GOOS == "windows" && !*noBrowser && !nativeMain && decideBrowserWindow()
+	if runtime.GOOS == "windows" && !browserWindow || *noBrowser {
+		// The engine keeps each detached window's process identifier while it
+		// runs, to let that window come to the front (window_raise.go).
+		if !editorStandalone {
+			a.launchTerminalView = func(ctx context.Context, launch terminalViewLaunch) (<-chan error, error) {
+				return a.trackWindowProcess(windowSendTerminal+launch.ViewID, func(started func(int)) (<-chan error, error) {
+					return launchDetachedTerminalWith(ctx, launch, started)
+				})
+			}
+		}
+		a.launchEditorView = func(ctx context.Context, launch editorViewLaunch) (<-chan error, error) {
+			return a.trackWindowProcess(windowSendEditor+launch.ViewID, func(started func(int)) (<-chan error, error) {
+				return launchDetachedEditorWith(ctx, launch, started)
+			})
+		}
 	}
 	title := appName
 	if *terminalOnly {
 		a.windowMode = "terminal"
-		a.windowInbox.add(initialPreset)
+		a.windowInbox.addRequest(terminalRequest.Config, terminalRequest.Link)
 		title = appName + " Terminal"
+	} else if editorStandalone {
+		a.windowMode, title = standaloneEditorMode, standaloneEditorTitle
 	} else if runtime.GOOS == "windows" && !*noBrowser {
 		a.openTerminalWindow = func(ctx context.Context, preset *terminalWindowPreset) (bool, error) {
 			return launchIndependentTerminal(ctx, rootDataDir, preset)
 		}
 	}
-	if runtime.GOOS == "windows" && !*noBrowser {
+	a.configurePeerSend(rootDataDir)
+	// After an update: the Updates page shows from its first status read that
+	// the separate programs will be added (updater_companions_auto.go).
+	a.markCompanionsPending()
+	if runtime.GOOS == "windows" && !*noBrowser && !browserWindow {
 		a.uiHost = "webview2"
 	}
-	if runtime.GOOS == "linux" && !*noBrowser {
-		// Linux window mode: the page is opened through a one-time launch link
-		// and only that window receives the session token (browser_launch_gate.go).
+	if (runtime.GOOS == "linux" || browserWindow) && !*noBrowser {
+		// Browser window: the page is opened through a one-time launch link and
+		// only that window receives the session token (browser_launch_gate.go).
+		nativeHostBootstrap = false
+		desktop.SetBrowserHosted(browserWindow)
 		a.launchGate = newBrowserLaunchGate()
-		setLinuxLaunchGate(a.launchGate)
+		setAppLaunchGate(a.launchGate)
+		appUIScaleChoice = a.savedUIScale
+	}
+	if webViewInstallSupported() && (a.windowMode == "main" || a.windowMode == "terminal" || a.windowMode == standaloneEditorMode) {
+		appWebViewInstall = a.installRuntimeForNativeWindow
 	}
 	var serverShutdownDone chan struct{}
 	defer func() {
@@ -349,6 +541,9 @@ func main() {
 		}
 		if a.transfers != nil {
 			a.transfers.Close()
+		}
+		if a.speedTests != nil {
+			a.speedTests.close()
 		}
 		if serverShutdownDone != nil {
 			<-serverShutdownDone
@@ -379,6 +574,17 @@ func main() {
 	a.host = net.JoinHostPort("127.0.0.1", fmt.Sprint(ln.Addr().(*net.TCPAddr).Port))
 	a.extraHost = *previewHost
 	url := "http://" + a.host + "/"
+	if editorWorkspaceOwner {
+		unregister, err := a.registerWorkspaceWindow(*dataDir)
+		if err == nil {
+			defer unregister()
+			a.editorLaunchAvailable = true
+			a.editorLaunchReusable = true
+		} else if editorStandalone {
+			platform.NotifyFatal("Unable to register the Text Editor workspace: " + err.Error())
+			return
+		}
+	}
 	srv := &http.Server{Handler: a, BaseContext: func(net.Listener) context.Context { return a.ctx }, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16384}
 	serverShutdownDone = make(chan struct{})
 	go func() {
@@ -411,19 +617,26 @@ func main() {
 }
 
 func newApplication(parent context.Context, dataPath string) *application {
+	return newApplicationForRoot(parent, dataPath, filepath.Dir(dataPath))
+}
+
+// sharedRoot is the data folder whose saved connections, credentials, SSH host
+// trust and macros this workspace shares with the other apps (shared_data.go).
+func newApplicationForRoot(parent context.Context, dataPath, sharedRoot string) *application {
 	ctx, cancel := context.WithCancel(parent)
 	a := &application{ctx: ctx, stop: cancel, jobs: make(map[string]*Job), started: time.Now(), token: randomHex(32), uiHost: "browser", dataPath: dataPath, state: json.RawMessage(`{}`), windowMode: "main", windowInstanceID: randomHex(16), windowActivationToken: randomHex(32), windowActivate: make(chan struct{}, 1), primaryWake: make(chan struct{}, 1)}
-	a.promptVaultSecret = desktop.PromptVaultSecret
 	a.confirmVaultAction = desktop.ConfirmVaultAction
 	a.confirmVaultRecovery = desktop.ConfirmVaultRecovery
 	a.confirmCredentialDestination = desktop.ConfirmCredentialDestination
+	a.confirmCredentialPrompt = desktop.ConfirmCredentialPrompt
 	a.promptSaveFile = desktop.PromptSaveFile
-	a.inspectCredentialDestination = inspectCredentialDestination
 	a.localTools = newLocalToolsManager(ctx)
 	a.packetCaptures = newPacketCaptureManager(ctx)
 	a.transfers = newTransferHostManager(ctx, filepath.Dir(dataPath))
 	a.publicIP = newPublicIPManager(ctx)
-	vault, vaultErr := newCredentialVaultForSettings(dataPath)
+	a.speedTests = newSpeedTestManager(ctx)
+	a.shared = newSharedData(sharedRoot, dataPath)
+	vault, vaultErr := newCredentialVaultForSettings(a.sharedSettingsPath())
 	a.credentials = vault
 	if vaultErr != nil {
 		a.storageError = "Credential vault could not be opened: " + vaultErr.Error()
@@ -432,7 +645,11 @@ func newApplication(parent context.Context, dataPath string) *application {
 		go func() { <-ctx.Done(); vault.close() }()
 	}
 	var terminalErr error
-	a.terminals, terminalErr = terminal.NewManager(ctx, filepath.Dir(dataPath))
+	a.terminals, terminalErr = terminal.NewManager(ctx, a.shared.root)
+	// SSH host trust is one file per data folder, used by every app of it.
+	a.terminals.SetKnownHostLock(func() (func(), error) { return acquireSharedDataLock(a.shared.root) })
+	// The Password manager's "Ask before trusting a new SSH host key".
+	a.terminals.SetTrustNewHostKeys(func() bool { return !a.credentialPrompts().AskNewHostKeys })
 	configureLocalShellElevation(a.terminals)
 	if terminalErr != nil {
 		a.terminalError = terminalErr.Error()
@@ -442,7 +659,13 @@ func newApplication(parent context.Context, dataPath string) *application {
 	}
 	a.views = newTerminalViewRegistry(a)
 	a.editorViews = newEditorViewRegistry(a)
-	if b, err := os.ReadFile(dataPath); err == nil {
+	// Another app of the data folder may be replacing the file right now: a
+	// plain read could fail at that moment and this app would start empty.
+	b, err := readSharedFile(dataPath, 2<<20)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		a.storageError = "Saved settings could not be read: " + err.Error()
+	}
+	if err == nil {
 		if len(b) <= 2<<20 && json.Valid(b) && len(strings.TrimSpace(string(b))) > 0 && strings.HasPrefix(strings.TrimSpace(string(b)), "{") {
 			var state map[string]any
 			if json.Unmarshal(b, &state) == nil {
@@ -457,6 +680,7 @@ func newApplication(parent context.Context, dataPath string) *application {
 			a.storageError = "Saved settings were invalid. Export any new settings before replacing this file."
 		}
 	}
+	a.loadSharedState()
 	if f, err := os.CreateTemp(filepath.Dir(dataPath), ".network-toolkit-write-check-*"); err == nil {
 		_ = f.Close()
 		_ = os.Remove(f.Name())
@@ -550,9 +774,14 @@ func (a *application) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	if strings.HasPrefix(r.URL.Path, peerInboundPrefix) {
+		a.servePeerInbound(w, r) // the other standalone app: activation token only
+		return
+	}
 	requestView := ""
 	requestEditorView := ""
-	activationOnly := a.windowMode == "terminal" && r.Method == http.MethodPost && r.URL.Path == "/api/terminal-window" && a.windowActivationToken != "" && subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Window-Activation-Token")), []byte(a.windowActivationToken)) == 1
+	activationRoute := a.windowMode == "terminal" && r.URL.Path == "/api/terminal-window" || a.editorLaunchReusable && r.URL.Path == editorLaunchEndpoint
+	activationOnly := activationRoute && r.Method == http.MethodPost && a.windowActivationToken != "" && subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Window-Activation-Token")), []byte(a.windowActivationToken)) == 1
 	if !activationOnly && subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Session-Token")), []byte(a.token)) != 1 {
 		var found bool
 		requestView, found = a.views.authenticate(r.Header.Get("X-Session-Token"))
@@ -574,7 +803,11 @@ func (a *application) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	lastPageRequest.Store(time.Now().UnixNano())
 	if activationOnly {
-		a.handleTerminalWindow(w, r)
+		if r.URL.Path == editorLaunchEndpoint {
+			a.handleEditorLaunch(w, r, true)
+		} else {
+			a.handleTerminalWindow(w, r)
+		}
 		return
 	}
 	if requestEditorView != "" {
@@ -593,8 +826,20 @@ func (a *application) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		a.handleLocalExplorerDrop(w, r)
 	case r.URL.Path == "/api/editor-views" || strings.HasPrefix(r.URL.Path, "/api/editor-views/"):
 		a.handleEditorViews(w, r)
+	case r.URL.Path == editorLaunchEndpoint && a.editorLaunchAvailable:
+		a.handleEditorLaunch(w, r, false)
+	case strings.HasPrefix(r.URL.Path, peerPagePrefix):
+		a.handlePeerSend(w, r)
+	case strings.HasPrefix(r.URL.Path, windowSendPrefix):
+		a.handleWindowSend(w, r, windowSendMain)
+	case strings.HasPrefix(r.URL.Path, peerHandoverPrefix):
+		a.handlePeerHandover(w, r) // the main window's tabs to the standalone Text Editor
 	case strings.HasPrefix(r.URL.Path, "/api/updates/"):
 		a.handleUpdates(w, r)
+	case r.URL.Path == "/api/webview-runtime":
+		a.handleWebViewRuntime(w, r)
+	case r.URL.Path == "/api/admin-restart":
+		a.handleAdminRestart(w, r)
 	case r.URL.Path == "/api/activity":
 		a.handleActivity(w, r)
 	case r.URL.Path == "/api/status":
@@ -610,7 +855,7 @@ func (a *application) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		a.stateMu.Lock()
 		writable, storageErr := a.storageWritable, a.storageError
 		a.stateMu.Unlock()
-		jsonResponse(w, 200, map[string]any{"name": appName, "version": model.Version, "os": runtime.GOOS, "arch": runtime.GOARCH, "uiHost": a.currentUIHost(), "windowMode": a.windowMode, "localShellAvailable": terminal.LocalShellAvailable(), "terminalWindowAvailable": a.windowMode == "terminal" || a.openTerminalWindow != nil, "terminalDetachAvailable": a.launchTerminalView != nil, "editorWindowAvailable": a.launchEditorView != nil && a.editorViews != nil, "connectionLaunchAvailable": runtime.GOOS == "windows", "started": a.started.UTC().Format(time.RFC3339), "portable": true, "storagePath": a.dataPath, "storageWritable": writable, "storageError": storageErr, "capabilities": capabilities, "limits": map[string]int{"maxJobs": maxConcurrent, "maxHistory": maxRetained}, "system": a.getSystem(false)})
+		jsonResponse(w, 200, map[string]any{"name": appName, "version": model.Version, "os": runtime.GOOS, "arch": runtime.GOARCH, "uiHost": a.currentUIHost(), "uiZoom": browserUIZoom(), "windowMode": a.windowMode, "localShellAvailable": terminal.LocalShellAvailable(), "processElevated": processElevated(), "adminRestartAvailable": a.adminRestartAvailable(), "terminalWindowAvailable": a.windowMode == "terminal" || a.openTerminalWindow != nil, "terminalDetachAvailable": a.launchTerminalView != nil, "editorDiskAvailable": a.editorViews != nil, "editorWindowAvailable": a.launchEditorView != nil && a.editorViews != nil, "editorLaunchAvailable": a.editorLaunchAvailable, "editorLaunchReusable": a.editorLaunchReusable, "editorSessionAvailable": a.windowMode == "main" || a.windowMode == standaloneEditorMode, "peerReceive": a.peerReceiveAvailable(), "windowSend": a.windowSendAvailable(), "connectionLaunchAvailable": runtime.GOOS == "windows", "started": a.started.UTC().Format(time.RFC3339), "portable": true, "storagePath": a.dataPath, "storageWritable": writable, "storageError": storageErr, "capabilities": capabilities, "limits": map[string]int{"maxJobs": maxConcurrent, "maxHistory": maxRetained}, "system": a.getSystem(false)})
 	case r.URL.Path == "/api/terminal-views" || strings.HasPrefix(r.URL.Path, "/api/terminal-views/"):
 		a.handleTerminalViews(w, r)
 	case strings.HasPrefix(r.URL.Path, "/api/terminal-automation/"):
@@ -621,6 +866,8 @@ func (a *application) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		a.handlePacketCapture(w, r)
 	case r.URL.Path == "/api/public-ip" || strings.HasPrefix(r.URL.Path, "/api/public-ip/"):
 		a.handlePublicIP(w, r)
+	case r.URL.Path == "/api/speed-test" || strings.HasPrefix(r.URL.Path, "/api/speed-test/"):
+		a.handleSpeedTest(w, r)
 	case r.URL.Path == "/api/transfer/local":
 		a.handleTransferLocal(w, r)
 	case r.URL.Path == "/api/transfer/local-files":
@@ -641,6 +888,8 @@ func (a *application) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		a.handleEditorSaveDialog(w, r)
 	case r.URL.Path == "/api/file-editor/local":
 		a.handleLocalTextEditor(w, r)
+	case r.URL.Path == editorSessionEndpoint || strings.HasPrefix(r.URL.Path, editorSessionEndpoint+"/"):
+		a.handleEditorSession(w, r)
 	case r.URL.Path == "/api/remote-browser":
 		a.handleRemoteBrowser(w, r)
 	case r.URL.Path == "/api/connections/open":
@@ -649,6 +898,10 @@ func (a *application) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		a.handleStorage(w, r)
 	case r.URL.Path == "/api/terminal-window" || strings.HasPrefix(r.URL.Path, "/api/terminal-window/"):
 		a.handleTerminalWindow(w, r)
+	case r.URL.Path == "/api/terminal-links" || strings.HasPrefix(r.URL.Path, "/api/terminal-links/"):
+		a.handleTerminalLinks(w, r)
+	case r.URL.Path == windowsIntegrationPath || strings.HasPrefix(r.URL.Path, windowsIntegrationPath+"/"):
+		a.handleWindowsIntegration(w, r)
 	case r.URL.Path == "/api/credential-vault":
 		a.handleCredentialVault(w, r)
 	case r.URL.Path == "/api/credentials" || strings.HasPrefix(r.URL.Path, "/api/credentials/"):
@@ -663,6 +916,8 @@ func (a *application) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		a.handleScanNetworks(w, r)
 	case r.URL.Path == "/api/state":
 		a.handleState(w, r)
+	case r.URL.Path == "/api/shared-data" || strings.HasPrefix(r.URL.Path, "/api/shared-data/"):
+		a.handleSharedData(w, r)
 	case strings.HasPrefix(r.URL.Path, "/api/vendors/"):
 		a.handleVendors(w, r)
 	case r.URL.Path == "/api/terminals" || strings.HasPrefix(r.URL.Path, "/api/terminals/"):
@@ -727,8 +982,8 @@ func (a *application) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *application) getSystem(refresh bool) map[string]any {
-	if a.windowMode == "terminal" {
-		// A terminal-only startup needs no diagnostic adapter enumeration.
+	if a.windowMode == "terminal" || a.windowMode == standaloneEditorMode {
+		// A tool-only startup needs no diagnostic adapter enumeration.
 		host, _ := os.Hostname()
 		return map[string]any{"hostname": host, "interfaces": []any{}}
 	}
@@ -1005,72 +1260,11 @@ func (a *application) handleJob(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(b)
 }
 
+// handleState loads and saves a page's settings. Saved connections and the
+// other shared values are merged with what the other apps of this data
+// folder saved (shared_state_http.go).
 func (a *application) handleState(w http.ResponseWriter, r *http.Request) {
-	a.stateMu.Lock()
-	defer a.stateMu.Unlock()
-	switch r.Method {
-	case http.MethodGet:
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		_, _ = w.Write(a.state)
-	case http.MethodPut:
-		var state map[string]any
-		if err := decodeBody(w, r, 2<<20, &state); err != nil {
-			jsonError(w, 400, err.Error())
-			return
-		}
-		if state == nil {
-			jsonError(w, 400, "Settings must be a JSON object.")
-			return
-		}
-		release, lockErr := acquireCredentialGuard(filepath.Dir(a.dataPath))
-		if lockErr != nil {
-			jsonError(w, http.StatusConflict, lockErr.Error())
-			return
-		}
-		defer release()
-		// Vault config identity is native/backend-owned, never supplied by the renderer.
-		delete(state, credentialConfigIdentityField)
-		if id := credentialConfigID(a.dataPath); id != "" {
-			state[credentialConfigIdentityField] = id
-		}
-		if err := validateTerminalDisplayRevisions(state); err != nil {
-			jsonError(w, http.StatusBadRequest, err.Error())
-			return
-		}
-		sanitizeTerminalSettings(state)
-		currentNames := map[string]any{}
-		_ = json.Unmarshal(a.state, &currentNames)
-		if err := reconcileTerminalDisplayNames(state, currentNames); err != nil {
-			jsonError(w, http.StatusConflict, err.Error())
-			return
-		}
-		sanitizeFTPProfiles(state)
-		sanitizeTransferClientSettings(state)
-		sanitizeListPreferences(state)
-		sanitizeSavedResultFilters(state)
-		sanitizeColorPickerPreferences(state)
-		b, err := json.MarshalIndent(state, "", "  ")
-		if err != nil {
-			jsonError(w, 400, "Invalid settings.")
-			return
-		}
-		if len(b) > 2<<20 {
-			jsonError(w, 400, "Saved settings would exceed the 2 MiB limit. Reduce the saved data first.")
-			return
-		}
-		if err = writeAtomic(a.dataPath, b); err != nil {
-			a.storageWritable = false
-			a.storageError = err.Error()
-			jsonError(w, 500, "Settings were not saved: "+err.Error())
-			return
-		}
-		a.state = b
-		a.storageWritable = true
-		a.storageError = ""
-		jsonResponse(w, 200, map[string]any{"ok": true, "terminalNames": terminalDisplayNamesResponse(state)})
-	default:
-		methodError(w)
-	}
+	a.serveState(w, r)
 }
 
 func writeAtomic(path string, b []byte) error {
@@ -1091,7 +1285,8 @@ func writeAtomic(path string, b []byte) error {
 	if err = f.Close(); err != nil {
 		return err
 	}
-	return replaceSettingsFile(tmp, path)
+	// The apps of one data folder read this file while it is replaced.
+	return sharedfile.Replace(tmp, path)
 }
 
 func decodeBody(w http.ResponseWriter, r *http.Request, limit int64, out any) error {

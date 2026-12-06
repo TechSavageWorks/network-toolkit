@@ -15,12 +15,33 @@ import (
 )
 
 const updateRepository = "TechSavage1989/network-toolkit"
+
+// The repository moves to the TechSavageWorks organization. GitHub then
+// redirects the feed URLs above (kept on the old owner until the move is done)
+// and its release metadata names the new owner in browser_download_url, so a
+// release asset may sit under either owner of this same repository. Nothing
+// else is accepted: the host, owner, name, tag and file must all match exactly.
+const updateRepositoryMoved = "TechSavageWorks/network-toolkit"
+
+func updateTrustedAssetURL(raw, tag, name string) bool {
+	for _, repository := range []string{updateRepository, updateRepositoryMoved} {
+		if raw == "https://github.com/"+repository+"/releases/download/"+tag+"/"+name {
+			return true
+		}
+	}
+	return false
+}
+
 const updateAPIURL = "https://api.github.com/repos/" + updateRepository + "/releases/latest"
 const updateBetaAPIURL = "https://api.github.com/repos/" + updateRepository + "/releases?per_page=30"
 
 const updateFeedMaxBody = 2 << 20
 
 var errUpdateFeedCooldown = errors.New("GitHub has temporarily limited update checks. Please wait until the next permitted check")
+
+// A download or metadata request answered 404. The full-version install looks
+// for the running version's release this way (full_install.go).
+var errUpdateNotFound = errors.New("The public update feed is not available yet. Your current installation is unchanged")
 
 // Feed state belongs to this app process, not to a browser window. Only a
 // successfully parsed trusted release can replace the cached payload and ETag.
@@ -252,7 +273,7 @@ func updateFetchProgress(ctx context.Context, client *http.Client, raw string, l
 	}
 	defer response.Body.Close()
 	if response.StatusCode == 404 {
-		return nil, errors.New("The public update feed is not available yet. Your current installation is unchanged")
+		return nil, errUpdateNotFound
 	}
 	if response.StatusCode == 403 || response.StatusCode == 429 {
 		return nil, errors.New("GitHub has temporarily limited update requests. Try again later")
@@ -307,12 +328,11 @@ func updateParseReleaseCandidate(data []byte, acceptBeta bool) (*updateRelease, 
 	if len(result.Notes) > 16000 {
 		result.Notes = result.Notes[:16000]
 	}
-	base := "https://github.com/" + updateRepository + "/releases/download/" + item.Tag + "/"
 	for _, asset := range item.Assets {
 		if asset.Name != result.packageName && asset.Name != "SHA256SUMS" {
 			continue
 		}
-		if asset.URL != base+asset.Name || asset.Size <= 0 {
+		if !updateTrustedAssetURL(asset.URL, item.Tag, asset.Name) || asset.Size <= 0 {
 			return nil, errors.New("Release asset URL or size does not match the trusted update repository")
 		}
 		if asset.Name == result.packageName {
@@ -463,14 +483,14 @@ func (a *application) handleUpdateFeedLocked(w http.ResponseWriter, r *http.Requ
 	}
 	a.updater.progress.Phase = "verifying"
 	a.updater.mu.Unlock()
-	version, binary, e := updateExtractPackage(latest.packageName, archive, sums, model.Version)
+	pkg, e := updateExtractRelease(latest.packageName, archive, sums, model.Version, false)
 	a.updater.mu.Lock()
 	if e != nil {
 		jsonError(w, 400, e.Error())
 		return true
 	}
 	a.updater.progress.Phase = "staging"
-	if e = a.updateStageBinary(version, binary); e != nil {
+	if e = a.updateStagePackage(pkg); e != nil {
 		jsonError(w, 409, e.Error())
 		return true
 	}

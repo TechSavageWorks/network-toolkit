@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"networktoolkit/internal/diag"
 	"networktoolkit/internal/model"
+	"networktoolkit/internal/sshpolicy"
 	"networktoolkit/internal/terminal"
 	"os"
 	"path"
@@ -22,37 +23,40 @@ import (
 )
 
 type remoteBrowserRequest struct {
-	SafeExport       bool   `json:"-"`
-	ExportSize       int64  `json:"-"`
-	Protocol         string `json:"protocol"`
-	SessionID        string `json:"sessionId,omitempty"`
-	ConnectionID     string `json:"connectionId,omitempty"`
-	ProfileID        string `json:"profileId,omitempty"`
-	CredentialID     string `json:"credentialId,omitempty"`
-	TimeoutMs        int    `json:"timeoutMs,omitempty"`
-	Action           string `json:"action"`
-	Host             string `json:"host"`
-	Port             int    `json:"port"`
-	Username         string `json:"username"`
-	Password         string `json:"password"`
-	KeyPath          string `json:"keyPath"`
-	PrivateKey       string `json:"privateKey,omitempty"`
-	Passphrase       string `json:"passphrase"`
-	AuthMode         string `json:"authMode"`
-	Fingerprint      string `json:"fingerprint"`
-	SSHCompatibility string `json:"sshCompatibility,omitempty"`
-	Security         string `json:"security"`
-	Path             string `json:"path"`
-	NewPath          string `json:"newPath"`
-	LocalPath        string `json:"localPath"`
-	Confirm          bool   `json:"confirm"`
-	Overwrite        bool   `json:"overwrite"`
-	StagedUpload     bool   `json:"stagedUpload,omitempty"`
-	Content          string `json:"content,omitempty"`
-	ExpectedHash     string `json:"expectedHash,omitempty"`
-	BOM              bool   `json:"bom,omitempty"`
-	Encoding         string `json:"encoding,omitempty"`
-	Permissions      string `json:"permissions,omitempty"`
+	SafeExport             bool   `json:"-"`
+	ExportSize             int64  `json:"-"`
+	Protocol               string `json:"protocol"`
+	SessionID              string `json:"sessionId,omitempty"`
+	ConnectionID           string `json:"connectionId,omitempty"`
+	ProfileID              string `json:"profileId,omitempty"`
+	CredentialID           string `json:"credentialId,omitempty"`
+	TimeoutMs              int    `json:"timeoutMs,omitempty"`
+	Action                 string `json:"action"`
+	Host                   string `json:"host"`
+	Port                   int    `json:"port"`
+	Username               string `json:"username"`
+	Password               string `json:"password"`
+	KeyPath                string `json:"keyPath"`
+	PrivateKey             string `json:"privateKey,omitempty"`
+	Passphrase             string `json:"passphrase"`
+	AuthMode               string `json:"authMode"`
+	Fingerprint            string `json:"fingerprint"`
+	SSHCompatibility       string `json:"sshCompatibility,omitempty"`
+	SSHAutoContinueNotices bool   `json:"sshAutoContinueNotices,omitempty"`
+	Security               string `json:"security"`
+	Path                   string `json:"path"`
+	NewPath                string `json:"newPath"`
+	LocalPath              string `json:"localPath"`
+	Confirm                bool   `json:"confirm"`
+	Overwrite              bool   `json:"overwrite"`
+	StagedUpload           bool   `json:"stagedUpload,omitempty"`
+	Content                string `json:"content,omitempty"`
+	ExpectedHash           string `json:"expectedHash,omitempty"`
+	BOM                    bool   `json:"bom,omitempty"`
+	Encoding               string `json:"encoding,omitempty"`
+	Permissions            string `json:"permissions,omitempty"`
+
+	sshNoticePreferencePresent bool
 }
 
 func (r remoteBrowserRequest) opts() map[string]any {
@@ -163,9 +167,13 @@ func (a *application) handleRemoteBrowser(w http.ResponseWriter, request *http.R
 			return
 		}
 	}
-	if r.SSHCompatibility != "" && r.SSHCompatibility != "modern" && r.SSHCompatibility != "legacy" {
+	// An empty value stays empty: an existing connection's request carries no
+	// connection fields. Earlier versions' values become Automatic.
+	if compatibility, ok := sshpolicy.Normalize(r.SSHCompatibility); !ok {
 		jsonError(w, 400, "Unsupported SSH compatibility policy")
 		return
+	} else if r.SSHCompatibility != "" {
+		r.SSHCompatibility = compatibility
 	}
 	if r.Protocol != "ssh" && r.Protocol != "sftp" && r.Protocol != "ftp" {
 		jsonError(w, 400, "Select SSH/SFTP or FTP")
@@ -205,10 +213,11 @@ func (a *application) handleRemoteBrowser(w http.ResponseWriter, request *http.R
 			return
 		}
 	}
+	var pinned *windowSendGrant
 	if r.SessionID != "" {
 		// Terminal-owned SSH connections have already authenticated and
 		// verified the server key. Reject mixed or forged credential fields.
-		if r.Protocol == "ftp" || r.CredentialID != "" || r.Action == "fingerprint" || r.Host != "" || r.Username != "" || r.Password != "" || r.KeyPath != "" || r.PrivateKey != "" || r.Passphrase != "" || r.Fingerprint != "" {
+		if r.Protocol == "ftp" || r.CredentialID != "" || r.Action == "fingerprint" || r.Host != "" || r.Username != "" || r.Password != "" || r.KeyPath != "" || r.PrivateKey != "" || r.Passphrase != "" || r.Fingerprint != "" || r.SSHAutoContinueNotices || r.sshNoticePreferencePresent {
 			jsonError(w, 400, "Terminal session mode requires only a session ID and file operation")
 			return
 		}
@@ -220,8 +229,19 @@ func (a *application) handleRemoteBrowser(w http.ResponseWriter, request *http.R
 			_, _, err := a.terminals.SFTPClient(r.SessionID)
 			return err
 		}); err != nil {
-			jsonError(w, http.StatusConflict, "SSH terminal is not available to this window: "+err.Error())
-			return
+			// A file a detached Terminal workspace opened in the main window's
+			// Text Editor is the one exception (window_send.go); it runs on
+			// the transport the grant was checked against.
+			grant, why := a.remoteBrowserGrant(request, r.SessionID, r.Action, r.Path)
+			if grant == nil {
+				message := "SSH terminal is not available to this window: " + err.Error()
+				if why != nil {
+					message = why.Error()
+				}
+				jsonError(w, http.StatusConflict, message)
+				return
+			}
+			pinned = grant
 		}
 	}
 	if r.Protocol != "ftp" {
@@ -297,6 +317,9 @@ func (a *application) handleRemoteBrowser(w http.ResponseWriter, request *http.R
 	}
 	targets := []editorExplorerTarget{}
 	binding := editorBinding{Kind: "sshConnection", ConnectionID: r.ConnectionID}
+	if r.Protocol == "ftp" {
+		binding = editorBinding{Kind: "ftp"}
+	}
 	if r.SessionID != "" {
 		binding = editorBinding{Kind: "terminal", SessionID: r.SessionID}
 	}
@@ -326,6 +349,10 @@ func (a *application) handleRemoteBrowser(w http.ResponseWriter, request *http.R
 	if r.Action == "read-text" || r.Action == "write-text" {
 		if len(r.ExpectedHash) != 0 && len(r.ExpectedHash) != 64 {
 			jsonError(w, 400, "Invalid file revision")
+			return
+		}
+		if pinned != nil {
+			a.handleRemoteTextEditorWithOperation(w, request, r, a.windowSendRun(pinned))
 			return
 		}
 		a.handleRemoteTextEditor(w, request, r)

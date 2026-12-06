@@ -28,10 +28,13 @@ func (a *application) updateStartupReady() {
 			// process exit or timeout and roll back. Never point old launchers at the
 			// new binary until the helper itself records successful installation.
 			if a.updateHealthDir != "" {
-				if err := awaitUpdateCommit(a.ctx, a.updateHealthDir, model.Version, 95*time.Second); err != nil {
+				err := awaitUpdateCommit(a.ctx, a.updateHealthDir, model.Version, 95*time.Second)
+				a.updateCommitPending.Store(false)
+				if err != nil {
 					updateNamingState.Lock()
 					updateNamingState.status.Warning = "Versioned filename setup was not applied: " + err.Error()
 					updateNamingState.Unlock()
+					a.clearCompanionsPending() // not a confirmed update: nothing is added
 					return
 				}
 			}
@@ -45,6 +48,13 @@ func (a *application) updateStartupReady() {
 				updateNamingState.status.Warning = err.Error()
 				updateNamingState.Unlock()
 			}
+			// Only an update the helper confirmed reaches this point with a
+			// health folder (an unconfirmed one returned above). A reopen under
+			// the canonical name stopped this run (a.ctx is done); its new run
+			// has no health folder, so the updater page offers the manual button.
+			// The window is usable meanwhile: the download runs in the background.
+			a.updateFinalizing.Store(false)
+			a.postUpdateRepairs(a.updateHealthDir != "")
 		}()
 	})
 }

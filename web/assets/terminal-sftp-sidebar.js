@@ -4,6 +4,11 @@
 (function(root){
 'use strict';
 const sessions=new Map();
+// Devices (host and port) that answered that they offer no SFTP, for as long
+// as this window runs: their SFTP tab stays hidden and they are never asked
+// again (a second channel can close a switch's whole connection).
+const noSFTP=new Set();
+const device=entry=>String(entry?.info?.host||'').toLowerCase()+'|'+entry?.info?.port;
 let contextMenu=null,clipboard=null;
 const byId=id=>document.getElementById(id);
 const safeName=name=>typeof name==='string'&&name&&name!=='.'&&name!=='..'&&name.length<=255&&!/[\\/\0\r\n]/.test(name);
@@ -15,30 +20,55 @@ const active=()=>typeof currentTerminal==='function'?currentTerminal():null;
 const eligible=entry=>!!(entry?.info?.id&&entry.info.type==='ssh'&&entry.info.state==='connected'&&typeof terminalOwnerCanMutate==='function'&&terminalOwnerCanMutate(entry));
 const readOnlyActions=new Set(['up','home','root','refresh','preview','copyPath','open']);
 const readOnlyRequests=new Set(['list','stat','preview','read-text']);
-function limitReadOnlyControls(area,m){if(!m.readOnly)return;for(const button of area.querySelectorAll('[data-tsftp],[data-tsftp-menu]'))if(!readOnlyActions.has(button.dataset.tsftp||button.dataset.tsftpMenu))button.remove();area.querySelector('[data-tsftp-os-files]')?.remove();}
+// A detached Terminal workspace (not a single-session window) of the main
+// Toolkit can open a remote file in the main window's Text Editor; everything
+// else in its browser stays read-only (window-send.js, owner decision).
+// Only a workspace popped out of the main Toolkit window: the main window's
+// Text Editor opens the file (a standalone Terminal has no Text Editor).
+function remoteEdit(){try{return typeof DETACHED_WORKSPACE!=='undefined'&&DETACHED_WORKSPACE&&typeof status!=='undefined'&&status?.windowSendRemote===true&&!!root.NetworkToolkitWindowSend?.enabled?.();}catch{return false;}}
+const allowedReadOnly=name=>readOnlyActions.has(name)||name==='edit'&&remoteEdit();
+function limitReadOnlyControls(area,m){if(!m.readOnly)return;for(const button of area.querySelectorAll('[data-tsftp],[data-tsftp-menu]'))if(!allowedReadOnly(button.dataset.tsftp||button.dataset.tsftpMenu))button.remove();area.querySelector('[data-tsftp-os-files]')?.remove();}
 function identity(entry){return entry.info.id+'|'+entry.info.host+'|'+entry.info.port+'|'+terminalSessionRevision(entry.info.id)}
 function current(entry){if(!eligible(entry))return null;const existing=sessions.get(entry.info.id);return existing&&existing.identity===identity(entry)?existing:null}
 function notify(){root.NetworkToolkitSessionSidebar?.render?.()}
+// The SFTP check opens a second channel on the SSH connection, so it runs
+// only when the user opens Files (or Browse), never when a session connects:
+// some switches (HP ProCurve/Aruba OS-Switch, as MobaXterm's SSH browser
+// shows) close the whole connection when a second channel or the SFTP
+// subsystem is requested. PuTTY opens nothing beside the shell either.
 function sync(entry){
  if(!eligible(entry))return false;
  const id=entry.info.id,key=identity(entry);
  let m=sessions.get(id);
- if(m&&m.identity===key)return m.status==='supported';
- m={id,identity:key,status:'checking',folder:'.',home:'',entries:[],selected:'',filter:'',loading:false,busy:false,error:'',loaded:false,readOnly:typeof DETACHED_TERMINAL!=='undefined'&&DETACHED_TERMINAL};
+ if(m&&m.identity===key)return true;
+ m={id,identity:key,device:device(entry),status:noSFTP.has(device(entry))?'unsupported':'idle',folder:'.',home:'',entries:[],selected:'',filter:'',loading:false,busy:false,error:'',loaded:false,readOnly:typeof DETACHED_TERMINAL!=='undefined'&&DETACHED_TERMINAL};
  sessions.set(id,m);
- // A timeout or failed SFTP handshake simply leaves the Files tab absent.
+ return true;
+}
+function probe(m){
+ if(!m||m.status!=='idle')return;
+ m.status='checking';
+ const id=m.id;
+ // A timeout or failed SFTP handshake leaves a note in the Files tab.
  // The terminal remains usable regardless of this result.
  void api('/remote-browser','POST',{protocol:'ssh',action:'probe',sessionId:id}).then(result=>{
   if(sessions.get(id)!==m)return;
   m.status=result.supported===true?'supported':'unsupported';
+  // The device answered: it has no SFTP. A failed check is asked again by the next session.
+  if(m.status==='unsupported')noSFTP.add(m.device);
   m.readOnly=m.readOnly||result.readOnly===true;
-  // Load the directory only after the user opens the SFTP sidebar tab.
  }).catch(()=>{if(sessions.get(id)===m)m.status='unsupported';}).finally(()=>{
-  if(sessions.get(id)===m)notify();
+  if(sessions.get(id)!==m)return;
+  // Show the result in the Files tab that asked, then let the sidebar update.
+  const panel=host(),entry=active();
+  if(panel?.dataset.tsftpState?.startsWith(m.id+'|')&&current(entry)===m)render(panel,entry);
+  notify();
  });
- return false;
 }
-function available(entry){return current(entry)?.status==='supported';}
+function available(entry){return !!current(entry);}
+// offered: SFTP may work here (not checked yet, or the device offered it).
+// A device that offers no SFTP gets no SFTP tab (owner request, 1.21.125).
+function offered(entry){const m=current(entry);return !!m&&m.status!=='unsupported';}
 async function request(id,action,extra={}){
  const m=sessions.get(id);if(!m||m.status!=='supported')throw Error('This SSH session does not support SFTP browsing.');
  if(m.readOnly&&!readOnlyRequests.has(action))throw Error('This detached SFTP browser is read-only. Drag files to Windows Explorer to copy them.');
@@ -83,7 +113,17 @@ async function load(id,location){
 function render(panel,entry){
  if(!panel)return;
  const m=current(entry);
- if(!m||m.status!=='supported'){panel.innerHTML='';delete panel.dataset.tsftpSession;return;}
+ if(!m){panel.innerHTML='';delete panel.dataset.tsftpSession;delete panel.dataset.tsftpState;return;}
+ if(m.status!=='supported'){
+  probe(m);
+  const state=m.id+'|'+m.status;
+  if(panel.dataset.tsftpState!==state){
+   delete panel.dataset.tsftpSession;panel.dataset.tsftpState=state;
+   panel.innerHTML='<div class="tsftp-check"><div data-tsftp-note class="tsftp-notice'+(m.status==='unsupported'?' error':'')+'" role="status">'+(m.status==='unsupported'?'This device does not offer SFTP file browsing on this connection.':'Checking whether this device offers SFTP file browsing…')+'</div></div>';
+  }
+  return;
+ }
+ delete panel.dataset.tsftpState;
  if(panel.dataset.tsftpSession!==m.id){
   panel.dataset.tsftpSession=m.id;
   panel.innerHTML='<div class="tsftp-browser" aria-label="SFTP browser for '+escaped(entry.info.label||entry.info.host)+'">'+
@@ -93,15 +133,22 @@ function render(panel,entry){
   '<input type="search" class="tsftp-filter" data-tsftp-filter placeholder="Filter remote files" aria-label="Filter SFTP files">'+
   '<div data-tsftp-note class="tsftp-notice" hidden></div><div class="tsftp-file-list" data-tsftp-list role="group" aria-label="Remote files"></div>'+
   '<div class="tsftp-file-tools"><button class="btn small ghost" data-tsftp="upload" data-tsftp-needs-free>Upload</button><button class="btn small ghost" data-tsftp="download" data-tsftp-needs-file>Download</button><button class="btn small ghost" data-tsftp="rename" data-tsftp-needs-file>Rename</button><button class="btn small ghost danger" data-tsftp="delete" data-tsftp-needs-file>Delete</button><button class="btn small ghost" data-tsftp="edit" data-tsftp-needs-file>Edit</button><button class="btn small ghost" data-tsftp="newFile" data-tsftp-needs-free>+ File</button><button class="btn small ghost" data-tsftp="preview" data-tsftp-needs-file>Preview</button></div><div class="tsftp-footer"><span data-tsftp-status>Ready</span><span>Drag files to Windows Explorer</span></div></div>';
-  limitReadOnlyControls(panel,m);if(m.readOnly)panel.querySelector('.tsftp-footer').children[1].textContent='Read-only · '+(nativeFileDrag()?'Drag to Windows Explorer':'Preview files here');
+  limitReadOnlyControls(panel,m);if(m.readOnly)panel.querySelector('.tsftp-footer').children[1].textContent='Read-only · '+(remoteEdit()?'Edit opens in the main window':nativeFileDrag()?'Drag to Windows Explorer':'Preview files here');
   const filter=panel.querySelector('[data-tsftp-filter]');if(filter)filter.value=m.filter;
  }
  paint();
  if(!m.loaded&&!m.loading)void load(m.id,m.folder);
 }
-async function editor(create=false){const m=current(active()),entry=m?.entries.find(x=>x.path===m.selected);if(!m||m.readOnly)return;if(!create&&(!entry||entry.directory)){message('Select one text file.');return;}
- const filename=create?prompt('New UTF-8 text file name:','new-file.txt'):entry.name;if(filename===null)return;if(!safeName(filename)){message('Enter a valid file name.',true);return;}
- const path=create?join(m.folder,filename):entry.path;
+async function editor(create=false){const source=active(),m=current(source),entry=m?.entries.find(x=>x.path===m.selected);if(!m)return;
+ if(m.readOnly){if(create||!remoteEdit())return;if(!entry||entry.directory){message('Select one text file.');return;}
+  // The main window's Text Editor opens it on this SSH connection.
+  const sent=await root.NetworkToolkitWindowSend.openRemote({session:m.id,path:entry.path,name:entry.name});if(!sent?.ok)message('Cannot edit: '+(sent?.error||'the main window did not open the file.'),true);return;}
+ if(!create&&(!entry||entry.directory)){message('Select one text file.');return;}
+ const folder=m.folder,revision=terminalSessionRevision(m.id);
+ const filename=create?await root.NetworkToolkitDialogs.prompt({title:'New text file',message:'New UTF-8 text file name:',value:'new-file.txt',acceptLabel:'Create file'}):entry.name;if(filename===null)return;
+ if(current(active())!==m||m.folder!==folder||m.readOnly||m.busy||terminalSessionRevision(m.id)!==revision){message('The SSH session or folder changed. Open the folder again.',true);return;}
+ if(!safeName(filename)){message('Enter a valid file name.',true);return;}
+ const path=create?join(folder,filename):entry.path;
  try{await root.NetworkToolkitFileEditor.open({source:'SSH terminal',path,id:'terminal:'+m.id+':'+path,create,binding:{kind:'terminal',sessionId:m.id,revision:terminalSessionRevision(m.id)},
   read:async path=>request(m.id,'read-text',{path}),write:async data=>request(m.id,'write-text',data),afterSave:()=>load(m.id,m.folder)});
  }catch(e){message('Cannot edit: '+e.message,true);}}
@@ -181,9 +228,16 @@ async function preview(){
   openModal('Preview '+selected.name,'<pre class="tsftp-preview">'+escaped(response.content||'')+'</pre>','<button class="btn primary" data-action="close-modal">Close</button>',true);
  }catch(error){message(error.message,true);}
 }
+async function permissions(m){
+ const file=m.entries.find(x=>x.path===m.selected);if(!file||m.readOnly||m.busy)return;const folder=m.folder,path=file.path;
+ const value=await root.NetworkToolkitDialogs.prompt({title:'SFTP permissions',message:'Permissions in octal (for example, 0644 or 0755):',value:file.directory?'0755':'0644',acceptLabel:'Apply permissions'});if(value===null)return;
+ if(current(active())!==m||m.readOnly||m.busy||m.folder!==folder||m.selected!==path||m.entries.find(x=>x.path===path)!==file){message('The SSH session or selected file changed. Select the file again.',true);return;}
+ if(!/^[0-7]{3,4}$/.test(value)){message('Invalid octal permissions',true);return;}
+ try{await request(m.id,'chmod',{path,permissions:value});if(current(active())===m&&m.folder===folder)await load(m.id,folder);}catch(error){message(error.message,true);}
+}
 function command(name){
  const entry=active(),m=current(entry);if(!m||m.status!=='supported')return;
- if(m.readOnly&&!readOnlyActions.has(name))return;
+ if(m.readOnly&&!allowedReadOnly(name))return;
  if(name==='up')void load(m.id,parent(m.folder));
  if(name==='home')void load(m.id,m.home||'.');
  if(name==='root')void load(m.id,'/');
@@ -201,7 +255,7 @@ function command(name){
  if(name==='paste')void paste(m);
  if(name==='copyPath'){const file=m.entries.find(x=>x.path===m.selected);void copyText(file?.path||m.folder);}
  if(name==='open'){const file=m.entries.find(x=>x.path===m.selected);if(file?.directory)void load(m.id,file.path);}
- if(name==='permissions'){const file=m.entries.find(x=>x.path===m.selected);if(!file)return;const value=prompt('SFTP permissions (octal, e.g. 0644 or 0755):',file.directory?'0755':'0644');if(value===null)return;if(!/^[0-7]{3,4}$/.test(value)){message('Invalid octal permissions',true);return;}void request(m.id,'chmod',{path:file.path,permissions:value}).then(()=>load(m.id,m.folder)).catch(e=>message(e.message,true));}
+ if(name==='permissions'){void permissions(m);}
 
  if(['upload','download','new','rename','delete'].includes(name))operationDialog(name);
 }
@@ -267,5 +321,5 @@ document.addEventListener('drop',event=>{const area=event.target.closest?.('#ter
  const payload=dt.getData('application/x-networktoolkit-remote-browser');if(payload){try{const x=JSON.parse(payload);if(x.side==='local'){void Promise.all((x.files||[]).map(file=>{if(file.directory)throw Error('Drag individual files from the local pane');return request(m.id,'upload',{path:join(m.folder,file.name),localPath:file.path,overwrite:false});})).then(()=>load(m.id,m.folder)).catch(e=>message(e.message,true));}}catch(e){message(e.message,true);}return;}
  const source=dt.getData('application/x-networktoolkit-sidebar-sftp');if(source){try{const data=JSON.parse(source);const file=data.files?.[0];if(file&&data.sessionId===m.id){clipboard={path:file.path,directory:!!file.directory,sessionId:m.id,move:false};void paste(m);}}catch(e){message(e.message,true);}}
 },true);
-root.NetworkToolkitTerminalSFTP=Object.freeze({capturePointerFileDrag,validPointerFileDrag,pointerFileDragPayload,finishPointerFileDrag,sync,available,render,load,request,editor,osUpload});
+root.NetworkToolkitTerminalSFTP=Object.freeze({capturePointerFileDrag,validPointerFileDrag,pointerFileDragPayload,finishPointerFileDrag,sync,available,offered,render,load,request,editor,osUpload});
 })(globalThis);

@@ -112,7 +112,8 @@ func TestTerminalShellExplicitApprovalAndLateCancellation(t *testing.T) {
 	// While production code keeps l.h open it still names the event. Once it
 	// closes l.h, the value is invalid or names a different, reused object;
 	// both mean the late-launch handle was closed.
-	deadline := time.Now().Add(5 * time.Second)
+	// Keep main's ten-second scheduling allowance for a loaded hosted runner.
+	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
 		if !sameObject(l.h, l.dup) {
 			return

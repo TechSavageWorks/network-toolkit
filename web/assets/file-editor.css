@@ -5,18 +5,59 @@
 .nt-editor-title{display:flex;gap:10px;align-items:center;padding:7px 12px;border-bottom:1px solid var(--border);min-height:42px}
 .nt-editor-title strong{white-space:nowrap}.nt-editor-title>button{margin-left:auto}
 .nt-editor-filetitle{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;color:var(--muted)}
-.nt-editor-toolbar,.nt-editor-options,.nt-editor-find{display:flex;flex:0 0 auto;align-items:center;gap:5px;padding:6px 10px;flex-wrap:wrap;border-bottom:1px solid var(--line);min-height:39px}
+.nt-editor-toolbar,.nt-editor-options{display:flex;flex:0 0 auto;align-items:center;gap:5px;padding:6px 10px;flex-wrap:wrap;border-bottom:1px solid var(--line);min-height:39px}
 .nt-editor-toolbar .btn{min-height:26px;padding:3px 7px;font-size:11px}
 .nt-editor-rule{border-left:1px solid var(--border);height:19px;margin:0 4px}
+/* Toolbar buttons hold an icon and a text and show one of them: the icon
+   unless More → Toolbar buttons is Text (data-toolbar-labels on the editor).
+   Their accessible names and tooltips are the same either way. */
+.nt-editor:not([data-toolbar-labels="text"]) .nt-editor-toolbar .nt-editor-tool-icon+.nt-editor-tool-text{display:none}
+.nt-editor[data-toolbar-labels="text"] .nt-editor-toolbar .nt-editor-tool-icon{display:none}
+.nt-editor[data-toolbar-labels="text"] .nt-editor-toolbar .nt-editor-icon-button{min-width:0}
+.nt-editor-toolbar .nt-editor-tool-text{white-space:nowrap}
+.nt-editor-more-actions .nt-editor-toolbar-labels{justify-content:space-between}
+.nt-editor-more-actions .nt-editor-toolbar-labels select{flex:0 0 auto;width:auto;min-width:78px;min-height:26px;padding:2px 5px;font-size:11px}
 .nt-editor-options{font-size:10px;gap:13px;min-height:30px;padding:4px 12px;color:var(--muted)}
 .nt-editor-options label{display:flex;align-items:center;gap:5px;white-space:nowrap}
 .nt-editor-options select{width:auto;min-height:26px;padding:2px 5px;font-size:11px}
-.nt-editor-options input[type=checkbox],.nt-editor-find input[type=checkbox]{width:14px;height:14px;margin:0}
-.nt-editor-find{font-size:11px;gap:8px}
-.nt-editor-find label{display:flex;align-items:center;gap:5px}
-.nt-editor-find label input:not([type=checkbox]){width:min(24vw,240px);min-height:28px;padding:4px 6px}
-.nt-editor-replace-fields{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.nt-editor-options input[type=checkbox]{width:14px;height:14px;margin:0}
 .nt-editor-code{display:flex;flex:1 1 0;min-height:110px;min-width:0;overflow:hidden;background:var(--input);font:12px/1.55 Consolas,'Cascadia Code',monospace;}
+.nt-editor-code.nt-editor-disk{position:relative}
+.nt-editor-disk-scroll{flex:0 0 16px;overflow-y:scroll;overflow-x:hidden;min-height:0;scrollbar-width:auto}
+.nt-editor-disk-scroll>div{width:1px}
+.nt-editor-disk .nt-editor-surface textarea{scrollbar-width:auto;scrollbar-color:auto}
+.nt-editor-disk .nt-editor-surface textarea::-webkit-scrollbar{width:0;height:12px}
+.nt-editor-disk .nt-editor-surface textarea::-webkit-scrollbar-track:horizontal{background:var(--nt-code-bg,var(--input))}
+.nt-editor-disk .nt-editor-surface textarea::-webkit-scrollbar-thumb:horizontal{background:var(--muted);border-radius:6px;border:2px solid var(--nt-code-bg,var(--input))}
+.nt-editor-disk-horizontal{position:absolute;bottom:0;left:52px;right:16px;height:16px;overflow-x:scroll;overflow-y:hidden;z-index:3}
+.nt-editor-disk-long-line .nt-editor-surface textarea{height:calc(100% - 16px)}
+/* The bar below a long line covers the whole line; the page's own bar would cover one page of it. */
+.nt-editor-disk-long-line .nt-editor-surface textarea::-webkit-scrollbar{height:0}
+.nt-editor-disk-wrapped .nt-editor-surface textarea{overflow-x:hidden}
+.nt-editor-disk-highlight.is-wrapped{width:100%;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.nt-editor-disk [hidden]{display:none!important}
+.nt-disk-compare-code{position:relative;display:flex;flex:1 1 0;min-height:0;min-width:0;overflow:hidden;background:var(--nt-code-bg,var(--input));font:var(--nt-editor-font,13px)/1.55 var(--mono,Consolas,monospace)}
+.nt-disk-compare-code .nt-editor-gutter .nt-compare-line{position:relative;padding:0 2px}
+.nt-disk-compare-code .nt-compare-line[data-difference-symbol]::before{content:attr(data-difference-symbol);position:absolute;inset-inline-start:3px;top:0;width:1ch;text-align:center;font-weight:700}
+.nt-disk-compare-code .nt-compare-line.added::before{color:var(--good)}
+.nt-disk-compare-code .nt-compare-line.removed::before{color:var(--bad)}
+.nt-disk-compare-code .nt-compare-line.changed::before{color:var(--warn)}
+.nt-disk-compare-colors{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.nt-disk-compare-color{position:absolute;left:0;right:0;color:var(--warn);background:color-mix(in srgb,currentColor 14%,transparent)}
+.nt-disk-compare-color.added{color:var(--good)}
+.nt-disk-compare-color.removed{color:var(--bad)}
+.nt-disk-compare-color.gap,.nt-disk-compare-code [data-alignment-gap]{background:color-mix(in srgb,var(--muted) 17%,transparent);box-shadow:none}
+.nt-disk-compare-color.is-current{border-block:1px solid color-mix(in srgb,var(--accent) 60%,transparent);background-color:color-mix(in srgb,var(--accent) 16%,transparent)}
+.nt-disk-compare-color.is-current:not(.added,.removed,.changed){box-shadow:none}
+.nt-disk-compare-color{overflow:hidden}
+.nt-disk-compare-intraline{position:absolute;left:12px;top:0;white-space:pre;color:transparent;tab-size:var(--nt-editor-tab,4)}
+.nt-disk-compare-intraline span{background:color-mix(in srgb,var(--warn) 33%,transparent)}
+.nt-compare-source-line.nt-compare-current-line{outline:1px solid color-mix(in srgb,var(--accent) 60%,transparent);outline-offset:-1px}
+.cm-line.nt-compare-current-line{box-shadow:inset 0 1px color-mix(in srgb,var(--accent) 55%,transparent),inset 0 -1px color-mix(in srgb,var(--accent) 55%,transparent)}
+.nt-disk-compare-underline .nt-disk-compare-color:is(.added,.removed,.changed){box-shadow:inset 0 -1px color-mix(in srgb,currentColor 60%,transparent)}
+.nt-editor-disk-compare [data-compare-map-marks] .added{fill:var(--good)}
+.nt-editor-disk-compare [data-compare-map-marks] .removed{fill:var(--bad)}
+.nt-editor-disk-compare [data-compare-map-marks] .changed{fill:var(--warn)}
 .nt-editor-gutter{flex:0 0 55px;min-width:45px;overflow:hidden;white-space:pre;text-align:right;color:var(--faint);border-right:1px solid var(--border);padding:10px 9px 20px 0;line-height:1.55;user-select:none;box-sizing:border-box}
 .nt-editor-surface{flex:1;min-width:0;min-height:0;position:relative;overflow:hidden}
 .nt-editor-highlight,.nt-editor-surface textarea{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:10px 12px 20px;border:0;border-radius:0;background:transparent;font:inherit;line-height:1.55;letter-spacing:0;tab-size:var(--nt-editor-tab,4);white-space:pre;overflow:auto;resize:none;box-shadow:none;overflow-wrap:normal;}
@@ -31,11 +72,11 @@
 .nt-editor-status .error{color:var(--bad)}
 @media(max-width:680px){.nt-editor{padding:0}.nt-editor-window{border-radius:0}.nt-editor-toolbar{max-height:130px;overflow:auto}.nt-editor-gutter{flex-basis:40px}.nt-editor-options{gap:6px}.nt-editor-filetitle{display:none}}
 /* 1.17.48: the shared editor docks in Tools and opens from connected file browsers. */
-body:has(.nt-editor-embedded) #toolWorkspace{display:grid;grid-template-columns:minmax(0,1fr)!important;grid-template-rows:minmax(0,1fr)!important;min-height:0;}
-body:has(.nt-editor-embedded) #toolWorkspace>#toolConfiguration,
-body:has(.nt-editor-embedded) #toolDivider,
-body:has(.nt-editor-embedded) #toolCommandBar{display:none!important;}
-body:has(.nt-editor-embedded) #toolWorkspace>#pageContent{grid-row:1!important;grid-column:1!important;min-height:min(660px,calc(100vh - 180px));min-width:0;display:flex;flex-direction:column;padding:0;overflow:hidden}
+body.nt-editor-is-embedded #toolWorkspace{display:grid;grid-template-columns:minmax(0,1fr)!important;grid-template-rows:minmax(0,1fr)!important;min-height:0;}
+body.nt-editor-is-embedded #toolWorkspace>#toolConfiguration,
+body.nt-editor-is-embedded #toolDivider,
+body.nt-editor-is-embedded #toolCommandBar{display:none!important;}
+body.nt-editor-is-embedded #toolWorkspace>#pageContent{grid-row:1!important;grid-column:1!important;min-height:min(660px,calc(100vh - 180px));min-width:0;display:flex;flex-direction:column;padding:0;overflow:hidden}
 .nt-editor-page-toolbar{padding:8px;display:flex;gap:7px;flex-wrap:wrap;align-items:center;border:1px solid var(--border);border-radius:8px 8px 0 0;background:var(--panel);min-width:0;}
 .nt-editor-page-toolbar label{min-width:200px;flex:1 1 250px;display:flex;gap:8px;align-items:center;font-size:11px;color:var(--muted);}
 .nt-editor-page-toolbar label input{width:100%;min-width:0;flex:1;min-height:31px;font-size:11px;}
@@ -127,7 +168,7 @@ body:has(.nt-editor-embedded) #toolWorkspace>#pageContent{grid-row:1!important;g
 .nt-editor-wrap-measure{position:fixed;left:-100000px;top:0;visibility:hidden;pointer-events:none;white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal;padding:0;border:0}
 .nt-editor-wrap-measure>div{margin:0;padding:0;border:0;min-height:1em}
 .nt-editor-window{position:relative}
-.nt-editor-dialog{position:absolute;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;background:#0007;padding:12px}
+.nt-editor-dialog{position:absolute;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;background:#0007;padding:12px}
 .nt-editor-dialog-card{overflow-wrap:anywhere;width:min(460px,100%);max-height:100%;overflow:auto;background:var(--panel);border:1px solid var(--border);border-radius:9px;padding:16px;box-shadow:var(--shadow);font-size:12px}
 .nt-editor-dialog-card h3{margin:0 0 10px;font-size:14px}.nt-editor-dialog-card label{display:flex;flex-direction:column;gap:7px}.nt-editor-dialog-card input{width:100%;min-width:0}.nt-editor-dialog-card .row{justify-content:flex-end;flex-wrap:wrap;gap:8px}.nt-editor-dialog-card [data-ed-dialog-error]{color:var(--bad);min-height:1em}
 
@@ -136,13 +177,33 @@ body:has(.nt-editor-embedded) #toolWorkspace>#pageContent{grid-row:1!important;g
 
 /* Accessible document tabs and local, editable side-by-side comparison. */
 .nt-editor-tabs{flex:0 0 auto}
-.nt-editor.is-comparing .nt-editor-code,.nt-editor.is-comparing .nt-editor-find{display:none}
+.nt-editor.is-comparing .nt-editor-code{display:none}
 .nt-editor-compare{display:flex;flex:1 1 0;flex-direction:column;min-height:220px;min-width:0;overflow:hidden;border-top:1px solid var(--border)}
 .nt-compare-tools{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:7px 10px;flex:0 0 auto;border-bottom:1px solid var(--border);font-size:11px}
 .nt-compare-tools label{display:flex;gap:4px;align-items:center}.nt-compare-tools input{width:14px;height:14px;margin:0}.nt-compare-tools select{width:auto;min-height:27px;padding:3px 5px;font-size:11px}.nt-compare-tools strong{margin-right:auto}.nt-compare-tools button{font-size:11px;min-height:27px;padding:3px 7px}
 .nt-compare-summary{font-size:11px;padding:5px 10px;color:var(--text);overflow-wrap:anywhere;flex-shrink:0}
 .nt-compare-legend{display:flex;gap:9px;flex-wrap:wrap;font-size:10px;padding:0 10px 5px;color:var(--muted);flex-shrink:0}
 .nt-compare-legend .added{color:var(--good)}.nt-compare-legend .removed{color:var(--bad)}.nt-compare-legend .changed{color:var(--warn)}
+.nt-compare-grid{position:relative}
+.nt-editor-compare .nt-compare-preview{position:absolute;inset:0;z-index:4;display:flex;flex-direction:column;background:var(--panel);overflow:hidden}
+.nt-compare-preview-tools{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 8px;border-bottom:1px solid var(--border)}
+.nt-compare-preview-tools [role=status]{margin-right:auto;font-size:12px}
+.nt-compare-preview-scroll{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;overflow-anchor:none}
+.nt-compare-preview-spacer{position:relative;overflow:clip}
+.nt-compare-preview-window{position:sticky;top:0;overflow:clip}
+.nt-compare-preview-rows{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:var(--nt-preview-row-height,25px);align-content:start}
+.nt-compare-preview-line{display:flex;gap:8px;align-items:baseline;overflow:hidden;padding:2px 8px;border-right:1px solid var(--border);font:var(--nt-editor-font,13px)/1.55 var(--mono,monospace)}
+.nt-compare-preview-line span{color:var(--muted);min-width:5ch;text-align:right}
+.nt-compare-preview-line b{flex:0 0 1ch;text-align:center;color:var(--warn)}
+.nt-compare-preview-line.added b{color:var(--good)}
+.nt-compare-preview-line.removed b{color:var(--bad)}
+.nt-compare-preview-line code{white-space:pre;overflow-x:auto;scrollbar-width:none;color:var(--text);min-width:0;tab-size:var(--nt-editor-tab,4)}
+.nt-compare-preview-line.changed{background:color-mix(in srgb,var(--warn) 15%,var(--panel))}
+.nt-compare-preview-line.added{background:color-mix(in srgb,var(--good) 15%,var(--panel))}
+.nt-compare-preview-line.removed{background:color-mix(in srgb,var(--bad) 15%,var(--panel))}
+.nt-compare-preview-line.gap{background:var(--panel2)}
+.nt-editor-disk-compare .nt-compare-summary{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px}
+.nt-editor-disk-compare .nt-compare-summary .nt-compare-legend{padding:0;align-items:center}
 .nt-compare-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 52px;flex:1 1 0;min-height:140px;min-width:0;border-top:1px solid var(--border);overflow:hidden}
 .nt-compare-pane{display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden;border-right:1px solid var(--border)}
 .nt-compare-pane>label{display:flex;gap:5px;align-items:center;padding:5px 7px;flex:0 0 auto;color:var(--muted);font-size:10px;min-width:0}.nt-compare-pane select{min-width:0;width:100%;font-size:11px;padding:4px;min-height:28px}
@@ -171,14 +232,19 @@ body:has(.nt-editor-embedded) #toolWorkspace>#pageContent{grid-row:1!important;g
 /* Compact shared document controls: optional actions expand only on request. */
 .nt-editor-more>summary,.nt-compare-settings>summary{list-style:none;cursor:pointer}
 .nt-editor-more>summary::-webkit-details-marker,.nt-compare-settings>summary::-webkit-details-marker{display:none}
-.nt-editor-more>summary::after,.nt-compare-settings>summary::after{content:' ▾'}
+.nt-editor-more>summary::after,.nt-compare-settings>summary::after{content:'';width:5px;height:5px;margin:0 1px 3px 6px;border-right:1px solid;border-bottom:1px solid;transform:rotate(45deg)}
+.nt-editor-more[open]>summary::after,.nt-compare-settings[open]>summary::after{transform:rotate(225deg);margin-block:3px 0}
+.nt-editor-toolbar,.nt-compare-tools{position:relative}
 .nt-compare-settings,.nt-compare-settings[open]{flex:0 0 auto;order:0}
 .nt-editor-more,.nt-editor-more[open]{flex:0 0 auto;order:0}
-.nt-editor-more-actions{flex:0 0 auto;padding:5px 8px!important;border-bottom:1px solid var(--line);max-height:35vh;overflow:auto}
-.nt-editor-more-actions .btn{min-height:28px;padding:4px 8px;font-size:11px}
-.nt-editor-more-actions,.nt-compare-settings-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding-top:5px}
-.nt-editor.is-comparing [data-ed="compare"]{display:none}
-.nt-editor.is-comparing :is([data-ed="find"],[data-ed="replace"],[data-ed="goto"]){display:none}
+.nt-editor-more-actions,.nt-compare-settings-actions{position:absolute;top:100%;left:8px;z-index:12;display:grid;gap:2px;width:224px;max-width:calc(100% - 16px);max-height:min(55dvh,440px);box-sizing:border-box;overflow:auto;padding:5px;border:1px solid var(--border);border-radius:7px;background:var(--panel);box-shadow:var(--shadow)}
+.nt-editor-more-actions[hidden],.nt-compare-settings-actions[hidden]{display:none}
+.nt-editor-more-actions .btn{justify-content:flex-start;min-height:28px;padding:4px 8px;font-size:11px;text-align:left}
+.nt-editor-more-actions .nt-editor-close-preference{margin:0;padding:4px 8px}
+.nt-editor-more-actions .nt-editor-preference-hint{display:block;margin:-2px 0 2px;padding:0 8px 4px 27px;font-size:10px;line-height:1.35;color:var(--muted);white-space:normal}
+/* Split is also pressed while comparing (it then returns to one view); only the comparison looks pressed then. */
+.nt-editor [data-ed="compare"][aria-pressed="true"],.nt-editor:not(.is-comparing) [data-ed="split"][aria-pressed="true"]{background:var(--accentBg);color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.nt-editor.is-comparing [data-ed="goto"]{display:none}
 /* Embedded tools retain the same natural toolbar wrapping at narrow widths. */
 .nt-editor-toolbar,.nt-editor-embedded .nt-editor-toolbar,.nt-editor.is-comparing .nt-editor-toolbar{max-height:none;overflow:visible;min-height:0;padding:5px 8px}
 /* Override the later shared chrome gap only on narrow editor toolbar rows. */
@@ -192,7 +258,13 @@ body:has(.nt-editor-embedded) #toolWorkspace>#pageContent{grid-row:1!important;g
 .nt-compare-map-panel{display:flex;flex-direction:column;min-height:0;min-width:0;background:var(--panel2)}
 .nt-compare-map-labels{display:grid;grid-template-columns:1fr 1fr;font-size:10px;text-align:center;color:var(--muted);line-height:20px;flex:none}
 .nt-compare-map{flex:1;min-height:0}
+.nt-compare-map.is-line-map{scrollbar-width:auto;scrollbar-color:auto;scrollbar-gutter:stable;overflow-anchor:none}
+.nt-compare-map.is-line-map::-webkit-scrollbar{width:10px}
+.nt-compare-map.is-line-map::-webkit-scrollbar-track{background:var(--panel2)}
+.nt-compare-map.is-line-map::-webkit-scrollbar-thumb{background:var(--muted);border:2px solid var(--panel2);border-radius:6px}
+.nt-compare-map-panel:has(.is-line-map) .nt-compare-map-labels{padding-right:10px}
 [data-compare-map-content]{display:flex;min-height:0}
+.nt-disk-map-window{position:sticky;top:0;display:flex;width:100%;height:var(--nt-disk-map-height,0px);overflow:clip}
 .nt-compare-track{position:relative;flex:1;min-width:0;height:100%;border-right:1px solid var(--border);touch-action:none}
 .nt-compare-track:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 [data-compare-map-marks] .equal{fill:var(--muted);opacity:.32}
@@ -206,10 +278,6 @@ body:has(.nt-editor-embedded) #toolWorkspace>#pageContent{grid-row:1!important;g
 }
 
 .nt-compare-syntax-notice{font-size:10px;padding:3px 7px;color:var(--warn);max-height:45px;overflow:auto;flex-shrink:0}
-
-/* Keep the primary action concise at every width; its accessible name stays explicit. */
-.nt-editor-toolbar .nt-editor-label-wide{display:none}
-.nt-editor-toolbar .nt-editor-label-compact{display:inline}
 
 /* Shared controls stay above view-local tabs and their editing surfaces. */
 .nt-editor-workspace{display:flex;flex:1 1 0;min-height:0;min-width:0;overflow:hidden}
@@ -226,6 +294,15 @@ body:has(.nt-editor-embedded) #toolWorkspace>#pageContent{grid-row:1!important;g
 .nt-editor-tab-menu button:hover,.nt-editor-tab-menu button:focus-visible{background:var(--accentBg);outline:1px solid var(--accent);outline-offset:-1px}
 .nt-editor-tab-menu button:disabled{opacity:.45;cursor:default}
 .nt-editor-tab-menu [role=separator]{border-top:1px solid var(--border);margin:3px 0}
+.terminal-context-menu .nt-editor-menu-check{flex:0 0 16px;text-align:center;color:var(--accent)}
+.nt-editor-context-menu{position:fixed;top:0;left:0;z-index:410;width:max-content;max-width:calc(100vw - 12px)}
+.nt-editor-context-menu>.nt-editor-menu-root{position:static}
+.nt-editor-context-menu>.nt-editor-submenu{top:0;left:0;z-index:1;width:max-content}
+.nt-editor-context-menu .terminal-context-menu button{min-height:27px;padding:4px 9px}
+.nt-editor-context-menu .terminal-menu-separator{margin-block:2px}
+.nt-editor-context-menu button[aria-expanded=true]{background:var(--accentBg)}
+.nt-editor-context-menu button>.nt-editor-submenu-arrow{flex:0 0 auto;color:var(--muted);font-size:16px;line-height:1}
+.nt-editor-context-menu button.opens-left>.nt-editor-submenu-arrow{transform:scaleX(-1)}
 /* Files uses the same persistent icon rail as Terminal and transfer clients. */
 .nt-editor-files-shell{display:flex;position:relative;flex:0 0 300px;width:300px;min-width:220px;max-width:45%;min-height:0;overflow:hidden;border-right:1px solid var(--line);background:var(--panel)}
 .nt-editor-files-shell.is-collapsed{flex-basis:44px!important;width:44px!important;min-width:44px;max-width:44px}
@@ -272,9 +349,9 @@ body:has(.nt-editor-embedded) #toolWorkspace>#pageContent{grid-row:1!important;g
 .nt-editor-files-connection[open]{max-height:55%;overflow:auto}
 .is-editor-sidebar[data-sidebar-side=local]>.nt-editor-files-connection{display:none}
 .is-editor-sidebar[data-delegated] [data-rb-action=openTerminal],.is-editor-sidebar[data-delegated] [data-rb-action=reconnect],.is-editor-sidebar[data-delegated] [data-rb-action=disconnect],.is-editor-sidebar[data-delegated] [data-rb-action=connectionSettings]{display:none}
-body:has(.nt-editor:not([hidden]) [data-ed-files-sidebar]:not([hidden])) .modal-backdrop{z-index:400}
-body:has(.nt-editor:not([hidden]) [data-ed-files-sidebar]:not([hidden])) .rb-context-menu{z-index:410}
-body:has(.nt-editor:not([hidden]) [data-ed-files-sidebar]:not([hidden])) .toast-stack{z-index:420}
+body.nt-editor-sidebar-open .modal-backdrop{z-index:400}
+body.nt-editor-sidebar-open .rb-context-menu{z-index:410}
+body.nt-editor-sidebar-open .toast-stack{z-index:420}
 .nt-editor-files-access{padding:10px;font-size:11px;line-height:1.5}
 .nt-editor-files-access-banner{position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:430;display:flex;align-items:center;gap:8px;max-width:calc(100vw - 20px);padding:6px 10px;border:1px solid var(--border);border-radius:7px;box-shadow:var(--shadow);background:var(--panel);color:var(--text);font-size:11px}
 .is-editor-sidebar[data-sidebar-side=local] .rb-session-tools{display:none}
@@ -300,6 +377,7 @@ body:has(.nt-editor:not([hidden]) [data-ed-files-sidebar]:not([hidden])) .toast-
 .nt-editor-compare-menu button small{font-size:10px;color:var(--muted)}
 
 .nt-editor-close-preference{display:flex;align-items:center;gap:6px;white-space:normal;font-size:12px}
+.nt-editor-close-preference>input{flex:none}
 
 .nt-editor-connection-compact{display:none}
 @media(max-width:680px){.nt-editor-connection-wide{display:none}.nt-editor-connection-compact{display:inline}}
@@ -348,8 +426,8 @@ body:has(.nt-editor:not([hidden]) [data-ed-files-sidebar]:not([hidden])) .toast-
 .nt-editor-files-session-menu>div{position:absolute;right:0;top:100%;z-index:15;display:flex;flex-direction:column;min-width:145px;padding:4px;border:1px solid var(--border);border-radius:6px;background:var(--panel);box-shadow:var(--shadow)}
 .nt-editor-files-session-menu>div .btn{justify-content:flex-start;white-space:nowrap}
 
-.nt-compare-settings-actions{flex:0 0 auto;padding:4px 8px;border-bottom:1px solid var(--line);max-height:30vh;overflow:auto;justify-content:flex-start}.nt-compare-settings-actions[hidden]{display:none}.nt-compare-settings-actions label{display:inline-flex;align-items:center;gap:4px;font-size:11px;white-space:nowrap}
-.nt-compare-settings-actions input[type=checkbox]{width:14px;height:14px;margin:0;flex:0 0 auto}.nt-compare-settings-actions select{width:auto;min-height:27px;padding:3px 5px;font-size:11px}
+.nt-compare-settings-actions{width:270px}.nt-compare-settings-actions>button{text-align:left;justify-content:flex-start}.nt-compare-settings-actions label{display:inline-flex;align-items:center;gap:4px;font-size:11px;white-space:nowrap}
+.nt-compare-settings-actions label[hidden]{display:none}.nt-compare-settings-actions input[type=checkbox]{width:14px;height:14px;margin:0;flex:0 0 auto}.nt-compare-settings-actions select{width:auto;min-height:27px;padding:3px 5px;font-size:11px}
 /* Editor Files/Connections use persistent tab panels; switching does not remount auth fields. */
 .nt-editor-files-locations{display:flex;align-items:center;gap:4px;padding:4px 5px;flex:none;border-bottom:1px solid var(--border)}
 .nt-editor-files-locations[hidden]{display:none}
@@ -407,3 +485,79 @@ body:has(.nt-editor:not([hidden]) [data-ed-files-sidebar]:not([hidden])) .toast-
 .nt-editor-files-shell.dock-right:not(.is-collapsed){padding-right:0;padding-left:5px}
 .nt-editor-files-shell.dock-right>.nt-editor-files-resize{inset:0 auto 0 0}
 @media(max-width:680px){.nt-editor-files-shell.dock-right:not(.is-collapsed){padding-left:0}}
+
+.nt-editor-compare.is-summary-hidden > .nt-compare-summary{position:absolute;width:1px;height:1px;min-height:0;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+.nt-compare-legend .moved,.nt-compare-preview-line.moved b,.nt-disk-compare-code .nt-compare-line.moved::before,.nt-disk-compare-color.moved{color:var(--info)}
+.nt-compare-preview-line.moved{background:color-mix(in srgb,var(--info) 18%,var(--panel))}
+.nt-compare-line.moved{background:color-mix(in srgb,var(--info) 18%,transparent);box-shadow:inset 3px 0 var(--info)}
+[data-compare-map-marks] .moved{fill:var(--info)}
+
+/* Text tools (editor-text-tools.js): the Tools menu, its descriptions and
+   shortcuts and progress of a tool that runs in the engine. */
+.nt-editor-context-menu .nt-editor-menu-text{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1}
+.nt-editor-context-menu .nt-editor-menu-text>small{font-size:10.5px;line-height:1.3;color:var(--muted);white-space:normal}
+.nt-editor-context-menu .nt-editor-submenu{max-width:min(380px,calc(100vw - 12px))}
+.nt-editor-context-menu .nt-editor-submenu button{align-items:flex-start}
+.nt-editor-context-menu .nt-editor-submenu button>svg{margin-top:1px}
+.nt-editor-context-menu .nt-editor-submenu button>kbd{margin-top:2px}
+.nt-editor-tools-menu>.nt-editor-menu-root{min-width:260px;max-width:min(320px,calc(100vw - 12px))}
+.nt-editor-tools-menu>.nt-editor-menu-root button{align-items:flex-start}
+.nt-editor-tools-menu>.nt-editor-menu-root button>svg{margin-top:1px}
+.nt-editor-toolbar .nt-editor-tools-button[aria-expanded=true]{background:var(--accentBg)}
+.nt-editor-tool-bar progress{flex:0 1 160px;min-width:80px;height:8px;accent-color:var(--accent)}
+.nt-editor-dialog-card label.nt-editor-dialog-check{flex-direction:row;align-items:center;gap:6px;margin-top:8px}
+.nt-editor-dialog-card label.nt-editor-dialog-check input{width:auto}
+
+/* Document Map (editor-document-map.js): a miniature of the whole document at
+   the right edge of the document area, between the text and a sidebar docked
+   on the right. The comparison view has its own map, so this one is hidden
+   there; the bottom of the editor stays free for docked panels. Its separator
+   (the editor's pane divider, editor-splitters.css) sits on its inner edge;
+   a width chosen there is set inline and overrides the default below. */
+.nt-editor-map{position:relative;order:1;flex:0 0 96px;width:96px;min-width:0;min-height:0;overflow:hidden;background:var(--nt-code-bg,var(--input));cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none}
+.nt-editor-map[hidden]{display:none}
+.nt-editor-map-resize{order:1;flex:0 0 5px;width:5px}
+.nt-editor-map-inner{position:absolute;top:0;right:0;bottom:0;width:100%;background:var(--nt-code-bg,var(--input))}
+/* While dragging, the drawing and the separator are their own compositing
+   layers, so the text under them is never painted again (a 16 MB text area is
+   slow to paint). */
+.nt-editor-map.is-resizing{z-index:1;overflow:visible}
+.nt-editor-map.is-resizing>.nt-editor-map-inner{will-change:transform}
+.nt-editor-map-resize.is-resizing{position:relative;z-index:2;will-change:transform}
+.nt-editor-map-resize[hidden]{display:none}
+.nt-editor-map-canvas{position:absolute;top:0;left:0;display:block;pointer-events:none}
+.nt-editor-map-view{position:absolute;left:0;right:0;top:0;height:10px;box-sizing:border-box;background:color-mix(in srgb,var(--accent) 15%,transparent);border-block:1px solid color-mix(in srgb,var(--accent) 60%,transparent);cursor:grab}
+.nt-editor-map-view[hidden]{display:none}
+.nt-editor-map:hover .nt-editor-map-view{background:color-mix(in srgb,var(--accent) 21%,transparent)}
+.nt-editor-map.is-dragging,.nt-editor-map.is-dragging .nt-editor-map-view{cursor:grabbing}
+.nt-editor-map.is-dragging .nt-editor-map-view{background:color-mix(in srgb,var(--accent) 27%,transparent)}
+.nt-editor-map-bar{position:absolute;top:0;right:0;bottom:0;width:9px;cursor:default;background:color-mix(in srgb,var(--nt-code-fg,var(--text)) 7%,transparent)}
+.nt-editor-map-bar[hidden]{display:none}
+.nt-editor-map-thumb{position:absolute;top:0;left:1px;right:1px;min-height:24px;border-radius:4px;background:color-mix(in srgb,var(--nt-code-fg,var(--text)) 38%,transparent)}
+.nt-editor-map-bar:hover .nt-editor-map-thumb,.nt-editor-map-bar.is-own .nt-editor-map-thumb{background:color-mix(in srgb,var(--nt-code-fg,var(--text)) 58%,transparent)}
+.nt-editor-map-view:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.nt-editor-workspace.files-dock-right>.nt-editor-map{border-right:1px solid var(--line)}
+@media(max-width:680px){.nt-editor-map{flex-basis:64px;width:64px}}
+.nt-editor-more-actions .nt-editor-more-heading{display:block;margin:4px 0 0;padding:4px 8px 2px;border-top:1px solid var(--line);color:var(--muted);font-size:10px;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
+
+/* Document List (editor-document-list.js): the open documents on the editor's
+   left rail, beside Connect and Files. */
+.nt-editor-files-sidebar[data-editor-sidebar-panel=documents] :is(.nt-editor-files-locations,[data-editor-file-sessions],[data-editor-file-browser],[data-editor-file-paths]){display:none!important}
+.nt-editor-documents{display:flex;flex:1 1 0;flex-direction:column;min-width:0;min-height:0;overflow:hidden;font-size:12px}
+.nt-editor-documents[hidden]{display:none}
+.nt-editor-documents-head,.nt-editor-documents-row{display:grid;grid-template-columns:12px minmax(0,1fr) minmax(42px,max-content);align-items:center;column-gap:6px}
+.nt-editor-documents-head{padding:7px 10px 5px 8px;border-bottom:1px solid var(--line);color:var(--muted);font-size:10px;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
+.nt-editor-documents-list{flex:1 1 0;min-height:0;overflow:auto;padding:3px 0}
+.nt-editor-documents-group{padding:7px 10px 3px;color:var(--muted);font-size:10px;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
+.nt-editor-documents-view+.nt-editor-documents-view{margin-top:3px;border-top:1px solid var(--line)}
+.nt-editor-documents-row{min-height:26px;padding:2px 10px 2px 6px;border-left:2px solid transparent;color:var(--text);cursor:pointer;line-height:1.3}
+.nt-editor-documents-row:hover{background:var(--hover)}
+.nt-editor-documents-row.is-active{background:var(--accentBg);border-left-color:var(--accent)}
+.nt-editor-documents-row.is-shown .nt-editor-documents-name{font-weight:600}
+.nt-editor-documents-row:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.nt-editor-documents-mark{color:var(--accent);font-size:9px;text-align:center}
+.nt-editor-documents-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nt-editor-documents-ext{color:var(--muted);white-space:nowrap}
+.nt-editor-documents-empty{margin:0;padding:10px;color:var(--muted)}
+.nt-editor-documents-empty[hidden]{display:none}

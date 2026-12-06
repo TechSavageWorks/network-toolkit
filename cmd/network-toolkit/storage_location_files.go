@@ -10,6 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"networktoolkit/internal/sharedfile"
 )
 
 const (
@@ -18,6 +20,14 @@ const (
 	storageBrowserDirectory  = "Network_Toolkit.WebView2"
 	storageTreeEntryLimit    = 200000
 )
+
+// The workspaces of a data folder whose files are moved and deleted with it:
+// the data folder itself, the standalone Terminal's folder and the standalone
+// Text Editor's. The one-time move to shared data (shared_migration.go) reads
+// the settings, trusted hosts and macros of the two standalone folders, so
+// "Delete app data" must remove them there too: otherwise the next start
+// would bring saved data and host trust back from what was left behind.
+var storageWorkspaces = []string{"", storageTerminalDirectory, standaloneEditorDirectory}
 
 var storagePortableFiles = []struct {
 	name  string
@@ -28,8 +38,20 @@ var storagePortableFiles = []struct {
 	{credentialVaultFilename, 2 << 20},
 	{credentialVaultV2Filename, 4 << 20},
 	{"Network_Toolkit.ssh_known_hosts.json", 4 << 20},
+	// The approval prompt choices of the Password manager (credential_prompts.go).
+	{credentialPromptsFilename, credentialPromptsLimit},
 	{"Network_Toolkit.vendors.json.gz", 24 << 20},
 	{"Network_Toolkit.window.json", 64 << 10},
+	// Shared app data (shared_migration.go): the record of what was brought
+	// over from standalone workspaces, and the untouched copies of the data
+	// folder's files from before. They move and are deleted with the data.
+	{sharedMarkerFilename, sharedMarkerLimit},
+	{sharedBackupSettings, appSettingsLimit},
+	{sharedBackupMacros, terminalMacroLibraryLimit},
+	{sharedBackupKnownHosts, knownHostsLimit},
+	// The copy of the saved lists that protects them from versions that do
+	// not merge saves (shared_older_version.go).
+	{savedListsFilename, savedListsLimit},
 }
 
 // Open each directory component through an anchored os.Root. No symlink or
@@ -109,12 +131,25 @@ func openStorageRegular(root *storageRoot, name string, flags int, mode os.FileM
 		if err != nil {
 			return nil, err
 		}
-		return nil, fmt.Errorf("%s changed while it was being opened", name)
+		return nil, fmt.Errorf("%s changed while it was being opened: %w", name, errStorageEntryChanged)
 	}
 	return file, nil
 }
 
+// readStorageFile reads an app-data file. The apps of one data folder replace
+// these files while others read them, so a read that meets a replace in
+// progress is made again; every attempt is inspected in full.
 func readStorageFile(root *storageRoot, name string, limit int64) ([]byte, error) {
+	var raw []byte
+	err := sharedfile.Retry(func() error {
+		var err error
+		raw, err = readStorageFileOnce(root, name, limit)
+		return err
+	}, func(err error) bool { return errors.Is(err, errStorageEntryChanged) || sharedfile.Transient(err) })
+	return raw, err
+}
+
+func readStorageFileOnce(root *storageRoot, name string, limit int64) ([]byte, error) {
 	file, err := openStorageRegular(root, name, os.O_RDONLY, 0)
 	if err != nil {
 		return nil, err
@@ -239,7 +274,39 @@ func copyStorageData(source, destination *storageRoot) ([]string, func(), error)
 		}
 		paths = append(paths, item.path)
 	}
-	return paths, rollback, nil
+	sessionRollback, err := copyEditorSessions(source, destination)
+	if err != nil {
+		rollback()
+		return nil, nil, err
+	}
+	// The id that pairs the copy of the saved lists with the settings file
+	// is kept with the window states, which stay behind. It goes along, or
+	// the copy would count as left over from deleted data at the new place.
+	witnessRollback, err := copySavedListsWitness(source.path, destination.path)
+	if err != nil {
+		sessionRollback()
+		rollback()
+		return nil, nil, err
+	}
+	return paths, func() { witnessRollback(); sessionRollback(); rollback() }, nil
+}
+
+func copySavedListsWitness(source, destination string) (func(), error) {
+	// The id is protection, never a reason to refuse a move: when it cannot
+	// be read, is damaged, or cannot be written at the new place, the move
+	// goes on without it. The settings file that is moved carries the same
+	// id, so the next start at the new place writes it again
+	// (settleSavedListsCopy).
+	id, _, err := readSavedListsWitness(source)
+	if err != nil || id == "" || writeSavedListsWitness(destination, id) != nil {
+		return func() {}, nil
+	}
+	return func() {
+		path := savedListsWitnessPath(destination)
+		_ = os.Remove(path)
+		_ = os.Remove(filepath.Dir(path))
+		_ = os.Remove(filepath.Dir(filepath.Dir(path)))
+	}, nil
 }
 
 func collectStorageCopies(source *storageRoot) (copies []storageCopy, err error) {
@@ -250,7 +317,7 @@ func collectStorageCopies(source *storageRoot) (copies []storageCopy, err error)
 			}
 		}
 	}()
-	for _, workspace := range []string{"", storageTerminalDirectory} {
+	for _, workspace := range storageWorkspaces {
 		root := source
 		if workspace != "" {
 			var err error
@@ -285,6 +352,8 @@ func collectStorageCopies(source *storageRoot) (copies []storageCopy, err error)
 type storageMigration struct {
 	destination string
 	initial     map[string][32]byte
+	// Digests of the Text Editor session indexes copied per workspace.
+	sessions map[string][32]byte
 }
 
 func recordStorageMigration(destination *storageRoot, path string, copied []string) (*storageMigration, error) {
@@ -296,6 +365,9 @@ func recordStorageMigration(destination *storageRoot, path string, copied []stri
 		}
 		migration.initial[path] = sha256.Sum256(raw)
 		clear(raw)
+	}
+	if err := recordEditorSessionMigration(destination, migration); err != nil {
+		return nil, err
 	}
 	return migration, nil
 }
@@ -338,6 +410,9 @@ func refreshStorageMigration(source, destination *storageRoot, migration *storag
 		if !unchanged {
 			return fmt.Errorf("The copied destination %s changed. It was not overwritten; newer app data remains in the original folder.", path)
 		}
+	}
+	if err := checkEditorSessionMigration(destination, migration); err != nil {
+		return err
 	}
 	for _, item := range copies {
 		current[item.path] = true
@@ -391,7 +466,13 @@ func refreshStorageMigration(source, destination *storageRoot, migration *storag
 			return err
 		}
 	}
-	return nil
+	if err := refreshEditorSessions(source, destination); err != nil {
+		return err
+	}
+	// The id beside the copy may have been written, or written anew, since
+	// the move was chosen; the copy itself was refreshed above.
+	_, err = copySavedListsWitness(source.path, destination.path)
+	return err
 }
 
 func replaceStorageCopy(parent *storageRoot, name string, raw []byte, expected [32]byte) error {
@@ -439,7 +520,7 @@ func storageCopyParent(root *storageRoot, path string, create bool) (*storageRoo
 	if parent == "." {
 		return root, func() {}, nil
 	}
-	if parent != storageTerminalDirectory {
+	if parent != storageTerminalDirectory && parent != standaloneEditorDirectory {
 		return nil, nil, errors.New("Unknown app-data copy path.")
 	}
 	if create {
@@ -468,7 +549,7 @@ func removeStorageCopy(root *storageRoot, item storageCopy) {
 }
 
 func inspectStorageCopyDestination(destination *storageRoot) error {
-	for _, workspace := range []string{"", storageTerminalDirectory} {
+	for _, workspace := range storageWorkspaces {
 		root := destination
 		if workspace != "" {
 			var err error
@@ -480,7 +561,7 @@ func inspectStorageCopyDestination(destination *storageRoot) error {
 				return err
 			}
 		}
-		names := []string{storageBrowserDirectory, storageViewsDirectory, "Network_Toolkit.instance.json", credentialRememberFilename}
+		names := []string{storageBrowserDirectory, storageViewsDirectory, editorSessionDirectory, "Network_Toolkit.instance.json", credentialRememberFilename}
 		for _, allowed := range storagePortableFiles {
 			names = append(names, allowed.name)
 		}
@@ -502,6 +583,18 @@ func inspectStorageCopyDestination(destination *storageRoot) error {
 		if root != destination {
 			_ = root.Close()
 		}
+	}
+	if editor, err := openStorageChild(destination, standaloneEditorDirectory); err == nil {
+		_, statErr := editor.Lstat(editorSessionDirectory)
+		_ = editor.Close()
+		if statErr == nil {
+			return fmt.Errorf("The destination already contains %s. Choose an empty app-data folder or turn off copying; existing data was kept.", filepath.Join(standaloneEditorDirectory, editorSessionDirectory))
+		}
+		if !errors.Is(statErr, os.ErrNotExist) {
+			return statErr
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
 	}
 	return nil
 }
@@ -529,20 +622,26 @@ func walkStorageData(root *storageRoot, options storageWalkOptions, budget *int)
 	if err := walkStorageWorkspace(root, options, budget); err != nil {
 		return err
 	}
-	terminal, err := openStorageChild(root, storageTerminalDirectory)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	err = walkStorageWorkspace(terminal, options, budget)
-	_ = terminal.Close()
-	if err != nil {
-		return err
-	}
-	if options.remove {
-		return removeStorageEmptyDirectory(root, storageTerminalDirectory)
+	for _, name := range storageWorkspaces[1:] {
+		workspace, err := openStorageChild(root, name)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		err = walkStorageWorkspace(workspace, options, budget)
+		_ = workspace.Close()
+		if err != nil {
+			return err
+		}
+		if options.remove {
+			// A folder that still holds something (a vault, a file of the
+			// user's) stays.
+			if err := removeStorageEmptyDirectory(root, name); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }
@@ -575,6 +674,12 @@ func walkStorageWorkspace(root *storageRoot, options storageWalkOptions, budget 
 		}
 	}
 	if err := walkStorageTree(root, storageBrowserDirectory, options, budget, 0); err != nil {
+		return err
+	}
+	// The Text Editor session holds tab records and kept copies of unsaved
+	// text; deleting app data removes it too (no copies are kept while a
+	// deletion is pending).
+	if err := walkStorageTree(root, editorSessionDirectory, options, budget, 0); err != nil {
 		return err
 	}
 	views, err := openStorageChild(root, storageViewsDirectory)

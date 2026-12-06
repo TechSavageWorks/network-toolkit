@@ -19,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	"networktoolkit/internal/diag"
+	"networktoolkit/internal/editorbuffer"
 	"networktoolkit/internal/model"
 )
 
@@ -46,6 +47,7 @@ type editorSelection struct {
 	Left      float64 `json:"left"`
 }
 type editorDocumentSnapshot struct {
+	Disk          bool             `json:"disk,omitempty"`
 	ID            string           `json:"id"`
 	UID           string           `json:"uid"`
 	Path          string           `json:"path"`
@@ -91,9 +93,13 @@ type editorTabGroup struct {
 	Side string `json:"side"`
 }
 type editorPreferences struct {
+	CompareMapZoom            *float64          `json:"compareMapZoom,omitempty"`
 	CompareHorizontalSync     bool              `json:"compareHorizontalSync,omitempty"`
 	CompareUnderline          *bool             `json:"compareUnderline,omitempty"`
 	CompareIntralineHighlight *bool             `json:"compareIntralineHighlight,omitempty"`
+	CompareWrapNavigation     *bool             `json:"compareWrapNavigation,omitempty"`
+	CompareMoveCaret          *bool             `json:"compareMoveCaret,omitempty"`
+	CompareShowSummary        *bool             `json:"compareShowSummary,omitempty"`
 	WordWrap                  bool              `json:"wordWrap"`
 	Syntax                    bool              `json:"syntax"`
 	Indent                    int               `json:"indent"`
@@ -101,6 +107,34 @@ type editorPreferences struct {
 	Palette                   string            `json:"palette"`
 	AppTheme                  string            `json:"appTheme,omitempty"`
 	Colors                    map[string]string `json:"colors"`
+	DocumentMap               *bool             `json:"documentMap,omitempty"` // the Document Map setting, for a new editor window
+	// DocumentMapWidth is the Document Map's width in CSS pixels, chosen on its
+	// separator (editor-document-map.js); 0 (absent) is the default width.
+	DocumentMapWidth int `json:"documentMapWidth,omitempty"`
+	// ToolbarLabels is the Toolbar buttons setting (More menu): "icons" (the
+	// default, also when empty) or "text".
+	ToolbarLabels string `json:"toolbarLabels,omitempty"`
+	// SidebarPanels says which tabs the editor sidebar's rail shows (More →
+	// View: Document list, Connections, Files). Absent, null or a missing
+	// member means shown, so an older window's batch keeps all three.
+	SidebarPanels *editorSidebarPanels `json:"sidebarPanels,omitempty"`
+	// FindTransparency is the Find window's Transparency setting
+	// (editor-find.js): on, "blur" (on losing focus) or "always", and the
+	// opacity in percent.
+	FindTransparency *editorFindTransparency `json:"findTransparency,omitempty"`
+}
+// editorSidebarPanels: each member false hides that rail tab and its panel;
+// the move batch is strict JSON, so another member or a non-boolean value is
+// refused when the batch is read.
+type editorSidebarPanels struct {
+	Documents   *bool `json:"documents,omitempty"`
+	Connections *bool `json:"connections,omitempty"`
+	Files       *bool `json:"files,omitempty"`
+}
+type editorFindTransparency struct {
+	Enabled bool   `json:"enabled"`
+	Mode    string `json:"mode"`
+	Level   int    `json:"level"`
 }
 type editorBatch struct {
 	Documents   []editorDocumentSnapshot `json:"documents"`
@@ -129,6 +163,7 @@ type editorWindow struct {
 	lastPulse       time.Time
 }
 type editorDocumentGrant struct {
+	buffer   *editorDiskDocument
 	filePath string
 	snapshot editorDocumentSnapshot
 	owner    string
@@ -139,6 +174,10 @@ type editorDocumentGrant struct {
 	bytes    int
 	run      func(context.Context, remoteBrowserRequest) (model.Result, error)
 	valid    func() bool
+	// fixedPath: a remote file a detached Terminal workspace opened in the
+	// main window (window_send.go). It is saved only to this path and never
+	// leaves the main window.
+	fixedPath string
 }
 type editorTransfer struct {
 	id, source, destination, state, failure, digest string
@@ -148,6 +187,7 @@ type editorTransfer struct {
 	acked                                           bool
 }
 type editorViewRegistry struct {
+	diskComparisons          map[string]*diskComparisonJob
 	loaded                   map[string]map[string]editorLoadedDocument
 	explorerOperations       map[string][]editorExplorerTarget
 	mu                       sync.Mutex
@@ -162,6 +202,8 @@ type editorViewRegistry struct {
 	homeCloseApproved        bool
 	nextView                 uint64
 	now                      func() time.Time
+	// find holds the Find window's search history and jobs (editor_find.go).
+	find editorFind
 }
 type editorViewContextKey struct{}
 
@@ -182,6 +224,22 @@ func newEditorViewRegistry(a *application) *editorViewRegistry {
 			for {
 				select {
 				case <-a.ctx.Done():
+					m.mu.Lock()
+					for caller, job := range m.diskComparisons {
+						delete(m.diskComparisons, caller)
+						job.discard()
+					}
+					var buffers []*editorDiskDocument
+					for _, d := range m.documents {
+						if d.buffer != nil {
+							buffers = append(buffers, d.buffer)
+						}
+					}
+					m.mu.Unlock()
+					m.find.dropOwner("*")
+					for _, buffer := range buffers {
+						buffer.close()
+					}
 					return
 				case <-ticker.C:
 					m.mu.Lock()
@@ -277,8 +335,14 @@ func (m *editorViewRegistry) retainedTransports() (map[string]bool, map[string]b
 	return terminals, browsers
 }
 func (m *editorViewRegistry) setHomePresent(present bool) {
+	var discarded []*editorDiskDocument
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	defer func() {
+		m.mu.Unlock()
+		for _, disk := range discarded {
+			disk.close()
+		}
+	}()
 	if !present {
 		delete(m.loaded, "")
 	}
@@ -303,6 +367,9 @@ func (m *editorViewRegistry) setHomePresent(present bool) {
 			continue
 		}
 		if m.homeCloseApproved && d.pending == "" && d.busy == 0 && !m.recovery[uid] {
+			if d.buffer != nil {
+				discarded = append(discarded, d.buffer)
+			}
 			delete(m.documents, uid)
 			continue
 		}
@@ -367,6 +434,14 @@ func (m *editorViewRegistry) cancelHomeClose() error {
 func validEditorText(s string, limit int) bool {
 	return len(s) <= limit && utf8.ValidString(s) && !strings.ContainsRune(s, 0)
 }
+
+// The Document Map widths a window may carry (WIDTH_MAX and the narrow
+// default of editor-document-map.js).
+const (
+	editorMapWidthMin = 64
+	editorMapWidthMax = 640
+)
+
 func validateEditorBatch(batch editorBatch) error {
 	if p := batch.Preferences; p != nil {
 		if p.AppTheme != "" && p.AppTheme != "light" && p.AppTheme != "dark" {
@@ -380,6 +455,17 @@ func validateEditorBatch(batch editorBatch) error {
 		default:
 			return errors.New("Invalid editor palette.")
 		}
+		if f := p.FindTransparency; f != nil && (f.Mode != "blur" && f.Mode != "always" || f.Level < 20 || f.Level > 95) {
+			return errors.New("Invalid Find window transparency.")
+		}
+		if w := p.DocumentMapWidth; w != 0 && (w < editorMapWidthMin || w > editorMapWidthMax) {
+			return errors.New("Invalid Document Map width.")
+		}
+		switch p.ToolbarLabels {
+		case "", "icons", "text":
+		default:
+			return errors.New("Invalid editor toolbar buttons setting.")
+		}
 		allowed := map[string]bool{"bg": true, "fg": true, "comment": true, "string": true, "keyword": true, "number": true, "property": true}
 		for k, v := range p.Colors {
 			if !allowed[k] || !regexp.MustCompile(`^#[0-9a-fA-F]{6}$`).MatchString(v) {
@@ -392,6 +478,9 @@ func validateEditorBatch(batch editorBatch) error {
 	}
 	uids, ids := map[string]bool{}, map[string]bool{}
 	for _, d := range batch.Documents {
+		if d.Disk && (d.Content != "" || d.Original != "" || d.Saved != "" || len(d.Undo) != 0 || len(d.Redo) != 0) {
+			return errors.New("Disk-backed documents transfer handles, never text fragments.")
+		}
 		if !editorUID.MatchString(d.UID) || uids[d.UID] || d.ID == "" || ids[d.ID] || !validEditorText(d.ID, 1024) || !validEditorText(d.Path, 4096) || d.Path == "" || !validEditorText(d.Source, 512) {
 			return errors.New("Invalid or duplicate editor document identity.")
 		}
@@ -408,13 +497,15 @@ func validateEditorBatch(batch editorBatch) error {
 				return errors.New("Editor contents exceed the 32 MiB decoded document limit or contain invalid text.")
 			}
 		}
+		// Only the engine's disk-backed documents hold Windows-1252 text,
+		// lines with their own endings, or a file that is not text.
 		for _, s := range []string{d.EOL, d.SavedEOL} {
-			if s != "LF" && s != "CRLF" && s != "CR" {
+			if s != "LF" && s != "CRLF" && s != "CR" && !(d.Disk && s == editorbuffer.MixedEOL) {
 				return errors.New("Unsupported editor line ending.")
 			}
 		}
 		for _, s := range []string{d.Encoding, d.SavedEncoding} {
-			if s != "UTF-8" && s != "UTF-16LE" && s != "UTF-16BE" {
+			if s != "UTF-8" && s != "UTF-16LE" && s != "UTF-16BE" && !(d.Disk && (s == editorbuffer.Windows1252 || s == editorbuffer.BinaryEncoding)) {
 				return errors.New("Unsupported editor encoding.")
 			}
 		}
@@ -429,7 +520,13 @@ func validateEditorBatch(batch editorBatch) error {
 			}
 		}
 		for _, v := range []*editorSelection{d.View, d.CompareView} {
-			if v != nil && (v.Start < 0 || v.End < v.Start || v.End > editorDocumentLimit*2 || v.Top < 0 || v.Left < 0 || v.Top > 1e9 || v.Left > 1e9 || (v.Direction != "none" && v.Direction != "forward" && v.Direction != "backward")) {
+			positionLimit := int64(editorDocumentLimit * 2)
+			scrollLimit := float64(1e9)
+			if d.Disk {
+				positionLimit = 9007199254740991
+				scrollLimit = float64(positionLimit)
+			}
+			if v != nil && (v.Start < 0 || v.End < v.Start || int64(v.End) > positionLimit || v.Top < 0 || v.Left < 0 || v.Top > scrollLimit || v.Left > scrollLimit || (v.Direction != "none" && v.Direction != "forward" && v.Direction != "backward")) {
 				return errors.New("Invalid editor view position.")
 			}
 		}
@@ -438,6 +535,10 @@ func validateEditorBatch(batch editorBatch) error {
 		case "local", "localDraft":
 			if b.SessionID != "" || b.ConnectionID != "" || b.Revision != 0 {
 				return errors.New("Local editor binding contains unrelated connection fields.")
+			}
+		case "ftp":
+			if !d.Disk || b.SessionID != "" || b.ConnectionID != "" || b.Revision != 0 {
+				return errors.New("FTP editor files require an existing disk buffer.")
 			}
 		case "terminal":
 			if b.SessionID == "" || len(b.SessionID) > 128 || b.ConnectionID != "" || b.Revision > 9007199254740991 {
@@ -455,7 +556,7 @@ func validateEditorBatch(batch editorBatch) error {
 		return errors.New("The active document is not in the transfer.")
 	}
 	if c := batch.Compare; c != nil {
-		if c.Left == c.Right || !ids[c.Left] || !ids[c.Right] || (c.Scale != 0 && c.Scale != .5 && c.Scale != 1 && c.Scale != 2 && c.Scale != 4) {
+		if c.Left == c.Right || !ids[c.Left] || !ids[c.Right] || (c.Scale != -3 && c.Scale != -2 && c.Scale != -1 && c.Scale != 0 && c.Scale != .5 && c.Scale != 1 && c.Scale != 2 && c.Scale != 4) {
 			return errors.New("Invalid editor comparison.")
 		}
 	}
@@ -529,6 +630,14 @@ func editorCloneBatch(b editorBatch) editorBatch {
 	}
 	if b.Preferences != nil {
 		v := *b.Preferences
+		if b.Preferences.FindTransparency != nil {
+			f := *b.Preferences.FindTransparency
+			v.FindTransparency = &f
+		}
+		if b.Preferences.SidebarPanels != nil {
+			s := *b.Preferences.SidebarPanels
+			v.SidebarPanels = &s
+		}
 		if b.Preferences.Colors != nil {
 			v.Colors = make(map[string]string, len(b.Preferences.Colors))
 			for k, c := range b.Preferences.Colors {
@@ -540,8 +649,14 @@ func editorCloneBatch(b editorBatch) editorBatch {
 	return copy
 }
 func (m *editorViewRegistry) makeGrant(caller string, d editorDocumentSnapshot) (*editorDocumentGrant, error) {
+	if d.Disk {
+		return nil, errors.New("Open a disk-backed document through its file capability first.")
+	}
 	grant := &editorDocumentGrant{snapshot: d, owner: caller, lease: 1, bytes: editorSnapshotBytes(d)}
 	b := d.Binding
+	if b.Kind == "ftp" {
+		return nil, errors.New("Open FTP files through the owning main workspace first.")
+	}
 	if b.Kind == "local" || b.Kind == "localDraft" {
 		return grant, nil
 	}
@@ -590,9 +705,26 @@ func (m *editorViewRegistry) makeGrant(caller string, d editorDocumentSnapshot) 
 	if m.app.views == nil || m.app.terminals == nil {
 		return nil, errors.New("The terminal service is unavailable.")
 	}
+	// A file a detached Terminal workspace opened in the main window's Text
+	// Editor (window_send.go): looked up before the views lock (lock order).
+	var opened *windowSendGrant
+	if caller == "" && m.app.windowSendAvailable() {
+		opened = m.app.windowSendGrantFor(b.SessionID, d.Path)
+	}
 	m.app.views.mu.Lock()
 	defer m.app.views.mu.Unlock()
 	owner := m.app.views.ownerLocked(b.SessionID)
+	if owner.ViewID != "" && opened != nil && m.app.windowSendGrantLiveLocked(opened) {
+		grant.fixedPath = opened.path
+		grant.valid = func() bool {
+			m.app.views.mu.Lock()
+			defer m.app.views.mu.Unlock()
+			return m.app.windowSendGrantLiveLocked(opened)
+		}
+		// Only the approved file, on the transport it was checked against.
+		grant.run = m.app.windowSendRun(opened)
+		return grant, nil
+	}
 	if owner.ViewID != "" || owner.Revision != b.Revision || !owner.Ready || !m.app.views.homePresent || m.app.views.homeClosing {
 		return nil, errEditorLease
 	}
@@ -623,6 +755,7 @@ func (m *editorViewRegistry) expireLocked() {
 		}
 	}
 	m.expireDragsLocked()
+	m.expireComparisonsLocked(now)
 }
 func (m *editorViewRegistry) failLocked(t *editorTransfer, state, note string) {
 	if t.state != "offered" {
@@ -691,8 +824,30 @@ func (m *editorViewRegistry) offer(caller string, req editorTransferRequest) (ma
 	if req.DragTicket != "" && (!editorHexID.MatchString(req.DragTicket) || req.DragTicket != req.ID) {
 		return nil, errEditorDrag
 	}
+	// A remote file a detached Terminal workspace opened in the main window
+	// stays there (window_send.go): its grant is the main window's only.
+	if caller == "" && m.app != nil && m.app.windowSendAvailable() {
+		for _, d := range req.Batch.Documents {
+			if d.Binding.Kind == "terminal" && m.app.windowSendGrantFor(d.Binding.SessionID, d.Path) != nil {
+				return nil, errWindowSendStays
+			}
+		}
+		m.mu.Lock()
+		for _, d := range req.Batch.Documents {
+			if g := m.documents[d.UID]; g != nil && g.fixedPath != "" {
+				m.mu.Unlock()
+				return nil, errWindowSendStays
+			}
+		}
+		m.mu.Unlock()
+	}
 	if err := validateEditorBatch(req.Batch); err != nil {
 		return nil, err
+	}
+	for _, d := range req.Batch.Documents {
+		if d.Binding.Kind == "ftp" {
+			return nil, errors.New("FTP documents must stay with the connection in the main workspace.")
+		}
 	}
 	if err := validateEditorLeases(req.Batch, req.Leases); err != nil {
 		return nil, err
@@ -784,7 +939,7 @@ func (m *editorViewRegistry) offer(caller string, req editorTransferRequest) (ma
 			}
 			count++
 		} else {
-			if d.owner != caller || d.lease != req.Leases[snapshot.UID] || d.pending != "" || d.busy != 0 || !editorSameBinding(d.snapshot.Binding, snapshot.Binding) {
+			if d.owner != caller || d.lease != req.Leases[snapshot.UID] || d.pending != "" || d.busy != 0 || !editorSameBinding(d.snapshot.Binding, snapshot.Binding) || !d.diskSnapshotMatches(snapshot) {
 				m.mu.Unlock()
 				return nil, errEditorLease
 			}
@@ -988,6 +1143,8 @@ func (m *editorViewRegistry) release(caller string) error {
 	}
 	delete(m.loaded, caller)
 	v.info.State = "returned"
+	// Its Find All results and searches go with it (editor_find.go).
+	go m.find.dropOwner(caller)
 	return nil
 }
 

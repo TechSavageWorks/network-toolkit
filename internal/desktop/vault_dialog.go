@@ -24,11 +24,17 @@ const (
 	VaultSecretSetPassword VaultSecretMode = "set-password"
 	// Asks for the current master password before switching to Windows-account protection.
 	VaultSecretRemovePassword VaultSecretMode = "remove-password"
+	// Asks for the master password of the vault an earlier version kept for a
+	// standalone window, to copy its saved credentials into the shared vault.
+	VaultSecretImport VaultSecretMode = "import"
 )
 
 type VaultSecretRequest struct {
 	Mode  VaultSecretMode
 	Owner uintptr
+	// Label names the window whose previous vault is imported ("Terminal").
+	// Metadata only, never a secret.
+	Label string
 }
 
 // The backend caller owns these byte slices and must clear them after use.
@@ -242,6 +248,16 @@ func vaultSecretSpec(request VaultSecretRequest) (vaultDialogSpec, error) {
 		spec.remember = false
 		spec.acceptLabel = "Remove password"
 		newPassword = false
+	case VaultSecretImport:
+		label := "standalone"
+		if request.Label == "Terminal" || request.Label == "Text Editor" {
+			label = request.Label
+		}
+		spec.title = "Network Toolkit — import saved credentials"
+		spec.body = "Enter the master password of the previous " + label + " credential vault. Its saved credentials are copied into the vault that Network Toolkit, the Terminal and the Text Editor now share. The previous vault is not changed."
+		spec.remember = false
+		spec.acceptLabel = "Import"
+		newPassword = false
 	case VaultSecretRecover:
 		spec.title = "Network Toolkit — recover credential vault"
 		spec.body = "Enter your offline recovery key and choose a new master password (any password; the gauge shows its strength). The key is not your password. Previous recovery keys will no longer unlock the new vault; retained old copies keep their old protection."
@@ -329,6 +345,43 @@ func promptVaultSecret(ctx context.Context, request VaultSecretRequest, prompt f
 	if err != nil {
 		return VaultSecretResponse{}, err
 	}
+	return vaultSecretResponse(request, spec, result), nil
+}
+
+// VaultSecretEntry is what the user typed into the app's own vault form
+// (owner decision after v1.21.81: SentinelOne's Behavioral AI removed the
+// program as "Credential Prompt" for its separate native password box).
+// The caller owns the slices and clears them after use.
+type VaultSecretEntry struct {
+	Password         []byte
+	Confirm          []byte
+	CurrentPassword  []byte
+	RecoveryKey      []byte
+	GenerateRecovery bool
+	Remember         bool
+}
+
+// VaultSecretFromEntry checks an entry with exactly the rules of the native
+// dialog for that operation and returns only the secrets it needs.
+func VaultSecretFromEntry(request VaultSecretRequest, entry VaultSecretEntry) (VaultSecretResponse, error) {
+	spec, err := vaultSecretSpec(request)
+	if err != nil {
+		return VaultSecretResponse{}, err
+	}
+	result := vaultDialogResult{accepted: true, values: map[uint16][]byte{}, remember: spec.remember && entry.Remember, generateRecovery: entry.GenerateRecovery}
+	for id, value := range map[uint16][]byte{vaultFieldPassword: entry.Password, vaultFieldConfirm: entry.Confirm, vaultFieldCurrent: entry.CurrentPassword, vaultFieldRecovery: entry.RecoveryKey} {
+		result.values[id] = append([]byte(nil), value...)
+	}
+	if spec.validate != nil {
+		if err := spec.validate(result); err != nil {
+			result.clear()
+			return VaultSecretResponse{}, err
+		}
+	}
+	return vaultSecretResponse(request, spec, result), nil
+}
+
+func vaultSecretResponse(request VaultSecretRequest, spec vaultDialogSpec, result vaultDialogResult) VaultSecretResponse {
 	// Move only the requested secrets to the backend; discard confirmation and
 	// unexpected fields, even for an injected test callback.
 	response := VaultSecretResponse{Password: result.values[vaultFieldPassword], Remember: result.remember, GenerateRecovery: spec.recovery && result.generateRecovery}
@@ -342,7 +395,7 @@ func promptVaultSecret(ctx context.Context, request VaultSecretRequest, prompt f
 		delete(result.values, vaultFieldRecovery)
 	}
 	result.clear()
-	return response, nil
+	return response
 }
 
 func vaultActionSpec(request VaultActionRequest) (vaultDialogSpec, error) {

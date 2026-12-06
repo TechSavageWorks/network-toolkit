@@ -32,6 +32,12 @@ type SendRequest struct {
 	Targets []TargetRef `json:"targets"`
 	Text    string      `json:"text"`
 	Execute bool        `json:"execute"`
+	// Method is explicit only for a reviewed command-bar paste. An empty
+	// method retains the original Insert/Run commands contract.
+	Method    string          `json:"method,omitempty"`
+	AutoPager *bool           `json:"autoPager,omitempty"`
+	PagerKey  string          `json:"pagerKey,omitempty"`
+	Bracketed map[string]bool `json:"bracketed,omitempty"`
 }
 type SendTargetResult struct {
 	ID    string `json:"id"`
@@ -256,8 +262,8 @@ func (e *Engine) startPrepared(req StartRequest, def Definition, paste *pasteOpt
 			fail(terminal.ErrTransportChanged.Error())
 			continue
 		}
-		if literal && target.Type != "ssh" {
-			fail("prompt-paced paste is available only for SSH terminals")
+		if literal && target.Type != "ssh" && target.Type != "serial" {
+			fail("prompt-paced paste is available only for SSH and serial terminals")
 			continue
 		}
 		if previous := e.active[ref.ID]; previous != nil {
@@ -567,14 +573,48 @@ func (e *Engine) ManualInput(sessionID string, data []byte) {
 		e.notifyLocked(t)
 	}
 }
+
+// Validate the complete reviewed framing map before any target can receive
+// input. The old API ignores these new options unless a method was selected.
+func validateSendMethod(req SendRequest) error {
+	if req.Method == "" {
+		return nil
+	}
+	if req.Method != "raw" && req.Method != "paced" {
+		return errors.New("send method must be raw or paced")
+	}
+	selected := make(map[string]bool, len(req.Targets))
+	for _, target := range req.Targets {
+		selected[target.ID] = true
+	}
+	for id, bracketed := range req.Bracketed {
+		if !selected[id] {
+			return errors.New("bracketed paste settings must name only the reviewed destinations")
+		}
+		if bracketed && req.Method == "paced" {
+			return errors.New("use raw paste for terminals in bracketed paste mode")
+		}
+	}
+	return nil
+}
+
 func (e *Engine) Send(req SendRequest) (SendResult, error) {
 	if err := validateRefs(req.Targets); err != nil {
 		return SendResult{}, err
 	}
+	if err := validateSendMethod(req); err != nil {
+		return SendResult{}, err
+	}
+	if req.Method == "paced" {
+		return SendResult{}, errors.New("paced input must start a reviewed paste run")
+	}
 	if len(req.Text) > MaxStepTextBytes || !utf8.ValidString(req.Text) || strings.ContainsRune(req.Text, 0) {
 		return SendResult{}, errors.New("send text must be valid text of at most 64 KiB without NUL")
 	}
-	if !req.Execute && strings.ContainsAny(req.Text, "\r\n") {
+	if req.Method == "raw" && len(req.Text) == 0 {
+		return SendResult{}, errors.New("enter text to paste")
+	}
+	if req.Method == "" && !req.Execute && strings.ContainsAny(req.Text, "\r\n") {
 		return SendResult{}, errors.New("Insert accepts one line without Enter; use Send and run for multiple lines")
 	}
 	available := map[string]Target{}
@@ -597,8 +637,11 @@ func (e *Engine) Send(req SendRequest) (SendResult, error) {
 			out.Error = "stop the running macro before sending input"
 		default:
 			text := normalizeLines(req.Text, lineEnding(target))
-			if req.Execute {
+			if req.Method == "" && req.Execute {
 				text = strings.TrimRight(text, "\r\n") + lineEnding(target)
+			}
+			if req.Method == "raw" && req.Bracketed[ref.ID] {
+				text = "\x1b[200~" + text + "\x1b[201~"
 			}
 			_, err := e.backend.write(ref.ID, ref.Generation, []byte(text))
 			if err != nil {
@@ -1133,18 +1176,79 @@ func (e *Engine) waitPattern(run *execution, t *task, pattern string, cursor uin
 // large pager response for every read when a device emits one very long line.
 func matchOutput(re *regexp.Regexp, pattern, text string) bool {
 	if pattern == DefaultPrompt {
+		return matchPastePrompt(text)
+	}
+	if pattern == legacyDefaultPrompt {
+		// Validate migrates definition.Prompt, but an explicit Wait step may
+		// deliberately use the old expression. Keep its original grammar and
+		// bounded final-line behavior rather than granting it ESXi matching.
 		line := text[strings.LastIndexAny(text, "\r\n")+1:]
-		if len(line) > 164 {
-			return false
-		}
-		return re.MatchString(line)
+		return len(line) <= 164 && re.MatchString(line)
 	}
 	return re.MatchString(text)
 }
 
 // ansiDecoder strips streaming CSI/OSC/DCS sequences without losing text when
 // an escape sequence straddles read boundaries. It never changes terminal UI.
-type ansiDecoder struct{ state uint8 }
+//
+// Two ways a device returns to the start of a line without a carriage return
+// are kept as one (owner report on v1.21.114: copied macro output read
+// "-- MORE --, next page: Space, next line: Enter, quit: Control-Cip
+// directed-broadcast"): ArubaOS-Switch/ProCurve erases its pager row and
+// continues with a cursor position to column 1 (ESC[<row>;1H, or ESC[<n>d
+// followed by ESC[1G), and Cisco IOS backspaces over " --More-- " and the
+// spaces that blank it. Mid-line, either becomes a "\r", so the pager prompt
+// and the text after it end up on lines of their own; at the start of a line
+// it adds nothing (no blank lines). A position to any other column is still
+// dropped as before.
+//
+// The carriage return is written only when text follows on that line
+// (owner report on v1.21.117: ProCurve moves the cursor to column 1 after
+// drawing its prompt, so a "\r" written at once left an empty final line
+// and the prompt was never recognized; each step timed out). A position to
+// another column before any text cancels it, as such a position was always
+// dropped.
+type ansiDecoder struct {
+	state   uint8
+	column  int    // characters since the last line start, capped
+	params  []byte // parameters of the CSI being read, capped
+	pending bool   // a line start not yet written
+}
+
+const ansiDecoderMaxColumn = 1 << 16
+
+func (d *ansiDecoder) lineStart(_ *strings.Builder) {
+	if d.column > 0 {
+		d.pending = true
+		d.column = 0
+	}
+}
+
+// csi handles the final byte of a control sequence. Only cursor positions to
+// column 1 are kept, as a line start.
+func (d *ansiDecoder) csi(final byte, out *strings.Builder) {
+	params := string(d.params)
+	d.params = d.params[:0]
+	if params != "" && (params[0] < '0' || params[0] > ';') {
+		return // private (?, >, =, <) sequences never move the cursor here
+	}
+	fields := strings.Split(params, ";")
+	columnOne := func(value string) bool { return value == "" || value == "0" || value == "1" }
+	switch final {
+	case 'H', 'f':
+		if len(fields) < 2 || columnOne(fields[1]) {
+			d.lineStart(out)
+		} else {
+			d.pending = false
+		}
+	case 'G', '`':
+		if columnOne(fields[0]) {
+			d.lineStart(out)
+		} else {
+			d.pending = false
+		}
+	}
+}
 
 func (d *ansiDecoder) decode(data []byte) string {
 	var out strings.Builder
@@ -1154,13 +1258,34 @@ func (d *ansiDecoder) decode(data []byte) string {
 			switch {
 			case c == 0x1b:
 				d.state = 1
-			case c == '\n' || c == '\r' || c == '\t' || c >= 0x20 && c != 0x7f:
+			case c == '\n' || c == '\r':
 				out.WriteByte(c)
+				d.column, d.pending = 0, false
+			case c == '\b':
+				// Backspacing to the start of the line overwrites it from the
+				// start, which is what a carriage return does.
+				if d.column > 0 {
+					d.column--
+					if d.column == 0 {
+						d.pending = true
+					}
+				}
+			case c == '\t' || c >= 0x20 && c != 0x7f:
+				if d.pending {
+					out.WriteByte('\r')
+					d.pending = false
+				}
+				out.WriteByte(c)
+				// UTF-8 continuation bytes belong to the character before.
+				if (c < 0x80 || c >= 0xc0) && d.column < ansiDecoderMaxColumn {
+					d.column++
+				}
 			}
 		case 1:
 			switch c {
 			case '[':
 				d.state = 2
+				d.params = d.params[:0]
 			case ']', 'P', '^', '_':
 				d.state = 3
 			default:
@@ -1173,6 +1298,11 @@ func (d *ansiDecoder) decode(data []byte) string {
 		case 2:
 			if c >= 0x40 && c <= 0x7e {
 				d.state = 0
+				d.csi(c, &out)
+			} else if len(d.params) < 32 {
+				d.params = append(d.params, c)
+			} else {
+				d.params = append(d.params[:0], 'x') // too long: never a position
 			}
 		case 3:
 			if c == 7 {

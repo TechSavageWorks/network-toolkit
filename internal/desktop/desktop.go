@@ -3,10 +3,24 @@ package desktop
 
 import "context"
 
+// Linked group icon resource IDs (ICON_GROUPS in scripts/build_windows_resources.py).
+// Windows numbers them from zero in this order, so Setup's "Network_Toolkit.exe",N
+// values use the ID minus one. New groups are appended, never inserted.
+const (
+	IconToolkit  = 1
+	IconEditor   = 2
+	IconTerminal = 3
+	// IconDocument is the paper sheet shown for files associated with the
+	// Text Editor (index 3). No window uses it.
+	IconDocument = 4
+)
+
 // Config describes one app window. DataDir is the portable application's folder.
 // The embedded UI uses the Microsoft WebView2 Runtime installed on Windows.
 type Config struct {
 	Title string
+	// IconResource is the linked Windows group icon. Zero uses IconToolkit.
+	IconResource uint16
 	// Minimum window tracking dimensions in logical pixels. Zero uses the main-window default.
 	MinWidth  int32
 	MinHeight int32
@@ -32,6 +46,12 @@ type Config struct {
 	// and the native main window is verified visible. An error screen does not
 	// qualify. The callback must return promptly.
 	OnReady func()
+	// InstallRuntime, when set, lets the window that explains a missing
+	// WebView2 Runtime install it on the user's click (a button named for
+	// that action). It runs off the UI thread, may take minutes, installs
+	// the runtime and arranges this program's restart; on success the window
+	// closes so the restarted copy can open. Nil keeps the page button.
+	InstallRuntime func() error
 	// NativeFileDragObserver is an optional in-process diagnostic sink. Events
 	// contain only fixed kinds and numeric COM metadata, never source contents,
 	// paths or capabilities. The native host bounds each drag to 128 events.
@@ -39,6 +59,13 @@ type Config struct {
 	// Package-private native acceptance instrumentation. It observes decisions
 	// but cannot alter the document policy or supply a capability.
 	navigationObserver func(nativeNavigationObservation)
+}
+
+func cfgIconResource(cfg Config) uintptr {
+	if cfg.IconResource != 0 {
+		return uintptr(cfg.IconResource)
+	}
+	return IconToolkit
 }
 
 type nativeNavigationObservation struct {
@@ -49,7 +76,11 @@ type nativeNavigationObservation struct {
 	CancelReadResult      uint32
 	Cancelled             bool
 	InitialDocumentPermit bool
+	ResourceContext       int32
+	ResourceContextResult uint32
 	ResponseResult        uint32
+	ProtocolMethod        string
+	ProtocolSession       string
 	RuntimeVersion        string
 }
 

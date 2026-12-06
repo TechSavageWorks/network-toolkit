@@ -36,7 +36,7 @@ test('unexpected check rejection is quiet and scheduled for retry',async()=>{con
 test('background controller only checks and quietly records network errors for settings',async()=>{const calls=[];const h=harness({api:async(...args)=>{calls.push(args);throw new Error('Offline')}});assert.equal(await h.c.check(true),'retry');assert.equal(h.c.snapshot().error,'');assert.equal(h.c.snapshot().message,'');assert.match(h.c.snapshot().backgroundError,/Offline/);assert.match(html(h.c.snapshot(),true,'1.17.59'),/Use Check for updates to retry/);assert.deepEqual(calls,[['/updates/check','POST',{}]]);});
 test('background availability never downloads or installs; manual check reveals snoozed notice',async()=>{let reveals=0;const calls=[];const h=harness({api:async(...args)=>{calls.push(args);return available;},reveal:()=>reveals++});assert.equal(await h.c.check(true),'ok');assert.equal(reveals,0);assert.equal(notice(h.c.snapshot()).kind,'download');await h.c.check();assert.equal(reveals,1);assert.deepEqual(calls.map(c=>c[0]),['/updates/check','/updates/check']);});
 test('same-version same-stage snooze persists but expires, and newer versions appear',()=>{const prefs={dismissed:'download:1.17.60',until:100};assert.equal(notice({data:available},prefs,99),null);assert.equal(notice({data:available},prefs,100).kind,'download');assert.equal(notice({data:{...available,latest:{version:'1.17.61'}}},prefs,99).version,'1.17.61');assert.equal(notice({data:{...available,staged:{version:'1.17.60'}}},prefs,99).kind,'install');});
-test('staged update wins over newer feed release and final install reminder respects Later',()=>{const data={...available,staged:{version:'1.17.59'}};assert.equal(notice({data}).version,'1.17.59');assert.equal(notice({data},{dismissed:'install:1.17.59',until:100},50),null);const text=noticeHTML({data},{},50);assert.match(text,/Install and restart/);assert.match(text,/data-app-update="confirm" data-version="1.17.59"/);assert.match(text,/Save your work before restarting/);assert.doesNotMatch(text,/Review install and restart|data-app-update="review"/);});
+test('staged update wins over newer feed release and final install reminder respects Later',()=>{const data={...available,staged:{version:'1.17.59'}};assert.equal(notice({data}).version,'1.17.59');assert.equal(notice({data},{dismissed:'install:1.17.59',until:100},50),null);const text=noticeHTML({data},{},50);assert.match(text,/Install and restart/);assert.match(text,/data-app-update="confirm" data-version="1.17.59"/);assert.doesNotMatch(text,/Save your work/);assert.match(noticeHTML({data,openWork:{lost:['a.txt (unsaved changes)'],kept:0}},{},50),/Save your work before restarting/);assert.doesNotMatch(text,/Review install and restart|data-app-update="review"/);});
 test('no update, unsupported platform, and install in progress have no notice',()=>{for(const data of [null,{...available,hasUpdate:false},{...available,supported:false},{...available,installing:true}])assert.equal(notice({data}),null);});
 test('notice content is escaped and busy actions are disabled without hiding Later',()=>{const content=noticeHTML({data:{...available,latest:{version:'<svg>'}},busy:true,error:'<script>',message:'Downloading'},{},0);assert.match(content,/&lt;svg&gt;/);assert.match(content,/&lt;script&gt;/);assert.match(content,/disabled/);assert.match(content,/data-app-update="later"/);assert.doesNotMatch(content,/<svg>|<script>/);});
 test('repeated download clicks and background checks do not overlap the download',async()=>{let resolve,count=0;const h=harness({api:async path=>{if(path==='/updates/check')return available;count++;return new Promise(r=>resolve=r);}});await h.c.check();const pending=h.c.download('1.17.60');await h.c.download('1.17.60');assert.equal(await h.c.check(true),'skip');assert.equal(count,1);resolve({...available,staged:{version:'1.17.60'}});await pending;assert.equal(notice(h.c.snapshot()).kind,'install');});
@@ -127,10 +127,32 @@ test('measured and unknown download sizes render accessible honest progress',()=
 
 test('install refuses open editor documents or pending close/move without saving or restarting',async()=>{
  const {editorInstallBlockReason}=require('../web/assets/app-updater.js');
- for(const [editor,windows] of [[{documents:new Map([['doc',{}]])},null],[{documents:new Map(),windowAdapter:{hasPendingWindowClose:()=>true}},null],[null,{state:{closing:true}}],[null,{state:{outgoing:1}}],[null,{state:{incoming:1}}]]){
-  let saves=0;const h=harness({editorInstallBlockReason:()=>editorInstallBlockReason(editor,windows),save:async()=>{saves++;return true;}});await h.c.load();await h.c.install('1.17.59');assert.match(h.c.snapshot().error,/close all Text Editor documents/);assert.equal(saves,0);assert.equal(h.calls.some(call=>call[0]==='/updates/install'),false);assert.equal(h.c.snapshot().data.installing,false);
+ for(const [editor,windows] of [[{documents:new Map([['doc',{path:'C:\\cfg\\switch.cfg',dirty:true}]])},null],[{documents:new Map(),windowAdapter:{hasPendingWindowClose:()=>true}},null],[null,{state:{closing:true}}],[null,{state:{outgoing:1}}],[null,{state:{incoming:1}}]]){
+  let saves=0;const h=harness({editorInstallBlockReason:()=>editorInstallBlockReason(editor,windows),save:async()=>{saves++;return true;}});await h.c.load();await h.c.install('1.17.59');assert.match(h.c.snapshot().error,/switch\.cfg \(unsaved changes\)|pending Text Editor move or window close/);assert.equal(saves,0);assert.equal(h.calls.some(call=>call[0]==='/updates/install'),false);assert.equal(h.c.snapshot().data.installing,false);
  }
  assert.equal(editorInstallBlockReason({documents:new Map()},{state:{outgoing:0,incoming:0,closing:false}}),'');
+});
+
+// Owner request on 1.21.130: kept and saved documents lose nothing in an
+// update restart, so they never block it; the rest are named.
+test('install blocks only on Text Editor work the restart would lose, by name',async()=>{
+ const {editorInstallBlockReason,editorOpenWork,openWorkHTML}=require('../web/assets/app-updater.js');
+ const saved={path:'/cfg/saved.txt'},draft={path:'',dirty:true},busy={path:'/cfg/big.log',saving:true};
+ let kept=new Set();const session={keeping:true,phase:'ready',isKept:d=>kept.has(d)};
+ const editor={documents:new Map([['a',saved],['b',draft]]),session};
+ assert.deepEqual(editorOpenWork(editor),{lost:[],kept:2});
+ assert.match(editorInstallBlockReason(editor),/Untitled\.txt \(unsaved changes\)/);
+ kept=new Set([saved,draft]);assert.equal(editorInstallBlockReason(editor),'');
+ editor.documents.set('c',busy);assert.match(editorInstallBlockReason(editor),/big\.log \(still saving\)/);editor.documents.delete('c');
+ session.keeping=false;const reason=editorInstallBlockReason(editor);
+ assert.match(reason,/Untitled\.txt \(unsaved changes\)/);assert.doesNotMatch(reason,/saved\.txt/);assert.match(reason,/Reopen files/);
+ assert.equal(editorInstallBlockReason({documents:new Map([['a',saved]])}),'');
+ assert.match(openWorkHTML({openWork:{lost:['notes.txt (unsaved changes)'],kept:0}}),/Save or close these Text Editor documents first: notes\.txt \(unsaved changes\)\./);
+ assert.match(openWorkHTML({openWork:{lost:[],kept:3}}),/The 3 open Text Editor documents/);
+ assert.equal(openWorkHTML({openWork:{lost:[],kept:0}}),'');
+ // Install keeps the session first, then checks again.
+ let prepared=0,blocked=true;const h=harness({editorInstallBlockReason:()=>blocked?'Save or close these Text Editor documents before installing: x.':'',prepareInstall:async()=>{prepared++;blocked=false;},save:async()=>true});
+ await h.c.load();blocked=false;await h.c.install('1.17.59');assert.equal(prepared,1);assert.equal(h.calls.some(call=>call[0]==='/updates/install'),true);
 });
 test('install rechecks newly opened documents after settings save and status awaits',async()=>{
  for(const boundary of ['save','status']){let blocked=false,statusReads=0,posts=0;const h=harness({editorInstallBlockReason:()=>blocked?'Close the new editor document first.':'',save:async()=>{if(boundary==='save')blocked=true;return true;},api:async path=>{if(path==='/updates/install'){posts++;return {restarting:true};}if(++statusReads>1&&boundary==='status')blocked=true;return structuredClone(staged);}});await h.c.load();await h.c.install('1.17.59');assert.match(h.c.snapshot().error,/new editor document/);assert.equal(posts,0);assert.equal(h.c.snapshot().busy,false);assert.equal(h.c.snapshot().data.installing,false);}
@@ -148,4 +170,16 @@ test('a background check that finds an update announces it once per version; man
   const announced=[];let calls=0;const h=harness({api:async path=>{calls++;return path==='/updates/check'?structuredClone(available):structuredClone(staged);},announce:s=>announced.push(s.data.latest.version)});
   await h.c.check(true);await h.c.check(true);assert.deepEqual(announced,['1.17.60','1.17.60'],'The controller reports every background find; the host decides whether to toast');
   await h.c.check();assert.equal(announced.length,2,'Manual checks show their result inline instead');
+});
+test('automatic checks wait while the separate programs are being added; the manual install is not requested meanwhile',async()=>{
+  let state='running';const requests=[];
+  const h=harness({api:async(...args)=>{requests.push(args[0]);return {...staged,companions:{needed:true,programs:[]},companionsInstall:{automatic:true,state}};}});
+  await h.c.load();
+  assert.equal(await h.c.check(true),'skip');
+  assert.equal(requests.includes('/updates/check'),false);
+  for(const s of ['pending','running']){state=s;await h.c.load();await h.c.installCompanions('1.17.58');}
+  assert.equal(requests.includes('/updates/companions'),false);
+  state='failed';await h.c.load();
+  await h.c.check(true);
+  assert.ok(requests.includes('/updates/check'));
 });

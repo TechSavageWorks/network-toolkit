@@ -122,24 +122,40 @@ func terminalViewChildArguments(noBrowser bool) []string {
 	return args
 }
 
-// launchDetachedTerminal launches only this executable. The request context
+// launchDetachedTerminal launches the separate program of its app
+// (detachedViewProgram) or this executable. The request context
 // bounds the decision to start, not the child's lifetime. The owner observes
 // the returned buffered completion channel for crash recovery.
 func launchDetachedTerminal(ctx context.Context, launch terminalViewLaunch) (<-chan error, error) {
+	return launchDetachedTerminalWith(ctx, launch, nil)
+}
+
+// launchDetachedTerminalWith is launchDetachedTerminal that also reports the
+// started process's identifier (window_raise.go).
+func launchDetachedTerminalWith(ctx context.Context, launch terminalViewLaunch, started func(int)) (<-chan error, error) {
 	raw, err := encodeTerminalViewLaunch(launch)
 	if err != nil {
 		return nil, err
 	}
-	executable, err := updateCurrentExecutable()
+	// The separate program of this app and version when it is beside the
+	// running program and trusted (its icon and taskbar name), else the main
+	// program (detachedViewProgram).
+	executable, held, err := detachedViewProgram("terminal")
 	if err != nil {
 		clear(raw)
 		return nil, fmt.Errorf("locate the detached Terminal executable: %w", err)
 	}
+	// The checked program stays held (readable only) until it has started.
+	defer held()
 	cmd := exec.Command(executable, terminalViewChildArguments(launch.NoBrowser)...)
-	return startTerminalViewChild(ctx, cmd, raw)
+	return startTerminalViewChildNotify(ctx, cmd, raw, started)
 }
 
 func startTerminalViewChild(ctx context.Context, cmd *exec.Cmd, bootstrap []byte) (<-chan error, error) {
+	return startTerminalViewChildNotify(ctx, cmd, bootstrap, nil)
+}
+
+func startTerminalViewChildNotify(ctx context.Context, cmd *exec.Cmd, bootstrap []byte, started func(int)) (<-chan error, error) {
 	if ctx == nil {
 		clear(bootstrap)
 		return nil, errors.New("the detached Terminal launch context is unavailable")
@@ -156,6 +172,9 @@ func startTerminalViewChild(ctx context.Context, cmd *exec.Cmd, bootstrap []byte
 	if err := cmd.Start(); err != nil {
 		clear(bootstrap)
 		return nil, fmt.Errorf("start the detached Terminal window: %w", err)
+	}
+	if started != nil && cmd.Process != nil {
+		started(cmd.Process.Pid)
 	}
 	done := make(chan error, 1)
 	go func() {
@@ -352,11 +371,22 @@ func runDetachedTerminalView(input io.Reader, noBrowser bool) error {
 	if noBrowser || launch.NoBrowser {
 		<-ctx.Done()
 	} else {
-		err = desktop.Run(ctx, desktop.Config{
-			Title: launch.Title, URL: "http://" + launch.OwnerHost + "/terminal-view/" + launch.ViewID,
-			SessionToken: launch.ViewToken,
-			DataDir:      launch.DataDir, Stop: cancel,
-		})
+		// The owner says when this window takes text and comes forward.
+		activate := make(chan struct{}, 1)
+		go watchWindowActivation(ctx, launch.OwnerHost, launch.ViewToken, activate)
+		if nativeViewChosen() {
+			// The native interface's detached window: the same view token,
+			// so the owner allows only this view's routes.
+			err = runNativeView(ctx, "terminal", launch.OwnerHost, launch.ViewID, launch.ViewToken, launch.Title, activate, cancel)
+		} else {
+			err = desktop.Run(ctx, desktop.Config{
+				Title: launch.Title, URL: "http://" + launch.OwnerHost + "/terminal-view/" + launch.ViewID,
+				IconResource: desktop.IconTerminal,
+				SessionToken: launch.ViewToken,
+				Activate:     activate,
+				DataDir:      launch.DataDir, Stop: cancel,
+			})
+		}
 	}
 	cancel()
 	watchErr := <-watchDone

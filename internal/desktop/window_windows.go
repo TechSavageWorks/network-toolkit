@@ -59,6 +59,8 @@ var (
 	wndInvalidateRect   = wndUser32.NewProc("InvalidateRect")
 	wndMessageBox       = wndUser32.NewProc("MessageBoxW")
 	wndSendMessage      = wndUser32.NewProc("SendMessageW")
+	wndSetWindowText    = wndUser32.NewProc("SetWindowTextW")
+	wndEnableWindow     = wndUser32.NewProc("EnableWindow")
 	wndSetTimer         = wndUser32.NewProc("SetTimer")
 	wndKillTimer        = wndUser32.NewProc("KillTimer")
 	wndGetModuleHandle  = wndKernel.NewProc("GetModuleHandleW")
@@ -99,6 +101,7 @@ const (
 	windowCloseButton  = 1001
 	windowCloseTimer   = 1002
 	windowStartupTimer = 1003
+	windowRuntimeButton = 1004
 )
 
 type windowClass struct {
@@ -182,6 +185,9 @@ type hostWindow struct {
 	postedHandle     atomic.Uintptr
 	activationQueued atomic.Bool
 	closeButton      uintptr
+	runtimeButton    uintptr // Opens Microsoft's WebView2 page; shown only when the runtime is missing.
+	runtimeShown     bool
+	runtimeInstalling bool
 	font             uintptr
 	headingFont      uintptr
 	view             *WebView
@@ -199,6 +205,10 @@ type hostWindow struct {
 	closeTimer       uintptr
 	closeAttempt     uint64
 	closingNotified  bool // UI thread only; set before invoking OnClosing.
+	scaleTimer       uintptr
+	uiScalePage      float64 // the page's chosen interface size, 0 = automatic (UI thread)
+	uiScaleApplied   float64
+	uiScaleReading   bool
 	stopOnce         sync.Once
 	queueMu          sync.Mutex
 	queue            []func()
@@ -247,7 +257,7 @@ func Run(ctx context.Context, cfg Config) error {
 		return nativeError("get application module", callErr)
 	}
 	className := utf16String("NetworkToolkit.WebView2.Window")
-	icon, _, _ := wndLoadIcon.Call(instance, 1)  // Linked group icon resource 1.
+	icon, _, _ := wndLoadIcon.Call(instance, cfgIconResource(cfg))
 	cursor, _, _ := wndLoadCursor.Call(0, 32512) // IDC_ARROW
 	class := windowClass{
 		Size: uint32(unsafe.Sizeof(windowClass{})), Style: 0x0003,
@@ -309,6 +319,14 @@ func Run(ctx context.Context, cfg Config) error {
 		hwnd, windowCloseButton, instance, 0)
 	if w.closeButton != 0 && w.font != 0 {
 		wndSendMessage.Call(w.closeButton, 0x0030, w.font, 1) // WM_SETFONT
+	}
+	runtimeText := utf16String(webViewRuntimeButton)
+	w.runtimeButton, _, _ = wndCreateWindow.Call(0,
+		uintptr(unsafe.Pointer(buttonClass)), uintptr(unsafe.Pointer(runtimeText)),
+		0x40000000|0x00010000, 0, 0, 96, 34,
+		hwnd, windowRuntimeButton, instance, 0)
+	if w.runtimeButton != 0 && w.font != 0 {
+		wndSendMessage.Call(w.runtimeButton, 0x0030, w.font, 1)
 	}
 	w.layout()
 	w.splash, err = newSplashWindow(w, instance, work)
@@ -383,6 +401,7 @@ func Run(ctx context.Context, cfg Config) error {
 			}
 			w.view = view
 			w.startup.loaded = true
+			w.applyUIScale() // load the page at the automatic size
 			if w.splash != nil {
 				wndInvalidateRect.Call(w.splash.hwnd, 0, 0)
 			}
@@ -659,8 +678,17 @@ func (w *hostWindow) layout() {
 	}
 	if w.closeButton != 0 {
 		width, height := w.scale(100), w.scale(36)
-		x, y := (client.Right-width)/2, client.Bottom-height-w.scale(32)
-		wndSetWindowPos.Call(w.closeButton, 0, uintptr(x), uintptr(max(y, 0)), uintptr(width), uintptr(height), 0x0004|0x0010)
+		y := max(client.Bottom-height-w.scale(32), 0)
+		if w.runtimeShown && w.runtimeButton != 0 {
+			// The page button first, Close beside it, both centered.
+			wide, gap := w.scale(240), w.scale(12)
+			x := (client.Right - wide - gap - width) / 2
+			wndSetWindowPos.Call(w.runtimeButton, 0, uintptr(max(x, 0)), uintptr(y), uintptr(wide), uintptr(height), 0x0004|0x0010)
+			wndSetWindowPos.Call(w.closeButton, 0, uintptr(max(x+wide+gap, 0)), uintptr(y), uintptr(width), uintptr(height), 0x0004|0x0010)
+		} else {
+			x := (client.Right - width) / 2
+			wndSetWindowPos.Call(w.closeButton, 0, uintptr(x), uintptr(y), uintptr(width), uintptr(height), 0x0004|0x0010)
+		}
 	}
 }
 
@@ -686,6 +714,9 @@ func (w *hostWindow) setFonts() {
 	if w.closeButton != 0 && w.font != 0 {
 		wndSendMessage.Call(w.closeButton, 0x0030, w.font, 1)
 	}
+	if w.runtimeButton != 0 && w.font != 0 {
+		wndSendMessage.Call(w.runtimeButton, 0x0030, w.font, 1)
+	}
 	if old != 0 {
 		wndDeleteObject.Call(old)
 	}
@@ -701,6 +732,18 @@ func (w *hostWindow) showStartupError(err error) {
 	w.ready = false
 	w.statusTitle = "The application window is unavailable"
 	w.statusText = err.Error() + "\n\nClose this window after reviewing the error."
+	w.runtimeShown = errors.Is(err, ErrWebViewRuntimeMissing)
+	if w.runtimeShown {
+		w.statusTitle, w.statusText = webViewRuntimeMissingTitle, err.Error()
+		if w.cfg.InstallRuntime != nil {
+			w.statusText = runtimeInstallMessage()
+			if w.runtimeButton != 0 {
+				label := utf16String(webViewInstallButton)
+				wndSetWindowText.Call(w.runtimeButton, uintptr(unsafe.Pointer(label)))
+				runtime.KeepAlive(label)
+			}
+		}
+	}
 	if w.view != nil {
 		observeNativeFileDrag(w.hwnd, "webview-close-enter")
 		w.view.Close()
@@ -711,6 +754,10 @@ func (w *hostWindow) showStartupError(err error) {
 	if w.closeButton != 0 {
 		wndShowWindow.Call(w.closeButton, 1)
 	}
+	if w.runtimeShown && w.runtimeButton != 0 {
+		wndShowWindow.Call(w.runtimeButton, 1)
+	}
+	w.layout()
 	wndInvalidateRect.Call(w.hwnd, 0, 1)
 }
 
@@ -797,6 +844,10 @@ func windowProcedure(hwnd uintptr, message uint32, wparam, lparam uintptr) uintp
 			w.startupTick()
 			return 0
 		}
+		if w.scaleTimer != 0 && wparam == w.scaleTimer {
+			w.readUIScale()
+			return 0
+		}
 		if w.closeTimer != 0 && wparam == w.closeTimer {
 			switch w.closeFlow.expired() {
 			case closeWindowNow:
@@ -822,6 +873,9 @@ func windowProcedure(hwnd uintptr, message uint32, wparam, lparam uintptr) uintp
 	case wmMove:
 		if w.view != nil {
 			w.view.PositionChanged()
+			if w.mainShown {
+				w.applyUIScale() // another monitor may have another size
+			}
 		}
 		return 0
 	case wmWindowPosChanged:
@@ -851,11 +905,22 @@ func windowProcedure(hwnd uintptr, message uint32, wparam, lparam uintptr) uintp
 		}
 		w.setFonts()
 		w.layout()
+		w.applyUIScale()
 		wndInvalidateRect.Call(hwnd, 0, 1)
 		return 0
 	case wmCommand:
 		if uint16(wparam) == windowCloseButton {
 			wndPostMessage.Call(hwnd, wmClose, 0, 0)
+			return 0
+		}
+		if uint16(wparam) == windowRuntimeButton && w.runtimeShown && w.cfg.InstallRuntime != nil {
+			w.installRuntime()
+			return 0
+		}
+		if uint16(wparam) == windowRuntimeButton && w.runtimeShown {
+			if err := openRuntimeDownloadPage(); err != nil {
+				w.showMessage("Network Toolkit", "The browser could not be opened. Open "+WebViewRuntimeDownloadPage+" in a web browser to get the WebView2 Runtime.")
+			}
 			return 0
 		}
 	case wmEraseBackground:
@@ -897,4 +962,35 @@ func nativeError(action string, err error) error {
 		return fmt.Errorf("%s failed", action)
 	}
 	return fmt.Errorf("%s: %w", action, err)
+}
+
+// installRuntime runs the host's runtime install off the UI thread on the
+// user's click, shows its progress in the window and, once it succeeded,
+// closes the window so the restarted copy opens in its own window.
+func (w *hostWindow) installRuntime() {
+	if w.runtimeInstalling || w.isClosing() {
+		return
+	}
+	w.runtimeInstalling = true
+	wndEnableWindow.Call(w.runtimeButton, 0)
+	w.statusTitle = "Installing the WebView2 Runtime"
+	w.statusText = "Microsoft's installer is running. This usually takes a minute or two; Network Toolkit opens again when it has finished."
+	wndInvalidateRect.Call(w.hwnd, 0, 1)
+	install := w.cfg.InstallRuntime
+	go func() {
+		err := install()
+		w.post(func() {
+			w.runtimeInstalling = false
+			if err == nil {
+				w.statusTitle, w.statusText = "The WebView2 Runtime is installed", "Network Toolkit is opening in its own window."
+				wndInvalidateRect.Call(w.hwnd, 0, 1)
+				wndPostMessage.Call(w.hwnd, wmClose, 0, 0)
+				return
+			}
+			w.statusTitle = "The WebView2 Runtime was not installed"
+			w.statusText = err.Error()
+			wndEnableWindow.Call(w.runtimeButton, 1)
+			wndInvalidateRect.Call(w.hwnd, 0, 1)
+		})
+	}()
 }

@@ -86,7 +86,12 @@ func TestNativeEditorTransferInstalledWebView2(t *testing.T) {
 		}
 	}()
 	a.uiHost = "webview2"
-	a.state = json.RawMessage(`{"activePage":"editor","appUpdatePreferences":{"enabled":false}}`)
+	// Session restore (v1.21.38) keeps unsaved documents at close instead of
+	// asking. This acceptance covers window transfers and the dirty-close
+	// confirmation, so it runs with session restore turned off: the page then
+	// makes no /api/editor-session calls and WM_CLOSE asks as before. Keeping
+	// and reopening a session is covered by TestEditorSessionBrowser.
+	a.state = json.RawMessage(`{"activePage":"editor","appUpdatePreferences":{"enabled":false},"editorPreferences":{"restoreSession":false}}`)
 	output := os.Getenv("TOOLKIT_NATIVE_TEST_OUTPUT")
 	if output == "" {
 		output = filepath.Join(private, "evidence")
@@ -171,15 +176,17 @@ type nativeEditorDocument struct {
 	ID, UID, Path, Source, Hash, Content, Original, Saved, EOL, Encoding, Language string
 	SavedEOL, SavedEncoding                                                        string
 	Dirty, BOM, SavedBOM, Untitled, Frozen, Staged, Saving, SaveFailed             bool
+	Disk, CanUndo, CanRedo                                                         bool
 	Undo, Redo                                                                     []string
 	View, CompareView                                                              *editorSelection
 	Binding                                                                        editorBinding
 	EditRevision                                                                   uint64
 }
 type nativeEditorSnapshot struct {
-	Documents []nativeEditorDocument
-	Active    string
-	Window    struct {
+	HistoryDigests []string
+	Documents      []nativeEditorDocument
+	Active         string
+	Window         struct {
 		Enabled, Running, DragPreparing, Closing bool
 		Self, Error                              string
 		Owned                                    map[string]uint64
@@ -282,7 +289,9 @@ func (h *nativeEditorFixture) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	if strings.HasPrefix(r.URL.Path, "/api/file-editor/") ||
 		strings.HasPrefix(r.URL.Path, "/api/editor-views/documents/") && strings.HasSuffix(r.URL.Path, "/file") ||
-		r.Method != http.MethodGet && r.Method != http.MethodHead && r.URL.Path != "/api/state" && !strings.HasPrefix(r.URL.Path, "/api/editor-views/") {
+		r.Method != http.MethodGet && r.Method != http.MethodHead && r.URL.Path != "/api/state" && !strings.HasPrefix(r.URL.Path, "/api/editor-views/") &&
+			// Each window reports what Send to can reach in it (window-send.js); it changes nothing.
+			r.URL.Path != "/api/window-send/report" {
 		h.mu.Lock()
 		h.blocked = append(h.blocked, r.Method+" "+r.URL.Path)
 		h.mu.Unlock()

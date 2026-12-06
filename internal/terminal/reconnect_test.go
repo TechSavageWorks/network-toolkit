@@ -127,6 +127,114 @@ func TestReconnectRetainsIdentitySettingsAndResolvesCredentials(t *testing.T) {
 	}
 }
 
+func TestReconnectWithSizeOpensDisconnectedSessionAtCurrentPaneSize(t *testing.T) {
+	requests := make(chan ConnectRequest, 3)
+	m := testManager(t, func(_ context.Context, req ConnectRequest, _ transportCallbacks) (transport, error) {
+		requests <- cloneConnectRequest(req)
+		return newFakeTerminal(false), nil
+	})
+	req := terminalRequest()
+	req.Type = "telnet"
+	info, err := m.Connect(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	awaitSession(t, m, info.ID, func(s SessionInfo) bool { return s.State == "connected" })
+	original := <-requests
+	if err := m.Disconnect(info.ID); err != nil {
+		t.Fatal(err)
+	}
+	awaitSession(t, m, info.ID, func(s SessionInfo) bool { return s.State == "closed" })
+	if err := m.Resize(info.ID, 132, 27); !errors.Is(err, ErrNotConnected) {
+		t.Fatalf("disconnected resize: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	next, err := m.ReconnectWithSize(ctx, info.ID, 132, 27)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if next.ID != info.ID || next.CreatedAt != info.CreatedAt || next.Cols != 132 || next.Rows != 27 {
+		t.Fatalf("replacement session lost its identity or current geometry: %+v", next)
+	}
+	awaitSession(t, m, info.ID, func(s SessionInfo) bool { return s.State == "connected" })
+	original.Cols, original.Rows = 132, 27
+	if got := <-requests; !reflect.DeepEqual(got, original) {
+		t.Fatalf("replacement opener did not receive the same connection at the new size: %+v", got)
+	}
+	if _, err := m.Reconnect(ctx, info.ID); err != nil {
+		t.Fatal(err)
+	}
+	awaitSession(t, m, info.ID, func(s SessionInfo) bool { return s.State == "connected" })
+	if got := <-requests; !reflect.DeepEqual(got, original) {
+		t.Fatalf("legacy reconnect did not retain the replacement size: %+v", got)
+	}
+}
+
+func TestReconnectWithSizeRejectsInvalidDimensionsBeforeChangingSession(t *testing.T) {
+	first := newFakeTerminal(false)
+	m := testManager(t, func(context.Context, ConnectRequest, transportCallbacks) (transport, error) {
+		return first, nil
+	})
+	req := terminalRequest()
+	req.CredentialID = "credential-size-fixture"
+	m.SetCredentialResolver(func(context.Context, ConnectRequest) (ConnectRequest, error) {
+		t.Error("invalid reconnect dimensions reached credential resolution")
+		return ConnectRequest{}, ErrCredentialUnavailable
+	})
+	info, err := m.Connect(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	awaitSession(t, m, info.ID, func(s SessionInfo) bool { return s.State == "connected" })
+	m.mu.Lock()
+	original := m.sessions[info.ID]
+	generation := original.generation
+	m.mu.Unlock()
+	for _, size := range [][2]int{{0, 0}, {0, 27}, {132, 0}, {1, 27}, {501, 27}, {132, 1}, {132, 301}} {
+		if _, err := m.ReconnectWithSize(context.Background(), info.ID, size[0], size[1]); err == nil {
+			t.Fatalf("invalid reconnect size %v was accepted", size)
+		}
+		m.mu.Lock()
+		current := m.sessions[info.ID]
+		unchanged := current == original && current.generation == generation && !current.reconnecting &&
+			!current.disconnected && current.info.State == "connected" && current.info.Cols == info.Cols && current.info.Rows == info.Rows
+		m.mu.Unlock()
+		if !unchanged {
+			t.Fatalf("invalid reconnect size %v changed the session", size)
+		}
+		select {
+		case <-first.closed:
+			t.Fatalf("invalid reconnect size %v closed the transport", size)
+		default:
+		}
+	}
+}
+
+func TestReconnectWithSizeKeepsManualAuthenticationBoundary(t *testing.T) {
+	first := newFakeTerminal(false)
+	m := testManager(t, func(context.Context, ConnectRequest, transportCallbacks) (transport, error) {
+		return first, nil
+	})
+	info, err := m.Connect(terminalRequest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	awaitSession(t, m, info.ID, func(s SessionInfo) bool { return s.State == "connected" })
+	if _, err := m.ReconnectWithSize(context.Background(), info.ID, 132, 27); !errors.Is(err, ErrAuthenticationRequired) {
+		t.Fatalf("resized reconnect reused manual authentication: %v", err)
+	}
+	current := m.List()[0]
+	if current.State != "connected" || current.Cols != info.Cols || current.Rows != info.Rows {
+		t.Fatal("rejected authentication changed the old session or its size")
+	}
+	select {
+	case <-first.closed:
+		t.Fatal("rejected authentication closed the original transport")
+	default:
+	}
+}
+
 func TestReconnectCancellationAndDuplicateRequests(t *testing.T) {
 	opening := make(chan struct{})
 	canceled := make(chan struct{})

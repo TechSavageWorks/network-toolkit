@@ -213,13 +213,24 @@ func (a *application) handleTerminals(w http.ResponseWriter, r *http.Request) {
 			err = a.withTerminalOwner(r, id, action, func() error { return a.terminals.Disconnect(id) })
 		}
 	case "reconnect":
-		var req struct{}
+		var req struct {
+			Cols json.RawMessage `json:"cols"`
+			Rows json.RawMessage `json:"rows"`
+		}
 		if err = decodeTerminalBody(w, r, 1024, &req); err == nil {
 			ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 			defer cancel()
 			err = a.withTerminalOwner(r, id, action, func() error {
 				var reconnectErr error
-				reconnected, reconnectErr = a.terminals.Reconnect(ctx, id)
+				if len(req.Cols) != 0 || len(req.Rows) != 0 {
+					var cols, rows int
+					if json.Unmarshal(req.Cols, &cols) != nil || json.Unmarshal(req.Rows, &rows) != nil {
+						return errors.New("Provide both terminal columns and rows as integers.")
+					}
+					reconnected, reconnectErr = a.terminals.ReconnectWithSize(ctx, id, cols, rows)
+				} else {
+					reconnected, reconnectErr = a.terminals.Reconnect(ctx, id)
+				}
 				return reconnectErr
 			})
 		}

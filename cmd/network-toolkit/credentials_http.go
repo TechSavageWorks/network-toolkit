@@ -8,6 +8,10 @@ import (
 )
 
 func (a *application) handleCredentials(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/api/credentials/prompts" {
+		a.handleCredentialPrompts(w, r)
+		return
+	}
 	if a.credentials == nil {
 		jsonError(w, http.StatusServiceUnavailable, "The Windows-protected credential vault is unavailable.")
 		return
@@ -28,7 +32,7 @@ func (a *application) handleCredentials(w http.ResponseWriter, r *http.Request) 
 	if suffix == "" || suffix == "/" {
 		switch r.Method {
 		case http.MethodGet:
-			jsonResponse(w, http.StatusOK, map[string]any{"available": true, "entries": a.credentials.list(), "protection": a.credentials.status().Protection, "vault": a.credentials.status()})
+			jsonResponse(w, http.StatusOK, map[string]any{"available": true, "entries": a.credentials.list(), "protection": a.credentials.status().Protection, "vault": a.credentials.status(), "previousVaults": a.previousVaults()})
 		case http.MethodPost:
 			var input credentialRecord
 			if err := decodeBody(w, r, 512<<10, &input); err != nil {

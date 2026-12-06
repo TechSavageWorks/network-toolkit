@@ -5,7 +5,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const {handleEditorActivityMetadata}=require('./editor-activity-fixture.cjs');
 const root=path.resolve(__dirname,'..'),output=process.env.TOOLKIT_TEST_OUTPUT,origin='https://saved-order.toolkit.test',report={passed:false,checks:[],errors:[]};
-const profile=(id,name,host)=>({id,name,type:'ssh',host,port:22,username:'operator',authMethod:'password',sshCompatibility:'modern',timeoutMs:10000});
+const profile=(id,name,host)=>({id,name,type:'ssh',host,port:22,username:'operator',authMethod:'password',sshCompatibility:'auto',timeoutMs:10000});
 (async()=>{if(output)fs.mkdirSync(output,{recursive:true});const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
  try{
   const context=await browser.newContext({viewport:{width:1280,height:800}}),page=await context.newPage();page.setDefaultTimeout(15000);page.on('pageerror',e=>report.errors.push(e.message));
@@ -39,7 +39,10 @@ const profile=(id,name,host)=>({id,name,type:'ssh',host,port:22,username:'operat
    await page.keyboard.press('Escape');await page.mouse.up();await page.waitForTimeout(150);assert.deepEqual(await order(),['p-ap','p-edge','p-core']);report.checks.push('Drop line only where the move would change the order');}
   // Drag switch-core above ap-floor2.
   await drag('p-core','p-ap',false);assert.deepEqual(await order(),['p-core','p-ap','p-edge']);
-  await page.waitForFunction(()=>state.terminalSavedManualOrder===true);await page.waitForTimeout(400);
+  // The page saves 550 ms after the last change (saveState): wait for that
+  // save, not a fixed pause shorter than it.
+  await page.waitForFunction(()=>state.terminalSavedManualOrder===true);
+  for(const t0=Date.now();!(puts.at(-1)?.terminalSavedManualOrder===true)&&Date.now()-t0<10000;)await page.waitForTimeout(25);
   const last=puts.at(-1);assert(last&&last.terminalSavedManualOrder===true,'manual order flag saved');assert.deepEqual(last.terminalProfiles.map(p=>p.id),['p-core','p-ap','p-edge'],'stored profile order follows the list');
   assert.equal(await page.locator('#modalRoot .modal').count(),0,'a drag does not open the connection');report.checks.push('Drag above reorders, persists the order and opens nothing');
   // Drag ap-floor2 below firewall-edge.

@@ -2,6 +2,7 @@ package main
 
 import (
 	"math"
+	"networktoolkit/internal/sshpolicy"
 	"strings"
 )
 
@@ -105,12 +106,12 @@ func sanitizeTerminalSettings(state map[string]any) {
 		state["terminalConnection"] = safeTerminalProfile(current, false)
 	}
 	if profiles, present := state["terminalProfiles"]; present {
+		// Saved sessions are never cut short here: the list is shared and merged
+		// by entry, so a shorter list would read as removals. Adding past the
+		// limit is refused where entries are added (sharedKey.MaxSaved).
 		clean := []map[string]any{}
 		if list, ok := profiles.([]any); ok {
 			for _, profile := range list {
-				if len(clean) >= 200 {
-					break
-				}
 				if _, ok := profile.(map[string]any); !ok {
 					continue
 				}
@@ -169,6 +170,7 @@ func safeTerminalInteraction(value any) map[string]any {
 		"copyOnClick":          true,
 		"pasteReview":          true,
 		"pasteIncludeCommands": false,
+		"pasteAddEnter":        false,
 		"autoPager":            true,
 		"pagerKey":             "auto",
 		"rightClick":           "paste",
@@ -190,7 +192,7 @@ func safeTerminalInteraction(value any) map[string]any {
 	if !ok {
 		return clean
 	}
-	for _, key := range []string{"copyOnSelect", "copyOnClick", "pasteReview", "pasteIncludeCommands", "autoPager"} {
+	for _, key := range []string{"copyOnSelect", "copyOnClick", "pasteReview", "pasteIncludeCommands", "pasteAddEnter", "autoPager"} {
 		if enabled, ok := source[key].(bool); ok {
 			clean[key] = enabled
 		}
@@ -248,7 +250,7 @@ func safeTerminalProfile(value any, named bool) map[string]any {
 	if !ok {
 		return clean
 	}
-	stringFields := []string{"type", "host", "username", "authMethod", "credentialId", "serialPort", "stopBits", "parity", "flowControl", "lineEnding"}
+	stringFields := []string{"type", "host", "username", "authMethod", "credentialId", "serialPort", "stopBits", "parity", "flowControl", "lineEnding", "serialWidth"}
 	if named {
 		if revision, ok := terminalNameRevision(profile["nameRevision"]); ok {
 			clean["nameRevision"] = revision
@@ -275,9 +277,15 @@ func safeTerminalProfile(value any, named bool) map[string]any {
 		clean["localEcho"] = value
 	}
 	// Compatibility is a bounded connection preference, never a global switch.
-	// Unknown/imported values keep the modern policy and other transports ignore it.
-	clean["sshCompatibility"] = "modern"
+	// Automatic is the default; values of earlier versions ("modern", "legacy")
+	// and unknown ones become Automatic, and other transports ignore it.
+	clean["sshCompatibility"] = sshpolicy.Automatic
 	kind, _ := profile["type"].(string)
+	// Missing SSH preferences adopt the default. Explicit false is retained;
+	// malformed imported values remain off, and other transports ignore it.
+	if kind == "" || kind == "ssh" {
+		clean["sshAutoContinueNotices"] = savedSSHNoticePreference(profile)
+	}
 	if kind == "cmd" || kind == "powershell" {
 		if directory, ok := profile["workingDirectory"].(string); ok && len(directory) <= 32760 && !strings.ContainsRune(directory, 0) {
 			clean["workingDirectory"] = directory
@@ -286,8 +294,8 @@ func safeTerminalProfile(value any, named bool) map[string]any {
 			clean["runAsAdministrator"] = elevated
 		}
 	}
-	if (kind == "" || kind == "ssh") && profile["sshCompatibility"] == "legacy" {
-		clean["sshCompatibility"] = "legacy"
+	if (kind == "" || kind == "ssh") && profile["sshCompatibility"] == sshpolicy.Strict {
+		clean["sshCompatibility"] = sshpolicy.Strict
 	}
 	return clean
 }

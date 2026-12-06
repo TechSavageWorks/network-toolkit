@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"networktoolkit/internal/sshpolicy"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,48 +20,73 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"networktoolkit/internal/sharedfile"
 )
 
 const terminalWorkspaceName = "Network_Toolkit.Terminal"
 const terminalInstanceFilename = "Network_Toolkit.instance.json"
 const terminalWindowRequestLimit = 16
 
+// Windows can deliver one click on a link twice (for example a browser asking
+// again after its own confirmation). The same link within this window is shown
+// once; a later click opens it again.
+const terminalLinkDuplicateWindow = 3 * time.Second
+
+var terminalWindowNow = time.Now
+
 // This is deliberately a separate schema from ConnectRequest. Window launch
 // can carry only connection settings, never authentication or terminal input.
+// Peer send (peer_send.go) is a second, separate capability and never travels
+// in a launch request. It carries text only, from the standalone Text Editor
+// or the standalone Terminal of one data root to the other standalone app or
+// to the main window, found through the protected instance record. Text for a
+// session always goes through the receiving Terminal page's paste path
+// (review, warnings, limits); it never carries authentication either.
 type terminalWindowPreset struct {
-	ProfileID          string `json:"profileId,omitempty"`
-	Type               string `json:"type"`
-	WorkingDirectory   string `json:"workingDirectory,omitempty"`
-	RunAsAdministrator bool   `json:"runAsAdministrator,omitempty"`
-	Host               string `json:"host"`
-	Port               int    `json:"port"`
-	Username           string `json:"username"`
-	AuthMethod         string `json:"authMethod"`
-	SSHCompatibility   string `json:"sshCompatibility"`
-	TimeoutMs          int    `json:"timeoutMs"`
-	SerialPort         string `json:"serialPort"`
-	BaudRate           int    `json:"baudRate"`
-	DataBits           int    `json:"dataBits"`
-	StopBits           string `json:"stopBits"`
-	Parity             string `json:"parity"`
-	FlowControl        string `json:"flowControl"`
-	LocalEcho          bool   `json:"localEcho"`
-	LineEnding         string `json:"lineEnding"`
+	ProfileID              string `json:"profileId,omitempty"`
+	Type                   string `json:"type"`
+	WorkingDirectory       string `json:"workingDirectory,omitempty"`
+	RunAsAdministrator     bool   `json:"runAsAdministrator,omitempty"`
+	Host                   string `json:"host"`
+	Port                   int    `json:"port"`
+	Username               string `json:"username"`
+	AuthMethod             string `json:"authMethod"`
+	SSHCompatibility       string `json:"sshCompatibility"`
+	SSHAutoContinueNotices bool   `json:"sshAutoContinueNotices"`
+	TimeoutMs              int    `json:"timeoutMs"`
+	SerialPort             string `json:"serialPort"`
+	BaudRate               int    `json:"baudRate"`
+	DataBits               int    `json:"dataBits"`
+	StopBits               string `json:"stopBits"`
+	Parity                 string `json:"parity"`
+	FlowControl            string `json:"flowControl"`
+	LocalEcho              bool   `json:"localEcho"`
+	LineEnding             string `json:"lineEnding"`
+	// SerialWidth is the display width of a serial console ("80", "132" or
+	// "fit"); empty means the page's default. It never reaches the device.
+	SerialWidth string `json:"serialWidth,omitempty"`
 }
 
 type terminalWindowEnvelope struct {
 	Config *terminalWindowPreset `json:"config,omitempty"`
+	// Link marks a request opened from an ssh://, telnet:// or serial: link
+	// (terminal_link.go). It carries no secret and is never persisted.
+	Link *terminalWindowLink `json:"link,omitempty"`
 }
 
 type terminalWindowRequest struct {
 	Seq    uint64               `json:"seq"`
 	Config terminalWindowPreset `json:"config"`
+	Link   *terminalWindowLink  `json:"link,omitempty"`
 }
 
 type terminalWindowInbox struct {
 	mu       sync.Mutex
 	latest   uint64
 	requests []terminalWindowRequest
+	lastLink string
+	lastAt   time.Time
 }
 
 type terminalWindowBatch struct {
@@ -101,17 +127,17 @@ func (p *terminalWindowPreset) normalize() error {
 		return errors.New("Starting directory and administrator mode apply only to local shells.")
 	}
 	if p.Type == "cmd" || p.Type == "powershell" {
-		*p = terminalWindowPreset{ProfileID: p.ProfileID, Type: p.Type, WorkingDirectory: p.WorkingDirectory, RunAsAdministrator: p.RunAsAdministrator, TimeoutMs: 10000, SSHCompatibility: "modern", AuthMethod: "password", Port: 22, BaudRate: 9600, DataBits: 8, StopBits: "1", Parity: "none", FlowControl: "none"}
+		*p = terminalWindowPreset{ProfileID: p.ProfileID, Type: p.Type, WorkingDirectory: p.WorkingDirectory, RunAsAdministrator: p.RunAsAdministrator, TimeoutMs: 10000, SSHCompatibility: sshpolicy.Automatic, AuthMethod: "password", Port: 22, BaudRate: 9600, DataBits: 8, StopBits: "1", Parity: "none", FlowControl: "none"}
 		return nil
 	}
-	if p.SSHCompatibility == "" {
-		p.SSHCompatibility = "modern"
+	compatibility, ok := sshpolicy.Normalize(p.SSHCompatibility)
+	if !ok {
+		return errors.New("Choose Automatic or Strict for SSH negotiation.")
 	}
-	if p.SSHCompatibility != "modern" && p.SSHCompatibility != "legacy" {
-		return errors.New("Choose Modern or Legacy devices for SSH compatibility.")
-	}
+	p.SSHCompatibility = compatibility
 	if p.Type != "ssh" {
-		p.SSHCompatibility = "modern"
+		p.SSHCompatibility = sshpolicy.Automatic
+		p.SSHAutoContinueNotices = false
 	}
 	for _, field := range []*string{&p.Host, &p.Username, &p.SerialPort} {
 		*field = strings.TrimSpace(*field)
@@ -176,6 +202,9 @@ func (p *terminalWindowPreset) normalize() error {
 	if p.LineEnding != "cr" && p.LineEnding != "lf" && p.LineEnding != "crlf" {
 		return errors.New("Choose CR, LF, or CR + LF for Enter.")
 	}
+	if p.SerialWidth != "" && p.SerialWidth != "80" && p.SerialWidth != "132" && p.SerialWidth != "fit" {
+		return errors.New("Choose 80 columns, 132 columns, or Fit window for the serial line width.")
+	}
 	return nil
 }
 
@@ -206,16 +235,34 @@ func decodeTerminalWindowPreset(encoded string) (*terminalWindowPreset, error) {
 }
 
 func (q *terminalWindowInbox) add(preset *terminalWindowPreset) {
+	q.addRequest(preset, nil)
+}
+
+// addRequest queues a connection form for review. It reports false when the
+// request was an immediate repeat of the previous link and was not queued.
+// The queue keeps the newest terminalWindowRequestLimit requests in memory.
+func (q *terminalWindowInbox) addRequest(preset *terminalWindowPreset, link *terminalWindowLink) bool {
 	if preset == nil {
-		return
+		return false
 	}
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	if link != nil {
+		key, _ := json.Marshal(terminalWindowRequest{Config: *preset, Link: link})
+		now := terminalWindowNow()
+		if string(key) == q.lastLink && now.Sub(q.lastAt) >= 0 && now.Sub(q.lastAt) < terminalLinkDuplicateWindow {
+			return false
+		}
+		q.lastLink, q.lastAt = string(key), now
+		copied := *link
+		link = &copied
+	}
 	q.latest++
-	q.requests = append(q.requests, terminalWindowRequest{Seq: q.latest, Config: *preset})
+	q.requests = append(q.requests, terminalWindowRequest{Seq: q.latest, Config: *preset, Link: link})
 	if len(q.requests) > terminalWindowRequestLimit {
 		q.requests = append([]terminalWindowRequest(nil), q.requests[len(q.requests)-terminalWindowRequestLimit:]...)
 	}
+	return true
 }
 
 func (q *terminalWindowInbox) batch(after uint64) terminalWindowBatch {
@@ -281,14 +328,29 @@ func (a *application) handleTerminalWindow(w http.ResponseWriter, r *http.Reques
 		jsonError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if envelope.Link != nil {
+		if a.windowMode != "terminal" || envelope.Config == nil {
+			jsonError(w, http.StatusBadRequest, "Terminal links open in the separate Terminal window.")
+			return
+		}
+		if err := envelope.Link.validate(envelope.Config); err != nil {
+			jsonError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
 	if a.windowMode == "terminal" {
 		if a.shutdownRequested.Load() || a.ctx.Err() != nil {
 			jsonError(w, http.StatusServiceUnavailable, "The terminal window is closing. Try again after it closes.")
 			return
 		}
-		a.windowInbox.add(envelope.Config)
+		a.windowInbox.addRequest(envelope.Config, envelope.Link)
 		a.activatePrimary()
 		jsonResponse(w, http.StatusOK, map[string]any{"ok": true, "reused": true, "windowMode": "terminal", "instanceId": a.windowInstanceID})
+		return
+	}
+	if a.updateCommitPending.Load() {
+		// Undoing the update would replace the separate Terminal program's file.
+		jsonError(w, http.StatusServiceUnavailable, "The update is being finished. Open the separate terminal window again in a moment.")
 		return
 	}
 	if a.openTerminalWindow == nil {
@@ -309,8 +371,15 @@ func (a *application) handleTerminalWindow(w http.ResponseWriter, r *http.Reques
 
 func terminalWorkspace(root string) string { return filepath.Join(root, terminalWorkspaceName) }
 
-// First-use seeding copies only nonsecret preferences and public SSH trust.
-// Once created, the independent workspace is never overwritten by the main UI.
+// terminalWindowSeedKeys is the main window's arrangement of the terminal
+// page that a new Terminal window starts with. All of it is per-window state.
+var terminalWindowSeedKeys = []string{"terminalSidebarCollapsed", "terminalSidebarTab", "terminalSidebarWidth", "terminalComposerCollapsed", "terminalRecentCollapsed", "terminalSavedCollapsed", "terminalConnection", "terminalLayout"}
+
+// First use: the Terminal window starts with the main window's arrangement of
+// the terminal page. Saved connections, settings, SSH host trust, macros and
+// saved credentials are shared by every app of the data folder and are not
+// copied into the workspace (shared_data.go). An existing workspace file is
+// never overwritten.
 func seedTerminalWorkspace(root, dest string) error {
 	settingsPath := filepath.Join(dest, "Network_Toolkit.settings.json")
 	if _, err := os.Lstat(settingsPath); errors.Is(err, os.ErrNotExist) {
@@ -319,26 +388,16 @@ func seedTerminalWorkspace(root, dest string) error {
 		if readErr == nil {
 			var original map[string]any
 			if json.Unmarshal(b, &original) == nil {
-				for _, key := range []string{"colorPickerPreferences", "terminalPromptNames", "terminalProfiles", "terminalRecent", "terminalSidebarCollapsed", "terminalSidebarTab", "terminalSidebarWidth", "terminalComposerCollapsed", "terminalMacroConfirmation", "terminalConfirmClose", "terminalRecentCollapsed", "terminalSavedCollapsed", "terminalSavedManualOrder", "terminalSessionConfirmDelete", "terminalConnection", "terminalLayout", "terminalInteraction", "terminalActiveActionsPosition", "terminalAppearance", "terminalSyntax", "terminalBehavior"} {
+				for _, key := range terminalWindowSeedKeys {
 					if value, ok := original[key]; ok {
 						state[key] = value
 					}
-				}
-				if theme, ok := original["theme"].(string); ok && (theme == "dark" || theme == "light") {
-					state["theme"] = theme
-				}
-				if size, ok := original["terminalFontSize"].(float64); ok && size >= 8 && size <= 36 && size == float64(int(size)) {
-					state["terminalFontSize"] = size
-				}
-				if enabled, ok := original["terminalHighlight"].(bool); ok {
-					state["terminalHighlight"] = enabled
 				}
 			}
 		} else if !errors.Is(readErr, os.ErrNotExist) {
 			return fmt.Errorf("read the initial terminal preferences: %w", readErr)
 		}
 		sanitizeTerminalSettings(state)
-		sanitizeColorPickerPreferences(state)
 		b, err = json.MarshalIndent(state, "", "  ")
 		if err != nil {
 			return err
@@ -349,59 +408,7 @@ func seedTerminalWorkspace(root, dest string) error {
 	} else if err != nil {
 		return err
 	}
-	trustPath := filepath.Join(dest, "Network_Toolkit.ssh_known_hosts.json")
-	if _, err := os.Lstat(trustPath); errors.Is(err, os.ErrNotExist) {
-		b, readErr := readBoundedRegularFile(filepath.Join(root, "Network_Toolkit.ssh_known_hosts.json"), 4<<20)
-		if errors.Is(readErr, os.ErrNotExist) {
-			// Persist the intentionally empty first-use trust store too. Leaving
-			// it absent would import main-window trust on a later launch.
-			b = []byte("{\"version\":1,\"hosts\":[]}\n")
-			readErr = nil
-		}
-		if readErr != nil {
-			return fmt.Errorf("read the initial SSH host trust: %w", readErr)
-		}
-		// Manager construction applies the same strict validation as the main
-		// app. An invalid source remains an explicit SSH load error, not empty
-		// implicit trust or an automatic replacement with another key.
-		if err = writeAtomic(trustPath, b); err != nil {
-			return fmt.Errorf("save the initial SSH host trust: %w", err)
-		}
-	} else if err != nil {
-		return err
-	}
-	if err := seedTerminalMacroLibrary(root, dest); err != nil {
-		return fmt.Errorf("save the initial macro library: %w", err)
-	}
 	return nil
-}
-
-func seedTerminalMacroLibrary(source, destination string) error {
-	destRoot, err := openStorageRoot(destination, true)
-	if err != nil {
-		return err
-	}
-	defer destRoot.Close()
-	if _, err := destRoot.Lstat(terminalMacroLibraryFilename); err == nil {
-		return nil
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	sourceRoot, err := openStorageRoot(source, false)
-	if err != nil {
-		return err
-	}
-	defer sourceRoot.Close()
-	library, err := readTerminalMacroLibrary(sourceRoot)
-	if err != nil {
-		return err
-	}
-	library.Revision = ""
-	raw, err := json.MarshalIndent(library, "", "  ")
-	if err != nil {
-		return err
-	}
-	return writeStorageAtomicLimit(destRoot, terminalMacroLibraryFilename, raw, terminalMacroLibraryLimit)
 }
 
 func readBoundedRegularFile(path string, limit int64) ([]byte, error) {
@@ -412,7 +419,8 @@ func readBoundedRegularFile(path string, limit int64) ([]byte, error) {
 	if !info.Mode().IsRegular() || info.Size() > limit {
 		return nil, errors.New("The saved file is not a regular file or exceeds its size limit.")
 	}
-	f, err := os.Open(path)
+	// Another app may be replacing the file (the shared settings are read here).
+	f, err := sharedfile.Open(path)
 	if err != nil {
 		return nil, err
 	}
@@ -425,10 +433,25 @@ func readBoundedRegularFile(path string, limit int64) ([]byte, error) {
 }
 
 func readTerminalWindowInstance(dir string) (terminalWindowInstance, error) {
+	return readWorkspaceWindowInstance(dir, false)
+}
+
+// readWorkspaceWindowInstance reads a workspace's instance record. With strict
+// set the record must be protected where the platform protects it (Windows).
+// Without it, a plain record written by an older Terminal is still accepted,
+// only so that Terminal keeps receiving window launches (workspace_instance.go).
+func readWorkspaceWindowInstance(dir string, strict bool) (terminalWindowInstance, error) {
 	var record terminalWindowInstance
 	b, err := readBoundedRegularFile(filepath.Join(dir, terminalInstanceFilename), 4096)
 	if err != nil {
 		return record, err
+	}
+	b, protected, err := workspaceInstanceGuard.open(b, !strict)
+	if err != nil {
+		return record, err
+	}
+	if protected {
+		defer clear(b)
 	}
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
@@ -449,17 +472,25 @@ func readTerminalWindowInstance(dir string) (terminalWindowInstance, error) {
 }
 
 func activateTerminalWindow(ctx context.Context, dir string, preset *terminalWindowPreset) error {
-	record, err := readTerminalWindowInstance(dir)
+	return activateTerminalWindowRequest(ctx, dir, terminalWindowEnvelope{Config: preset})
+}
+
+func activateTerminalWindowRequest(ctx context.Context, dir string, request terminalWindowEnvelope) error {
+	return activateWorkspaceWindow(ctx, dir, "terminal", "/api/terminal-window", request)
+}
+
+func activateWorkspaceWindow(ctx context.Context, dir, mode, endpoint string, envelope any) error {
+	record, err := readWorkspaceWindowInstance(dir, mode != "terminal")
 	if err != nil {
 		return err
 	}
-	b, err := json.Marshal(terminalWindowEnvelope{Config: preset})
+	b, err := json.Marshal(envelope)
 	if err != nil {
 		return err
 	}
 	requestCtx, cancel := context.WithTimeout(ctx, 1200*time.Millisecond)
 	defer cancel()
-	req, err := http.NewRequestWithContext(requestCtx, http.MethodPost, "http://"+record.Host+"/api/terminal-window", bytes.NewReader(b))
+	req, err := http.NewRequestWithContext(requestCtx, http.MethodPost, "http://"+record.Host+endpoint, bytes.NewReader(b))
 	if err != nil {
 		return err
 	}
@@ -468,7 +499,7 @@ func activateTerminalWindow(ctx context.Context, dir string, preset *terminalWin
 	transport := &http.Transport{Proxy: nil, DialContext: (&net.Dialer{Timeout: time.Second}).DialContext, DisableKeepAlives: true, MaxResponseHeaderBytes: 16384}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error {
-		return errors.New("Terminal activation cannot follow redirects.")
+		return errors.New("Workspace activation cannot follow redirects.")
 	}}
 	response, err := client.Do(req)
 	if err != nil {
@@ -480,8 +511,8 @@ func activateTerminalWindow(ctx context.Context, dir string, preset *terminalWin
 		WindowMode string `json:"windowMode"`
 		InstanceID string `json:"instanceId"`
 	}
-	if response.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(response.Body, 4096)).Decode(&result) != nil || !result.OK || result.WindowMode != "terminal" || result.InstanceID != record.InstanceID {
-		return errors.New("The existing terminal window did not confirm the request.")
+	if response.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(response.Body, 4096)).Decode(&result) != nil || !result.OK || result.WindowMode != mode || result.InstanceID != record.InstanceID {
+		return errors.New("The existing workspace window did not confirm the request.")
 	}
 	return nil
 }
@@ -503,6 +534,13 @@ func awaitTerminalWindow(ctx context.Context, dir string, preset *terminalWindow
 }
 
 func prepareTerminalWindow(root string, preset *terminalWindowPreset) (dir string, release func(), reused bool, err error) {
+	return prepareTerminalWindowRequest(root, terminalWindowEnvelope{Config: preset})
+}
+
+// prepareTerminalWindowRequest either hands the request to the running
+// Terminal window (reused) or takes ownership of the Terminal workspace so
+// this process becomes that window and queues the request itself.
+func prepareTerminalWindowRequest(root string, request terminalWindowEnvelope) (dir string, release func(), reused bool, err error) {
 	dir = terminalWorkspace(root)
 	if err = os.MkdirAll(dir, 0700); err != nil {
 		return "", nil, false, err
@@ -514,7 +552,7 @@ func prepareTerminalWindow(root string, preset *terminalWindowPreset) (dir strin
 		if !errors.Is(err, ErrTerminalWindowInUse) {
 			break
 		}
-		if activateTerminalWindow(ctx, dir, preset) == nil {
+		if activateTerminalWindowRequest(ctx, dir, request) == nil {
 			return dir, nil, true, nil
 		}
 		select {
@@ -536,24 +574,40 @@ func prepareTerminalWindow(root string, preset *terminalWindowPreset) (dir strin
 }
 
 func (a *application) registerTerminalWindow(dir string) (func(), error) {
-	// The persisted instance record can only raise this window and supply a
-	// nonsecret connection preset. It must never contain the general API token.
+	return a.registerWorkspaceWindow(dir)
+}
+
+func (a *application) registerWorkspaceWindow(dir string) (func(), error) {
+	// The persisted instance record holds the window activation token, never
+	// the general API token. That token can do two things only: raise this
+	// window with a launch request (a nonsecret connection preset or a file to
+	// open), and reach the peer send routes through which a standalone Text
+	// Editor or Terminal hands text to this window (peer_send.go). It cannot
+	// read settings, credentials, host keys, files or sessions.
 	if a.windowActivationToken == "" {
-		return nil, errors.New("The terminal activation capability is unavailable.")
+		return nil, errors.New("The window activation capability is unavailable.")
 	}
 	record := terminalWindowInstance{Version: 2, Host: a.host, Token: a.windowActivationToken, InstanceID: a.windowInstanceID, PID: os.Getpid()}
 	b, err := json.Marshal(record)
 	if err != nil {
 		return nil, err
 	}
+	b = append(b, '\n')
+	// The selected app-data folder may be shared. On Windows only this user can
+	// recover the loopback endpoint and its restricted activation token; this
+	// includes the Terminal record, which older builds stored as plain JSON.
+	if b, err = workspaceInstanceGuard.seal(b); err != nil {
+		return nil, errors.New("The window activation capability could not be protected.")
+	}
+	editor := a.windowMode != "terminal"
 	path := filepath.Join(dir, terminalInstanceFilename)
-	if err = writeAtomic(path, append(b, '\n')); err != nil {
-		return nil, fmt.Errorf("Save the terminal-window instance: %w", err)
+	if err = writeAtomic(path, b); err != nil {
+		return nil, fmt.Errorf("Save the workspace-window instance: %w", err)
 	}
 	return func() {
 		// Only remove our own registration while still holding the process
 		// lock. A later instance's endpoint must never be removed by us.
-		if current, err := readTerminalWindowInstance(dir); err == nil && current.InstanceID == record.InstanceID {
+		if current, err := readWorkspaceWindowInstance(dir, editor); err == nil && current.InstanceID == record.InstanceID {
 			_ = os.Remove(path)
 		}
 	}, nil
@@ -585,7 +639,9 @@ func launchIndependentTerminal(ctx context.Context, root string, preset *termina
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
-	exe, err := updateCurrentExecutable()
+	// The separate Terminal program when it is beside this one, else this
+	// program with --terminal (edition.go).
+	exe, err := standaloneProgram("terminal")
 	if err != nil {
 		return false, err
 	}

@@ -392,8 +392,9 @@ failures include browser-download/CSV-import guidance. The UI appends a previous
 database notice only when the server has not already supplied one.
 
 Display is inserted directly before terminalToolsToggle. terminalSearch starts
-without the hidden class; initial rendering does not call focus on its input.
-Closing/reopening search and the existing key shortcuts remain available.
+hidden (owner rule: a button that reveals a row is a toggle that also closes it);
+the Find button (aria-expanded) and Ctrl+Shift+F open and close it, Escape in the
+row closes it, and initial rendering does not call focus on its input.
 
 Terminal highlight kinds add command, field, protocol, value, number and comment
 to the six existing roles. These keys are allowlisted in frontend/backend
@@ -757,8 +758,11 @@ Provider: https://www.ipify.org/
 Address exclusions: https://www.iana.org/assignments/iana-ipv4-special-registry
                     https://www.iana.org/assignments/iana-ipv6-special-registry
 
-GET /api/state returns saved UI JSON (or {}).
-PUT /api/state stores UI JSON in the configured workspace, maximum 2 MiB, returns {ok:true} or error.
+GET /api/state returns saved UI JSON (or {}): this window's own state plus the settings and saved data shared by every app of the data folder (docs/SHARED_APP_DATA.md).
+PUT /api/state stores UI JSON, maximum 2 MiB, returns {ok:true,terminalNames,sharedData:{revision,values?,refused?}} or error. With ?closing=1 (the save a page makes while the app closes) it waits half a second instead of five for another app that is saving. A 409 with code "settings-reload-required" cannot succeed by trying again. Window state is stored in the workspace; shared keys are merged into the data folder's settings file. The optional member _sharedBase (never stored) is an object holding, for each shared key the page changed, the value the page started from; shared keys it does not name are left as they are on disk. sharedData.values carries the merged values when they differ from what was sent. Saved lists are never shortened by a save; sharedData.refused ({key:[{id,name}]}) names entries that were not saved because their list is full.
+GET /api/shared-data?revision=R returns {revision,values?,credentials?,notices?,olderVersion?}. olderVersion is true while the settings file was last written by a version that does not merge saves. values (the shared keys a running page refreshes) are present only when the revision differs from R; an empty R means "what this page was last served". credentials is an opaque mark that changes when the credential vault or its lock state changes. notices lists unacknowledged messages of the one-time move to shared data.
+POST /api/shared-data/notices {acknowledge:[id]} marks notices as read.
+POST /api/credential-vault {action:"import-previous",source:"terminal"|"editor"} copies the saved credentials of the vault an earlier version kept for that standalone window into the shared vault; that vault's master password, if any, is entered in the native dialog only. Returns the vault status plus {imported,alreadyPresent,skipped,previousVaults}. GET /api/credentials also returns previousVaults:[{source,label,imported}].
 POST /api/shutdown returns {ok:true,detached:bool}, then closes the primary view. Reserved/detached views retain their owner engine. With no retained views it stops the workspace and cancels jobs.
 The native window invokes window.__networkToolkitClose before normal close. The UI serializes a final state PUT before POST /api/shutdown; the host waits for cancellation with a five-second renderer fallback.
 GET /api/report downloads JSON {app,version,exported,system,jobs}. Auth header required.
@@ -1479,6 +1483,12 @@ POST /api/terminal-window {config?:SafeTerminalConfig} -> {ok:true,reused:bool}
   as ConnectRequest and is carried through child arguments and queued requests.
 
 GET /api/terminal-window/requests?after=SEQ -> {requests,latest,oldest,lost,reset}
+  Each request is {seq,config[,link]}. link {scheme:"ssh"|"telnet"|"serial",passwordIgnored?} marks a request opened from
+  an ssh://, telnet:// or serial: link (Network_Toolkit.exe --terminal --open-url "<link>"); the window only prefills the
+  connection form. POST /api/terminal-window accepts {config,link} from the Terminal window's activation route only when
+  link matches config (no profile, local folder or elevation). An identical link within 3 s is queued once.
+GET /api/terminal-links -> {supported,registered,current}  Windows setup registered the Terminal for links (current: for this copy)
+POST /api/terminal-links/default-apps -> {ok}  opens the fixed Windows Default apps page; changes no association
   Terminal mode only; main mode returns409. Entries are {seq,config}. Retain
   the latest16requests; report gaps and future-cursor resets. Reading does
   not create connections. A serialized UI poll queues requests and defers
@@ -1923,3 +1933,49 @@ window is visible (explicit headless mode acknowledges its ready engine).
 Versioned-name promotion runs after that marker. Its failure is a visible
 warning and does not undo a healthy update. Exact official versioned filenames
 use a same-directory, version/hash/product-validated compatibility pointer.
+
+PEER SEND: TEXT FROM A STANDALONE APP
+Text only. Never credentials, tokens, host keys, file paths, an added Enter or
+command execution. Sender: the standalone Text Editor (text for a terminal) or
+the standalone Terminal (text for the editor). Receiver, chosen by the
+sender's engine without a question to the user: (1) the other standalone app
+if it runs; (2) otherwise the main window of the same data folder while its
+page runs; (3) otherwise the other standalone app is started with its fixed
+launch arguments and the text waits in the sender's engine memory (never on
+disk, never on a command line) until that app is ready, for at most 25 s.
+
+Inbound, served by the standalone apps (their own kind) and by the main window
+(both kinds). X-Window-Activation-Token only (constant-time), loopback only,
+refused with Origin, Referer, Sec-Fetch-* or Cookie, strict JSON, one pending
+request per window for at most a minute. Every reply echoes windowMode and
+instanceId; the sender ignores a reply that does not match the protected
+instance record.
+GET  /api/peer/terminal/sessions -> {ready,sessions:[{id,name,type,connected,active?}]}
+POST /api/peer/terminal/send {requestId,session,text} (text <= 1 MiB)
+GET  /api/peer/editor/documents -> {ready,documents:[{uid,name,unsaved?,busy?,active?}]}
+POST /api/peer/editor/insert {requestId,target:"new"|uid,where?,line?,label?,text} (text <= 8 MiB)
+GET  /api/peer/<kind>/result?requestId= -> {state:queued|taken|done|failed|expired,outcome,message}
+An app without these routes (an older version), or whose instance record is
+plain or unreadable, is never a receiver; it is skipped and named to the user.
+
+Page routes (session token). Sending routes exist in the standalone apps only;
+the main window has the receiving routes only (status.peerReceive is true when
+its page should run the inbox); child windows have none.
+GET  /api/peer-send/targets -> {app,name,receiver:"standalone"|"main"|"",
+     running,ready,targets:[...],note?}; note names skipped older apps.
+POST /api/peer-send/open {} -> raises or starts the other standalone app and
+     waits until it is ready (503 with the reason after at most 25 s).
+POST /api/peer-send/send {session,text} | {target,where?,line?,label?,text}
+     -> {requestId,state:"queued"|"starting",name,receiver,note?}. "starting":
+     nothing was running; the engine starts the other standalone app and
+     delivers this text itself (new documents only; terminal text needs a
+     session of a running receiver). With no receiver listed, a send that names
+     a session or a document is refused (409). Text is delivered only to the
+     instance that was probed. A session or an open document is sent only
+     to the receiver the last targets reply listed.
+GET  /api/peer-send/result?requestId= -> {state:starting|queued|taken|done|
+     failed|expired|lost,outcome,name,message,local?}
+GET  /api/peer-send/inbox -> {request,report,from,kind?} (kind: "terminal" or
+     "editor"; the receiving page uses its paste path or its insert path).
+POST /api/peer-send/report {targets:[...],documents?:[...]} (documents: main
+     window only). POST /api/peer-send/ack {requestId,ok,outcome?,error?}.
