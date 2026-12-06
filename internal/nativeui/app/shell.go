@@ -125,6 +125,13 @@ type Shell struct {
 	// InstallBlockers name work that must be closed before an update installs
 	// (the Text Editor adds unsaved documents and pending moves); "" means none.
 	InstallBlockers []func() string
+	// InstallPrepare runs before the blockers are asked (the Text Editor
+	// keeps its session, so kept documents need not block); done may run
+	// later, on the window thread.
+	InstallPrepare []func(done func())
+	// InstallReview describes open work for the install prompt: lost names
+	// work an update restart would lose, kept counts documents that reopen.
+	InstallReview []func() (lost []string, kept int)
 	// post runs a function on the window thread; set by the host.
 	postMu  sync.Mutex
 	post    func(func())
