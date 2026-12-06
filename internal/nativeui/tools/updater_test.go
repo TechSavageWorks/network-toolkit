@@ -139,3 +139,40 @@ func TestUpdateProgressSlidesSmoothly(t *testing.T) {
 		t.Fatal("a new phase should start its own slide")
 	}
 }
+
+// The install prompt names what the restart would lose instead of a general
+// "Save your work", and says nothing when nothing is at risk.
+func TestInstallPromptNamesOpenWork(t *testing.T) {
+	r := settingsRoutes()
+	r["/api/updates/status"].(map[string]any)["staged"] = map[string]any{"version": "1.21.111"}
+	h := newHarness(t, fakeEngine(t, r))
+	e := envOf(h.shell)
+	defer delete(updaters, e)
+	h.shell.Show("overview")
+	h.pump(func() bool { h.painted(); return lastCtx != nil && e.app.State.Loaded() && e.app.Jobs.Online() })
+	u := e.updater()
+	u.load(false)
+	h.pump(func() bool { return u.data != nil && u.data.Staged != nil })
+	lost, kept := []string{"notes.txt (unsaved changes)"}, 0
+	h.shell.InstallReview = append(h.shell.InstallReview, func() ([]string, int) { return lost, kept })
+	for _, c := range []struct {
+		lost []string
+		kept int
+		want string
+	}{
+		{[]string{"notes.txt (unsaved changes)"}, 0, "Save or close these Text Editor documents first: notes.txt (unsaved changes)."},
+		{nil, 2, "The 2 open Text Editor documents, with any unsaved changes, reopen after the restart."},
+		{nil, 0, ""},
+	} {
+		lost, kept = c.lost, c.kept
+		u.confirmInstall("1.21.111")
+		p := h.painted()
+		if strings.Contains(p, "Save your work before restarting") || c.want != "" && !strings.Contains(p, c.want) {
+			t.Fatalf("want %q in %q", c.want, p)
+		}
+		if c.want == "" && strings.Contains(p, "Text Editor documents") {
+			t.Fatal("named documents with none open")
+		}
+		u.installDlg.Close()
+	}
+}
