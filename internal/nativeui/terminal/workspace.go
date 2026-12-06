@@ -34,11 +34,13 @@ type session struct {
 	// engine to accept a returned display; restoring writes a snapshot;
 	// viewNote is the notice of a moved session; outRev counts output and
 	// snapRev is the outRev of the last checkpoint.
-	lastSeq         uint64
-	busy, awaiting  bool
-	restoring       bool
-	viewNote        string
-	outRev, snapRev uint64
+	lastSeq            uint64
+	busy, awaiting     bool
+	restoring          bool
+	viewNote           string
+	outRev, snapRev    uint64
+	promptDisplayName  string
+	cancelDisplayProbe func()
 }
 
 // Workspace is #terminalWorkspace: the terminal panel, the divider and the
@@ -465,6 +467,7 @@ func (w *Workspace) apply(b *Batch) {
 			s.view.Write(w.x, ev.Data)
 			s.out.observe(ev.Data)
 			w.schedulePager(s)
+			w.observeDisplayPrompt(s)
 			outputSeen = true
 		}
 	}
@@ -494,6 +497,7 @@ func (w *Workspace) upsert(info SessionInfo) *session {
 	if s == nil {
 		raw, _ := json.Marshal(info)
 		s = &session{info: info, cfg: SafeConfig(raw), answered: map[string]bool{}, out: newOutState()}
+		s.promptDisplayName = w.rememberedDisplay(info)
 		s.view = NewView(w.look(), w.termOptions())
 		// The feed can include output before the first layout. Read absolute
 		// cursor addresses using the size the device was actually given.
@@ -575,6 +579,9 @@ func (w *Workspace) notifyStartup(s *session) {
 }
 
 func (w *Workspace) drop(id string) {
+	if s := w.sessions[id]; s != nil && s.cancelDisplayProbe != nil {
+		s.cancelDisplayProbe()
+	}
 	delete(w.sessions, id)
 	if w.files != nil {
 		w.files.forget(id)
