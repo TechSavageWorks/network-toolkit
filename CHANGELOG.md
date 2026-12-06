@@ -1,3 +1,8 @@
+## 1.21.118 Beta 1 - Speed test in the native interface
+
+- Owner decision (2026-12-05): ship the native interface without Speed test and add a native Speed test page in the next beta. `internal/nativeui/tools/speedtest.go` ports `web/assets/speed-test.js` to the native interface (Diagnose → Speed test, icon `gauge`, palette group Diagnose): Internet and LAN tabs, the LAN server with its access code, addresses and recent tests, live progress with tiles and throughput charts, Copy result and the session history. It uses the same `/api/speed-test` requests, the same per-window `speedTest` form key (the other computer's access code is never saved), the same messages and the same number formatting (JavaScript `toFixed` rounding).
+- Checks: `TestSpeedTestShowsTheResultServerAndHistory`, `TestSpeedTestStartsWithTheFormAndKeepsTheCodeOut`, `TestSpeedTestRefusesAnIncompleteLANForm`, `TestSpeedTestInternetTabAndRunningProgress`, `TestSpeedFormats` (fake engine), `TestNavigationMatchesThePage`.
+
 ## 1.21.117 Beta 1 - Native interface
 
 - Owner decision (2026-12-05): the whole app native, with no WebView2 or Edge dependency, replicating the current design, in one release. `internal/nativeui` (controls, Windows host with GDI+ shapes and GDI ClearType text, engine client over the page's own `/api/` routes, app shell) now draws the main window by default on Windows, including every tool page, the Terminal, the Text Editor, packet capture and file transfers; popped-out Terminal and Text Editor windows follow it (`runNativeView`). See docs/NATIVE_UI.md.

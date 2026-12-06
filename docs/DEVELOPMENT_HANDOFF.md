@@ -1,3 +1,11 @@
+# v1.21.118 Beta 1 - Speed test in the native interface
+
+The native interface gains Diagnose → Speed test (`internal/nativeui/tools/speedtest.go`), a port of the Classic page over the same `/api/speed-test` routes and `speedTest` form key.
+
+Release channel: `beta` (unchanged).
+
+Known limits: checked with a fake engine and rendered layouts in the cloud, not on the owner's machines; the Internet test against the real Cloudflare service is still unconfirmed on a real computer (the cloud sandbox blocks it).
+
 # v1.21.117 Beta 1 - Native interface
 
 The Windows main window now opens the native interface (`internal/nativeui`, docs/NATIVE_UI.md) by default; App settings → Appearance → Interface → Classic (or `NETWORK_TOOLKIT_WINDOW=webview2`) brings back the web interface at the next start, and a native window that fails to open falls back to it. Four parallel threads rebuilt Terminal, Text Editor, packet capture and the remaining tools into the integration branch.
