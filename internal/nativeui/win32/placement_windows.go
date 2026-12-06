@@ -2,6 +2,8 @@
 
 package win32
 
+import "unsafe"
+
 // Window placement (owner report on 1.21.130: "after every restart and
 // update, it forgets its window size and position"). The window reports its
 // normal bounds and whether it is maximized, and opens where it was.
@@ -41,6 +43,7 @@ func (w *Window) trackPlacement() {
 	}
 	if r, _, _ := pIsZoomed.Call(w.hwnd); r != 0 {
 		w.placement.Maximized = true
+		w.followMonitor()
 		return
 	}
 	var wr rect
@@ -63,4 +66,46 @@ func (w *Window) reportPlacement() {
 	}
 	w.reported = w.placement
 	w.opts.OnPlacement(w.placement)
+}
+
+var pMonitorFromRect = user32.NewProc("MonitorFromRect")
+
+// monitorWork is the work area of a monitor in screen pixels.
+func monitorWork(mon uintptr) (rect, bool) {
+	var mi struct {
+		Size          uint32
+		Monitor, Work rect
+		Flags         uint32
+	}
+	mi.Size = uint32(unsafe.Sizeof(mi))
+	if mon == 0 || call(pGetMonitorInfoW, mon, ptr(&mi)) == 0 {
+		return rect{}, false
+	}
+	return mi.Work, true
+}
+
+// followMonitor moves the kept normal frame to the monitor a maximized
+// window is on (Win+Shift+Arrow moves it while maximized), at the same place
+// in that monitor's work area, so the next start maximizes there.
+// LoadWindowPlacement fits it into that work area again.
+func (w *Window) followMonitor() {
+	if !w.placed {
+		return
+	}
+	normal := rect{w.placement.Left, w.placement.Top, w.placement.Right, w.placement.Bottom}
+	from := call(pMonitorFromRect, ptr(&normal), 2 /* MONITOR_DEFAULTTONEAREST */)
+	to := call(pMonitorFromWindow, w.hwnd, 2)
+	if from == to {
+		return
+	}
+	a, okA := monitorWork(from)
+	b, okB := monitorWork(to)
+	if !okA || !okB {
+		return
+	}
+	dx, dy := b.Left-a.Left, b.Top-a.Top
+	w.placement.Left += dx
+	w.placement.Right += dx
+	w.placement.Top += dy
+	w.placement.Bottom += dy
 }

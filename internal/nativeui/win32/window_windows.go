@@ -559,10 +559,12 @@ func wndProc(hwnd uintptr, m uint32, wp, lp uintptr) uintptr {
 	case wmSize:
 		switch wp {
 		case sizeRestored:
-			maximized := w.placement.Maximized
 			w.placement.Maximized = false
 			w.trackPlacement()
-			if maximized {
+			// Restoring from maximized is saved at once. WM_MOVE comes
+			// first and already tracked the frame, so compare with what
+			// was last reported, not with the tracked state.
+			if w.reported.Maximized {
 				w.reportPlacement()
 			}
 		case sizeMaximized:

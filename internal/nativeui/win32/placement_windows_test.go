@@ -23,6 +23,16 @@ func TestWindowOpensAtItsPlacementAndReportsIt(t *testing.T) {
 			opened = Placement{Left: wr.Left, Top: wr.Top, Right: wr.Right, Bottom: wr.Bottom}
 			// Moving the window (as a drag ends) reports the new frame.
 			call(pSetWindowPos, w.hwnd, 0, 60, 70, 920, 660, swpNoZOrder|swpNoActivate)
+			// Maximize and Restore are each saved at once, and Restore
+			// returns to the normal frame.
+			call(pShowWindow, w.hwnd, swShowMaximized)
+			if n := len(reported); n == 0 || !reported[n-1].Maximized {
+				t.Errorf("maximizing reported %+v", reported)
+			}
+			call(pShowWindow, w.hwnd, 9 /* SW_RESTORE */)
+			if n := len(reported); n == 0 || reported[n-1].Maximized {
+				t.Errorf("restoring reported %+v", reported)
+			}
 			w.Close()
 		},
 	}, nativeui.ThemeNamed("dark"), &nativeui.Box{})
