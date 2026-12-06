@@ -1,3 +1,10 @@
+## 1.21.125 Beta 1 - No SFTP tab for devices without SFTP
+
+- Owner report on 1.21.124 (screenshot of the native Terminal sidebar): "sftp tab should not appear for devices that do not support it". The SFTP tab stayed on the rail with "This device does not offer SFTP file browsing on this connection."
+- The check still runs only when the tab is opened (a second channel closes some switches' connection). When it answers unsupported, the open tab keeps its note; once another tab is chosen the SFTP rail button is hidden, the tab cannot be opened, and Browse SFTP (and Classic's Open SFTP) is disabled. A device (host and port) that answered no SFTP is remembered in memory for the window's run (`noSFTP` in terminal-sftp-sidebar.js and `sftpUI.noSFTP`), so its other sessions start unsupported and are never probed; a failed probe (error, timeout) is not remembered.
+- Native: `sftpUI.offered()` (sidebar.go, workspace.go). Classic: `NetworkToolkitTerminalSFTP.offered` (session-sidebar.js, terminal-extras.js, terminal-tabs.js, index.html; callers treat a missing `offered` as offered).
+- Checks: `TestSFTPSidebarUnsupportedAndClosedTerminal`, scripts/terminal-sftp-sidebar.test.cjs and scripts/session-sidebar.test.cjs.
+
 ## 1.21.124 Beta 1 - Native settings panels match Classic's sizes
 
 - Continues the owner's request "the whole app needs to match the classic mode exactly". Pages were rendered beside Classic at 1280×800 and measured with its computed styles.

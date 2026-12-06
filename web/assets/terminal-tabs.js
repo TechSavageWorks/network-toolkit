@@ -17,7 +17,7 @@ function adminCandidate(entry){return !!entry&&['cmd','powershell'].includes(ent
 // always, and "Browse SFTP files" unless this session offers the SFTP sidebar.
 // "Send output to Text Editor" reaches the standalone Text Editor app.
 function standaloneTerminal(){try{return typeof TERMINAL_WINDOW!=='undefined'&&TERMINAL_WINDOW===true;}catch{return false;}}
-function visible(action,t){if(standaloneTerminal()){if(action==='editor')return false;if(action==='browse')return !!root.NetworkToolkitTerminalSFTP?.available?.(t?.entry);}
+function visible(action,t){if(standaloneTerminal()){if(action==='editor')return false;if(action==='browse')return !!root.NetworkToolkitTerminalSFTP?.available?.(t?.entry)&&root.NetworkToolkitTerminalSFTP?.offered?.(t?.entry)!==false;}
  return !['run-as-admin','convert-admin'].includes(action)||adminCandidate(t?.entry);}
 function adminConfig(entry){return safeTerminalConfig({...safeTerminalConfig(entry.config||{type:entry.info.type}),type:entry.info.type,runAsAdministrator:true});}
 function enabled(action,t){if(!valid(t))return false;const entry=t.entry,owned=entry&&terminalOwnerCanMutate(entry)&&!entry.transferBusy;

@@ -80,6 +80,11 @@ type sftpClip struct {
 type sftpUI struct {
 	w        *Workspace
 	models   map[string]*sftpModel
+	// noSFTP holds the devices (host and port) that answered that they offer
+	// no SFTP, for as long as this window runs: their SFTP tab stays hidden
+	// and they are never asked again (a second channel can close a switch's
+	// whole connection).
+	noSFTP   map[string]bool
 	clip     *sftpClip
 	shown    string // session the browser was built for
 	rowsSig  string // what the rows were built from
@@ -172,7 +177,7 @@ func shownBytes(v any) string {
 }
 
 func newSFTPUI(w *Workspace) *sftpUI {
-	f := &sftpUI{w: w, models: map[string]*sftpModel{}}
+	f := &sftpUI{w: w, models: map[string]*sftpModel{}, noSFTP: map[string]bool{}}
 	f.build()
 	return f
 }
@@ -196,12 +201,27 @@ func (f *sftpUI) current() *sftpModel {
 	m := f.models[s.info.ID]
 	if m == nil || m.identity != key {
 		m = &sftpModel{id: s.info.ID, identity: key, status: "idle", folder: "."}
+		if f.noSFTP[sftpDevice(s)] {
+			m.status = "unsupported"
+		}
 		f.models[s.info.ID] = m
 	}
 	return m
 }
 
+// sftpDevice names a device by host and port, whatever session reaches it.
+func sftpDevice(s *session) string {
+	return strings.ToLower(s.info.Host) + "|" + strconv.Itoa(s.info.Port)
+}
+
 func (f *sftpUI) available() bool { return f.current() != nil }
+
+// offered: SFTP may work here (not yet checked, or the device offered it).
+// A device that offers no SFTP gets no SFTP tab (owner request, 1.21.125).
+func (f *sftpUI) offered() bool {
+	m := f.current()
+	return m != nil && m.status != "unsupported"
+}
 
 // forget drops a closed terminal's browser.
 func (f *sftpUI) forget(id string) { delete(f.models, id) }
@@ -237,6 +257,10 @@ func (f *sftpUI) probe(m *sftpModel) {
 		return
 	}
 	m.status = "checking"
+	device := ""
+	if s := f.w.current(); s != nil {
+		device = sftpDevice(s)
+	}
 	app.Go(f.w.shell, func() (bool, error) {
 		var out struct {
 			Supported bool `json:"supported"`
@@ -250,6 +274,10 @@ func (f *sftpUI) probe(m *sftpModel) {
 		m.status = "unsupported"
 		if err == nil && ok {
 			m.status = "supported"
+		} else if err == nil {
+			// The device answered: it has no SFTP. A failed check (timeout,
+			// lost connection) is asked again by the next session.
+			f.noSFTP[device] = true
 		}
 		f.w.sync()
 	})

@@ -14,7 +14,7 @@ function harness(options={}){
   calls.push([path,method,body&&{...body}]);
   if(path.startsWith('/explorer-transfer'))return options.nativeResponse?options.nativeResponse(path,method,body):{id:'a'.repeat(32),state:'ready'};
   if(path==='/remote-browser'){
-   if(body.action==='probe'){if(options.unsupported)throw new Error('SFTP subsystem disabled');return {supported:true,readOnly:options.readOnly};}
+   if(body.action==='probe'){if(options.unsupported)throw new Error('SFTP subsystem disabled');if(options.noSftp)return {supported:false};return {supported:true,readOnly:options.readOnly};}
    if(body.action==='list')return {path:body.path,entries:[{name:'startup.cfg',path:'./startup.cfg',directory:false,size:37},{name:'configs',path:'./configs',directory:true,size:0}]};
    if(body.action==='preview')return {content:'hostname switch-1\n'};
    return {summary:'ok'};
@@ -63,6 +63,21 @@ test('unsupported SSH or non-SSH sessions never expose SFTP browser tools',async
  await assert.rejects(h.api.request('ssh-one','list',{path:'.'}));
  h.entry.info.type='telnet';assert.equal(h.api.sync(h.entry),false);assert.equal(h.api.available(h.entry),false);
  h.entry.info.type='ssh';h.entry.info.state='closed';assert.equal(h.api.available(h.entry),false);
+});
+test('a device that answers it has no SFTP loses its SFTP tab and is not asked again',async()=>{
+ const h=harness({noSftp:true}),panel=h.document.getElementById('terminalSidebarSFTP');
+ h.api.sync(h.entry);assert.equal(h.api.offered(h.entry),true,'not checked yet: the tab is offered');
+ h.api.render(panel,h.entry);await settle();
+ assert(panel.textContent.includes('does not offer SFTP'));
+ assert.equal(h.api.available(h.entry),true);assert.equal(h.api.offered(h.entry),false);
+ // Another session to the same device starts without SFTP and opens no channel.
+ const again={info:{...h.entry.info,id:'ssh-two'}};h.selected(again);
+ assert.equal(h.api.sync(again),true);assert.equal(h.api.offered(again),false);
+ h.api.render(panel,again);await settle();
+ assert.equal(h.calls.filter(x=>x[2]?.action==='probe').length,1);
+ // Another device is still asked; a failed check (not an answer) is not remembered.
+ const other={info:{...h.entry.info,id:'ssh-three',host:'192.0.2.22'}};h.selected(other);
+ h.api.sync(other);assert.equal(h.api.offered(other),true);
 });
 test('SFTP file operations use a separate subsystem channel and keep the terminal connected',async()=>{
  const h=harness(),panel=h.document.getElementById('terminalSidebarSFTP');
