@@ -1,7 +1,7 @@
-NETWORK TOOLKIT 1.21.131
+NETWORK TOOLKIT 1.21.132
 ======================
 
-CURRENT RELEASE - 1.21.131
+CURRENT RELEASE - 1.21.132
 
 This is a compatibility entrypoint for existing portable packages and release
 validation. For current user instructions, see the Markdown guides:
