@@ -1201,17 +1201,25 @@ func matchOutput(re *regexp.Regexp, pattern, text string) bool {
 // and the text after it end up on lines of their own; at the start of a line
 // it adds nothing (no blank lines). A position to any other column is still
 // dropped as before.
+//
+// The carriage return is written only when text follows on that line
+// (owner report on v1.21.117: ProCurve moves the cursor to column 1 after
+// drawing its prompt, so a "\r" written at once left an empty final line
+// and the prompt was never recognized; each step timed out). A position to
+// another column before any text cancels it, as such a position was always
+// dropped.
 type ansiDecoder struct {
-	state  uint8
-	column int    // characters since the last line start, capped
-	params []byte // parameters of the CSI being read, capped
+	state   uint8
+	column  int    // characters since the last line start, capped
+	params  []byte // parameters of the CSI being read, capped
+	pending bool   // a line start not yet written
 }
 
 const ansiDecoderMaxColumn = 1 << 16
 
-func (d *ansiDecoder) lineStart(out *strings.Builder) {
+func (d *ansiDecoder) lineStart(_ *strings.Builder) {
 	if d.column > 0 {
-		out.WriteByte('\r')
+		d.pending = true
 		d.column = 0
 	}
 }
@@ -1230,10 +1238,14 @@ func (d *ansiDecoder) csi(final byte, out *strings.Builder) {
 	case 'H', 'f':
 		if len(fields) < 2 || columnOne(fields[1]) {
 			d.lineStart(out)
+		} else {
+			d.pending = false
 		}
 	case 'G', '`':
 		if columnOne(fields[0]) {
 			d.lineStart(out)
+		} else {
+			d.pending = false
 		}
 	}
 }
@@ -1248,17 +1260,21 @@ func (d *ansiDecoder) decode(data []byte) string {
 				d.state = 1
 			case c == '\n' || c == '\r':
 				out.WriteByte(c)
-				d.column = 0
+				d.column, d.pending = 0, false
 			case c == '\b':
 				// Backspacing to the start of the line overwrites it from the
 				// start, which is what a carriage return does.
 				if d.column > 0 {
 					d.column--
 					if d.column == 0 {
-						out.WriteByte('\r')
+						d.pending = true
 					}
 				}
 			case c == '\t' || c >= 0x20 && c != 0x7f:
+				if d.pending {
+					out.WriteByte('\r')
+					d.pending = false
+				}
 				out.WriteByte(c)
 				// UTF-8 continuation bytes belong to the character before.
 				if (c < 0x80 || c >= 0xc0) && d.column < ansiDecoderMaxColumn {
