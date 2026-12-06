@@ -1,10 +1,18 @@
-# v1.21.132 Beta 1 - SFTP tab only for servers that offer SFTP
+# v1.21.133 Beta 1 - SFTP tab only for servers that offer SFTP
 
 The Terminal's SFTP tab shows only for SSH servers whose software offers SFTP as a rule (from the server's identification line, `terminal.SFTPLikely`), devices that offered it when checked, or a terminal opened on an SFTP connection. Other devices get Browse SFTP, which checks once. Native and Classic. See CHANGELOG.md.
 
 Release channel: `beta` (unchanged).
 
 Known limits: an OpenSSH-based device without SFTP still shows the tab until its first check (then it goes away with a message); an SFTP server with unlisted software needs Browse SFTP once per app run; answers are remembered in memory only. Tested with fixtures, not a real switch.
+
+# v1.21.132 Beta 1 - Name documents sent from the Terminal
+
+Send to Text Editor names a new document after the terminal and its command or content (`core-sw1 show running-config.txt`). See CHANGELOG.md.
+
+Release channel: `beta` (unchanged).
+
+Known limits: the command is read from the prompt line of the echo, so an unusual prompt gives `<terminal> output.txt`. Not yet checked on the owner's machine.
 
 # v1.21.131 Beta 1 - Discovery rows and scroll bars match Classic
 

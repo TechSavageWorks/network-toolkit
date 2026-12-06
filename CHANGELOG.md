@@ -1,10 +1,15 @@
-## 1.21.132 Beta 1 - SFTP tab only for servers that offer SFTP
+## 1.21.133 Beta 1 - SFTP tab only for servers that offer SFTP
 
 - Owner report on 1.21.130: "SFTP tab still appearing even when not supported". 1.21.125 hid the tab only after its first check failed; the tab now shows only where SFTP is offered.
 - The engine reports the server's identification line (`SessionInfo.SSHServer`, printable ASCII, at most 128 characters, from `ssh.Client.ServerVersion`) and `sftpLikely` (`terminal.SFTPLikely`, internal/terminal/sftp_hint.go: OpenSSH, `sftp` in the name, Bitvise/FlowSsh, WeOnlyDo, CrushFTP, Serv-U, Maverick, Cerberus, ProFTPD, JSCAPE, Globalscape, Titan, Syncplify, FileZilla, Xlight, Apache SSHD). A terminal opened on a File Transfer SFTP connection (`AdoptFileConnection`) is always `sftpLikely`.
 - Both interfaces (`offered`/`refused`/`check` in terminal-sftp-sidebar.js, `sftpUI.offered`/`refused`/`checkSFTP` in internal/nativeui/terminal/sftp.go) show the tab only for `sftpLikely`, a device that offered SFTP when checked (`yesSFTP`, memory), or a session whose check succeeded; never for a device that answered no (`noSFTP`). Browse SFTP (the tab menu's Browse SFTP in Classic, the Active session bar's in the standalone native Terminal) checks an unknown device once and opens the tab if it works, or says "This device does not offer SFTP file browsing on this connection."; a likely server that answers no loses its tab at once with the same message. Still no check on connect.
 - Checks: `TestSFTPLikelyNamesSFTPServerSoftwareOnly`, `TestCleanServerVersionKeepsPrintableASCII`, `TestSSHPasswordPTYResizeOutputAndDelayedTrust` (reports `SSH-2.0-Go`, not likely), `TestSFTPSidebarUnsupportedAndClosedTerminal`, `TestSFTPBrowseChecksAnUnknownServerAndRemembersIt`, scripts/terminal-sftp-sidebar.test.cjs and scripts/session-sidebar.test.cjs. Browser fixtures mark their synthetic sessions `sftpLikely`, and the native SFTP fixture names itself OpenSSH.
 
+## 1.21.132 Beta 1 - Name documents sent from the Terminal
+
+- Owner request after 1.21.130 ("send text from terminal to editor should name new files based on the terminal they came from and the content if detectable"): Send to Text Editor → New document is named `<terminal> <command or content>.<ext>` instead of `Untitled.txt`, in Classic and the native interface, on every path (same window, window send, peer send).
+- The command of Last command output is read from its echo and carried in the existing label (`Output of “show run” from core-sw1`); no request format changes. Content: `config` for a configuration, `.json`/`.xml` for valid JSON or XML.
+- Checks: `scripts/fixtures/terminal-send-names.json` through `scripts/terminal-send-names.test.cjs` and `TestSendNamesMatchThePage`; `scripts/standalone-send.browser.cjs` checks the received document's name.
 ## 1.21.131 Beta 1 - Discovery rows and scroll bars match Classic
 
 - Coordinator for the owner ("make sure they are identical"): the differences left after 1.21.129. Measured in the Classic page (Playwright) and in a visible Microsoft Edge window on GitHub's Windows runner (`PARITY_EDGE=1` in the parity workflow; headless Chromium overlays scroll bars).
