@@ -12,3 +12,5 @@ Classic is the reference implementation. For each operation verify the output by
 The host accepts only an OS file-drop event in the client area and dispatches by actual hit-test, including modal isolation. This adds the previously absent ingress path; it does not establish that every reported transfer failure has the same cause.
 
 Windows test `TestWindowReceivesExplorerFormatFileDrop` sends a test-owned Explorer-format `DROPFILES` handle to the actual window and checks nonclient rejection, zoomed coordinates, Unicode paths and local fixture bytes. It does not drive Explorer itself, upload bytes to a file server, or prove transfer parity.
+
+The synthetic UI now rejects cancelled drops and confirmations after a local/remote refresh or a connection change. Independent SFTP wire fixtures check exact binary download bytes, uploaded payload bytes, and preservation of an occupied local path. These are not a combined end-to-end Windows/remote transfer test.

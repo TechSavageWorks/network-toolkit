@@ -332,3 +332,55 @@ func TestTransferExplorerDropUpload(t *testing.T) {
 	}
 	t.Fatalf("missing exact upload request: %v", h.posts())
 }
+
+func TestTransferExplorerDropWaitsForValidConfirmation(t *testing.T) {
+	for _, mode := range []string{"Cancel", "Remote changed", "Local changed", "Reconnected"} {
+		t.Run(mode, func(t *testing.T) {
+			h := newTransferHarness(t, ui.Dark)
+			h.page.setMode("client")
+			c := h.page.views["ssh"].c
+			c.cfg.Host, c.cfg.Username, c.cfg.Fingerprint = "192.0.2.12", "operator", "SHA256:exampleexampleexample"
+			c.cfg.password = "fictional"
+			c.connect()
+			h.settle("connection", func() bool { return c.connected && c.remote.loaded && c.local.loaded })
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "fixture.cfg"), []byte("fixture"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			b := c.remote.lists[0].Bounds
+			h.ui.Dispatch(&ui.Event{Kind: ui.FileDrop, Pos: ui.Point{X: b.X + 12, Y: b.Y + 42}, Files: []string{dir}})
+			h.settle("folder drop confirmation", func() bool { return len(h.ui.Overlays()) > 0 })
+			text := "Upload"
+			switch mode {
+			case "Cancel":
+				text = "Cancel"
+			case "Remote changed":
+				c.remote.request++
+			case "Local changed":
+				c.local.request++
+			case "Reconnected":
+				c.epoch++
+			}
+			var chosen *ui.Button
+			top := h.ui.Overlays()[len(h.ui.Overlays())-1]
+			ui.Walk(top.Widget, func(w ui.Widget) bool {
+				if b, ok := w.(*ui.Button); ok && b.Text == text {
+					chosen = b
+				}
+				return true
+			})
+			if chosen == nil {
+				t.Fatalf("missing %s button", text)
+			}
+			chosen.OnClick()
+			if c.busy {
+				t.Fatal("queued a transfer after cancel or a changed target")
+			}
+			for _, req := range h.posts() {
+				if req["action"] == "upload" || req["action"] == "mkdir" {
+					t.Fatalf("sent filesystem operation after invalid confirmation: %v", req["action"])
+				}
+			}
+		})
+	}
+}
