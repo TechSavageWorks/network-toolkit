@@ -15,8 +15,10 @@ For any AI tool picking this repository up (Claude Code, ChatGPT/Codex). Read `A
 **In flight** (each PR's own branch; one writer per branch, resume it rather than opening a competing PR):
 - [PR 309](https://github.com/TechSavageWorks/network-toolkit/pull/309) `claude/project-thread-snkwxy`: the native window remembers its size and position (`Network_Toolkit.window.json`, as Classic). Checks green at its head. Next: merge main, renumber to the next free version, merge, confirm the release.
 - [PR 312](https://github.com/TechSavageWorks/network-toolkit/pull/312) `claude/project-thread-0fppd3`: the Terminal's SFTP tab shows only for servers whose SSH identification offers SFTP (`terminal.SFTPLikely`). Checks green at its head. Next: same as PR 309 (one number after it).
+- [PR 314](https://github.com/TechSavageWorks/network-toolkit/pull/314) `claude/project-thread-sclnmy` (draft): the latest native/Classic parity batch (cards, notices, spacing), numbered 1.21.134. Next: merge main, take the next free version, mark ready, merge when green.
+- All three (309, 312, 314) stopped mid-way on 2026-12-06: each needs main merged in and its own next free version number, one at a time.
 - [PR 313](https://github.com/TechSavageWorks/network-toolkit/pull/313) `chore/shared-agent-handoff`: shared Cross-agent handoff workflow and the "Cloud agent handoffs" section of AGENTS.md. Docs/CI only, no version bump. Merge when green.
-- PR 311 (documents named by the updater) shipped as v1.21.133.
+- PR 311 (updater names the open documents a restart would lose) is merged and shipped as v1.21.133; nothing left there.
 - Old drafts 129, 176, 178 and 242 (native foundation, superseded by main) are stale; close or leave them.
 
 **Remaining native vs Classic parity** (confirm on the owner's machine, which no cloud check can do):
