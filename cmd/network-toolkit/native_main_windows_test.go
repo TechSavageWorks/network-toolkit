@@ -33,7 +33,46 @@ func TestNativeStandaloneTerminal(t *testing.T) {
 	startNativeWindow(t, "Network Toolkit Terminal", "--terminal")
 }
 
-func startNativeWindow(t *testing.T, want string, args ...string) {
+// TestNativeMainWindowCloses closes the native main window as the user does
+// (WM_CLOSE, the title bar's X): the app must end. Until the window told the
+// engine (/api/shutdown) it reopened at once instead.
+func TestNativeMainWindowCloses(t *testing.T) {
+	w := startNativeWindow(t, "Network Toolkit")
+	w.closeAndWait(t)
+}
+
+// TestNativeStandaloneEditorCloses does the same with a file open: the
+// engine kept the closed window's documents as recovered documents and
+// opened the window again (owner report: the X "just flashes the screen and
+// causes it to reposition").
+func TestNativeStandaloneEditorCloses(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "notes.txt")
+	if err := os.WriteFile(file, []byte("synthetic notes\r\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w := startNativeWindow(t, "Network Toolkit Text Editor", "--editor-standalone", "--open-file", file)
+	w.closeAndWait(t)
+}
+
+type nativeWindowRun struct {
+	hwnd   uintptr
+	pid    int
+	exited chan struct{}
+	log    func() string
+}
+
+func (w nativeWindowRun) closeAndWait(t *testing.T) {
+	t.Helper()
+	user32 := syscall.NewLazyDLL("user32.dll")
+	user32.NewProc("PostMessageW").Call(w.hwnd, 0x0010, 0, 0) // WM_CLOSE
+	select {
+	case <-w.exited:
+	case <-time.After(45 * time.Second):
+		t.Fatalf("the app was still running 45 s after its window was closed\n%s", w.log())
+	}
+}
+
+func startNativeWindow(t *testing.T, want string, args ...string) nativeWindowRun {
 	if os.Getenv("NETWORK_TOOLKIT_NATIVE_MAIN_TEST") != "1" {
 		t.Skip("set NETWORK_TOOLKIT_NATIVE_MAIN_TEST=1 to start the native main window")
 	}
@@ -111,4 +150,5 @@ func startNativeWindow(t *testing.T, want string, args ...string) {
 		t.Fatalf("the app ended after its window opened\n%s", appLog())
 	case <-time.After(5 * time.Second):
 	}
+	return nativeWindowRun{hwnd: hwnd, pid: cmd.Process.Pid, exited: exited, log: appLog}
 }

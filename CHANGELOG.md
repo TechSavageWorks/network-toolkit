@@ -1,3 +1,8 @@
+## 1.21.128 Beta 1 - Closing the native window ends the app
+
+- Owner reports on 1.21.117 and later ("can't close the app. changed it to classic … and it won't close now"; "trying to close from taskbar or the X just flashes the screen and causes it to reposition"): the native main window and standalone apps destroyed their window without `/api/shutdown`, so `setHomePresent(false)` kept every home-owned editor document as recovered (`m.recovery`) and `runPrimaryLifecycle` reopened the window at once. The process never ended, so a change of `interfaceMode` never applied either.
+- Fix: `nativePrimaryClose` (native_close.go) runs after `Shell.CanClose`: it flushes the settings and posts `/api/shutdown` (as `closeApp()` in web/index.html), and the window closes only once the engine agreed; a refusal or a failed save is shown and the window stays open (a second close after a failed save closes anyway). Detached windows are unchanged.
+- Checks: `TestNativeStandaloneEditorCloses` (fails without the fix on GitHub's Windows runner) and `TestNativeMainWindowCloses` in the quick gate, `TestNativePrimaryClose*`.
 ## 1.21.127 Beta 1 - Ctrl+wheel changes the interface size in the native window
 
 - Owner request on 1.21.126: keep the WebView2 window's Ctrl+scroll zoom in the native interface, separate from the Terminal's own Ctrl+scroll text size.
