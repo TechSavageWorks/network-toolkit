@@ -476,13 +476,20 @@ func (e *Editor) add(d *Document) {
 }
 
 // New opens an empty document (the page's newDocument).
-func (e *Editor) New() {
+func (e *Editor) New() { e.NewNamed("") }
+
+// NewNamed opens an empty document named name (Untitled.txt when empty);
+// Save still asks where to keep it.
+func (e *Editor) NewNamed(name string) {
 	d := newDocument(e.backend, e.post, e.refresh)
 	d.onEdit = func(line, removed, inserted, from, to, length int64) {
 		e.find.edited(d, line, removed, inserted, from, to, length)
 	}
 	d.ID = "untitled:" + d.UID
-	d.Kind, d.Path, d.Untitled, d.Source = "localDraft", "Untitled.txt", true, "Untitled"
+	if name = strings.TrimSpace(name); name == "" {
+		name = "Untitled.txt"
+	}
+	d.Kind, d.Path, d.Untitled, d.Source = "localDraft", name, true, "Untitled"
 	e.add(d)
 	d.open("draft", func(err error) {
 		if err != nil {

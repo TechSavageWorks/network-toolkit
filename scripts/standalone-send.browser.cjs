@@ -195,10 +195,11 @@ async function standaloneEditor(){
 
  // ---- Receiving text from the Terminal app ----
  await clearToasts();const before=await page.evaluate(()=>NetworkToolkitFileEditor.listDocuments().length);
- f.inbox.push({requestId:'a'.repeat(32),target:'new',where:'start',text:'10:00:00.000 UTC Thu Nov 5 2026\n',label:'Last command output from lab-switch-01'});
+ f.inbox.push({requestId:'a'.repeat(32),target:'new',where:'start',text:'10:00:00.000 UTC Thu Nov 5 2026\n',label:'Output of “show clock” from lab-switch-01'});
  await until(()=>f.acks.length===1,'the first acknowledgement');assert.deepEqual(f.acks[0],{requestId:'a'.repeat(32),ok:true,outcome:'inserted'});
  await page.waitForFunction(n=>NetworkToolkitFileEditor.listDocuments().length===n+1,before);assert.equal(await text.inputValue(),'10:00:00.000 UTC Thu Nov 5 2026\n');
  assert.equal(await page.evaluate(()=>NetworkToolkitFileEditor.listDocuments().find(d=>d.active)?.dirty),true,'the new document is unsaved, so closing asks first');
+ assert.equal(await page.evaluate(()=>NetworkToolkitFileEditor.listDocuments().find(d=>d.active)?.name),'lab-switch-01 show clock.txt','a new document is named by its terminal and command');
  pass('Text Editor: text from the Terminal app arrives in a new, unsaved document');
  const uid=await page.evaluate(()=>NetworkToolkitFileEditor.listDocuments()[0].uid),first=await page.evaluate(()=>NetworkToolkitFileEditor.listDocuments()[0].id);
  f.inbox.push({requestId:'b'.repeat(32),target:uid,where:'pick',text:'interface Vlan10\n',label:'Selected terminal text from lab-switch-01'});
@@ -260,7 +261,7 @@ async function standaloneTerminal(){
  await page.locator('#modalRoot button[type="submit"][form="terminalSendEditorForm"]').click();
  await toast('Opening Network Toolkit Text Editor… The text is sent when it is ready.');
  await toast('Sent to a new document in Network Toolkit Text Editor.');
- assert.deepEqual(f.sends,[{target:'new',text:copied,label:'Last command output from lab-switch-01'}],'the text is sent once, and nothing but the text, its label and "new"');
+ assert.deepEqual(f.sends,[{target:'new',text:copied,label:'Output of “show clock” from lab-switch-01'}],'the text is sent once, and nothing but the text, its label and "new"');
  assert.equal(f.opens,0,'the page asks for nothing else: the engine starts the Text Editor app');assert.equal(f.peerCalls.filter(c=>c==='POST /api/peer-send/send').length,1,'no second send');
  assert.equal(await page.evaluate(()=>state.activePage),'terminal');
  pass('Terminal: with no receiver running, one Send to editor starts Network Toolkit Text Editor and delivers the text to a new document');
@@ -282,7 +283,7 @@ async function standaloneTerminal(){
  f.results=[{state:'done',outcome:'pick'}];
  await page.locator('#modalRoot button[type="submit"][form="terminalSendEditorForm"]').click();
  await toast('Network Toolkit Text Editor is asking where the text goes in running-config.cfg.');
- assert.deepEqual(f.sends[1],{target:'1c7a6e4f-9b66-4c1f-8a4d-3e2a1b7d8f22',where:'pick',text:copied,label:'Last command output from lab-switch-01'});assert.equal(f.opens,0,'an open Text Editor is not started again');
+ assert.deepEqual(f.sends[1],{target:'1c7a6e4f-9b66-4c1f-8a4d-3e2a1b7d8f22',where:'pick',text:copied,label:'Output of “show clock” from lab-switch-01'});assert.equal(f.opens,0,'an open Text Editor is not started again');
  // A line number, from the tab menu.
  await clearToasts();await page.locator('#terminalTabs [data-terminal-tab="s1"]').click({button:'right'});
  const tabMenu=page.locator('#terminalTabContextMenu');await tabMenu.waitFor();
@@ -291,13 +292,13 @@ async function standaloneTerminal(){
  await page.locator('#terminalSendDocument').selectOption('0b6f5d3e-8a55-4b0e-9f3c-2d1f0a6c7e11');await page.locator('#terminalSendWhere').selectOption('line');await page.locator('#terminalSendLine').fill('12');
  f.results=[{state:'done',outcome:'inserted'}];
  await page.locator('#modalRoot button[type="submit"][form="terminalSendEditorForm"]').click();await toast('Sent to switch notes.txt in Network Toolkit Text Editor.');
- assert.deepEqual(f.sends[2],{target:'0b6f5d3e-8a55-4b0e-9f3c-2d1f0a6c7e11',where:'line',text:copied,label:'Last command output from lab-switch-01',line:12});
+ assert.deepEqual(f.sends[2],{target:'0b6f5d3e-8a55-4b0e-9f3c-2d1f0a6c7e11',where:'line',text:copied,label:'Output of “show clock” from lab-switch-01',line:12});
  // The right-click menu, and an error from the Text Editor app.
  await clearToasts();{const b=await page.locator('.terminal-pane:not(.hidden) .xterm-screen').first().boundingBox();await page.mouse.click(b.x+80,b.y+40,{button:'right'});}
  await page.locator('#terminalContextMenu [data-terminal-menu-action="send-editor"]').click();await page.locator('#terminalSendEditorForm').waitFor();
  await page.locator('#terminalSendWhere').selectOption('end');f.results=[{state:'failed',message:'Close the document comparison first.'}];
  await page.locator('#modalRoot button[type="submit"][form="terminalSendEditorForm"]').click();await toast('Network Toolkit Text Editor: Close the document comparison first.');
- assert.deepEqual(f.sends[3],{target:'1c7a6e4f-9b66-4c1f-8a4d-3e2a1b7d8f22',where:'end',text:copied,label:'Last command output from lab-switch-01'});
+ assert.deepEqual(f.sends[3],{target:'1c7a6e4f-9b66-4c1f-8a4d-3e2a1b7d8f22',where:'end',text:copied,label:'Output of “show clock” from lab-switch-01'});
  pass('Terminal: To editor lists the documents of Network Toolkit Text Editor with the usual position choices, from the console bar, the tab menu and the right-click menu, and shows results and errors');
  // ---- The Text Editor app is not running, the main Toolkit window is: its documents are listed ----
  {const standaloneTargets=f.targets,sentBefore=f.sends.length;await clearToasts();
@@ -310,7 +311,7 @@ async function standaloneTerminal(){
   await shot('terminal-to-main-window-dialog');
   await page.locator('#terminalSendWhere').selectOption('end');f.results=[{state:'done',outcome:'inserted'}];
   await page.locator('#modalRoot button[type="submit"][form="terminalSendEditorForm"]').click();await toast('Sent to main notes.txt in Network Toolkit.');
-  assert.deepEqual(f.sends.slice(sentBefore),[{target:'3e9c8061-bd88-4e31-8c6f-5a4c3d9fab44',where:'end',text:copied,label:'Last command output from lab-switch-01'}]);assert.equal(f.opens,0,'nothing is started while the main window runs');
+  assert.deepEqual(f.sends.slice(sentBefore),[{target:'3e9c8061-bd88-4e31-8c6f-5a4c3d9fab44',where:'end',text:copied,label:'Output of “show clock” from lab-switch-01'}]);assert.equal(f.opens,0,'nothing is started while the main window runs');
   f.targets=standaloneTargets;f.sends.length=sentBefore;}
  pass('Terminal: with only the main Toolkit window running its Text Editor documents are listed and receive the text; a skipped older app is named');
 
