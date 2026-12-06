@@ -1,0 +1,136 @@
+package terminal
+
+import (
+	"encoding/json"
+	"os"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	ui "networktoolkit/internal/nativeui"
+	"networktoolkit/internal/nativeui/app"
+	"networktoolkit/internal/nativeui/nativeuitest"
+)
+
+func TestClassicMenuTableMatchesBrowserSource(t *testing.T) {
+	src, err := os.ReadFile("../../../web/assets/terminal-interaction.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, body, ok := strings.Cut(string(src), "const MENU_ITEMS = [")
+	body, _, found := strings.Cut(body, "const DEFAULT_MENU = [")
+	if !ok || !found {
+		t.Fatal("Classic menu table was moved")
+	}
+	rows := regexp.MustCompile(`\{id:'([^']+)',label:'([^']+)',icon:'([^']+)',(?:key:'([^']+)',)?group:'([^']+)'\}`).FindAllStringSubmatch(body, -1)
+	if len(rows) != len(terminalMenuEntries) {
+		t.Fatalf("Classic has %d rows, Native has %d", len(rows), len(terminalMenuEntries))
+	}
+	for i, fields := range rows {
+		want := terminalMenuEntry{fields[1], fields[2], fields[3], fields[4], fields[5]}
+		if terminalMenuEntries[i] != want {
+			t.Fatalf("row %d: got %+v, want %+v", i, terminalMenuEntries[i], want)
+		}
+	}
+	if !strings.Contains(string(src), "const DEFAULT_MENU = ['"+strings.Join(defaultTerminalMenu, "','")+"'];") {
+		t.Fatal("default Native menu different from Classic")
+	}
+}
+
+func TestClassicMenuChoicesPreserveExplicitlyHiddenItems(t *testing.T) {
+	raw := func(s string) map[string]json.RawMessage {
+		var v map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(s), &v); err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	if got := terminalMenuChoices(nil); !slices.Equal(got, defaultTerminalMenu) {
+		t.Fatal("missing settings must use Classic's defaults")
+	}
+	if got := terminalMenuChoices(raw(`{"menuItems":["copy"],"menuRevision":1}`)); !slices.Equal(got, []string{"copy", "send-editor"}) {
+		t.Fatalf("one-time migration lost or duplicated a choice: %v", got)
+	}
+	if got := terminalMenuChoices(raw(`{"menuItems":[],"menuRevision":2}`)); len(got) != 0 {
+		t.Fatalf("an explicitly empty menu must not restore defaults: %v", got)
+	}
+	if got := terminalMenuChoices(raw(`{"menuItems":["copy-token"],"menuRevision":2}`)); !slices.Equal(got, []string{"copy-token"}) {
+		t.Fatalf("an already migrated list must not restore Send to Text Editor: %v", got)
+	}
+}
+
+func TestClassicMenuUsesSavedChoicesAndRejectsStalePane(t *testing.T) {
+	shell := app.NewShell(nil, "0.0.0")
+	w := NewWorkspace(shell)
+	h := nativeuitest.NewHost()
+	u := ui.NewUI(ui.Dark, h, w)
+	u.Resize(ui.Size{W: 1280, H: 800})
+	w.apply(&Batch{Sessions: []SessionInfo{{ID: "a", Type: "ssh", State: "connected"}},
+		Events: []Event{{Seq: 1, SessionID: "a", Type: "output", Data: []byte("IP 192.0.2.5/24")}}})
+	u.Layout()
+	s := w.current()
+	if s == nil {
+		t.Fatal("fixture has no session")
+	}
+	_ = w.store().Set("terminalInteraction", map[string]any{"menuItems": []string{"search", "copy-token", "future-item"}, "menuRevision": 2, "rightClick": "paste"})
+	line, col, ok := s.view.copyCell(copyPoint(s.view, 0, 5))
+	if !ok {
+		t.Fatal("fixture lacks terminal coordinates")
+	}
+	row := s.view.copyLine(line)
+	value := s.view.copyToken(line, col, row)
+	var texts []string
+	var copyAction func()
+	for _, item := range w.consoleMenuItems(s, row, value) {
+		if !item.Header && !item.Divider {
+			texts = append(texts, item.Text)
+		}
+		if item.Text == "Copy highlighted value" && !item.Disabled {
+			copyAction = item.Action
+		}
+	}
+	if !slices.Equal(texts, []string{"Copy highlighted value", "Find in output", "Mouse and keyboard settings"}) || copyAction == nil {
+		t.Fatalf("menu order or choices incorrect: %v", texts)
+	}
+	copyAction()
+	if h.Clip != "192.0.2.5/24" {
+		t.Fatalf("menu did not copy the expected value: %q", h.Clip)
+	}
+	w.active = "now-another-session"
+	h.Clip = ""
+	copyAction()
+	if h.Clip != "" {
+		t.Fatal("stale menu acted on a different session")
+	}
+	w.active = s.info.ID
+	w.setContextMenuChoice("copy-token", false)
+	if got := w.contextMenuChoices(); !slices.Equal(got, []string{"search", "future-item"}) {
+		t.Fatalf("changing a Native choice must preserve others, including future Classic choices: %v", got)
+	}
+	u.SetFocus(s.view)
+	u.Dispatch(&ui.Event{Kind: ui.KeyDown, Mods: ui.ModShift, Key: ui.KeyF10})
+	opened := false
+	for _, overlay := range u.Overlays() {
+		if _, ok := overlay.Widget.(*ui.Menu); ok {
+			opened = true
+		}
+	}
+	if !opened {
+		t.Fatal("Shift+F10 did not open the menu when right-click is set to paste")
+	}
+}
+
+func TestClassicMenuBatchLookupDoesNotChangeSelectedOutput(t *testing.T) {
+	s := &session{out: newOutState()}
+	paste1 := &outBlock{id: "paste-1", kind: "paste"}
+	paste2 := &outBlock{id: "paste-2", kind: "paste"}
+	s.out.hist = []*outBlock{paste1, paste2, {id: "cmd", kind: "command"}}
+	if got := menuPasteBlock(s); got != paste2 || s.out.choice != "last-command" {
+		t.Fatal("looking up the last paste changed the current output")
+	}
+	s.out.choice = paste1.id
+	if got := menuPasteBlock(s); got != paste1 {
+		t.Fatal("explicitly selected pastes are not preserved")
+	}
+}

@@ -2,6 +2,7 @@ package terminal
 
 import (
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -220,6 +221,16 @@ func (p *settingsPanel) input() *ui.Box {
 	right := ui.NewSelect(opts("paste", "Paste (copy when text is selected)", "menu", "Show the menu"), in.RightClick, func(v string) { w.setInteraction(func(p *Interaction) { p.RightClick = v }) })
 	ctrlc := ui.NewSelect(opts("copy-selection", "Copy when text is selected", "send", "Always send Ctrl+C"), in.CtrlC, func(v string) { w.setInteraction(func(p *Interaction) { p.CtrlC = v }) })
 	pager := ui.NewSelect(opts("auto", "Auto", "space", "Space", "enter", "Enter"), in.PagerKey, func(v string) { w.setInteraction(func(p *Interaction) { p.PagerKey = v }) })
+	choices := w.contextMenuChoices()
+	menuChoices := ui.VBox(6)
+	menuChoices.Align = ui.AlignStretch
+	for _, item := range terminalMenuEntries {
+		menuChoices.Children = append(menuChoices.Children, ui.NewCheckbox(item.text, slices.Contains(choices, item.id), func(on bool) {
+			w.setContextMenuChoice(item.id, on)
+		}))
+	}
+	menuChoices.Children = append(menuChoices.Children, hint("Mouse and keyboard settings always remains in the menu."))
+
 	b := ui.VBox(12,
 		hint("Auto pager, Auto scroll, Review paste and Include commands are also on the console bar."),
 		cb("Copy selected text automatically", in.CopyOnSelect, func(p *Interaction, v bool) { p.CopyOnSelect = v }),
@@ -230,6 +241,7 @@ func (p *settingsPanel) input() *ui.Box {
 		cb("Automatically advance known More/pager prompts", in.AutoPager, func(p *Interaction, v bool) { p.AutoPager = v }),
 		field("Pager key", pager),
 		hint("Ctrl+Shift+C copies, Ctrl+V and Shift+Insert paste, Ctrl+Shift+F finds, Ctrl+mouse wheel, Ctrl+= and Ctrl+- change the text size and Ctrl+0 resets it."),
+		ui.NewDisclosure("Choose context-menu tools", false, menuChoices),
 	)
 	b.Align = ui.AlignStretch
 	return b
