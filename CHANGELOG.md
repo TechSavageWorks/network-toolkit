@@ -1,3 +1,10 @@
+## 1.21.122 Beta 1 - Pinned discovery progress and filters, Active session row
+
+- Owner report on 1.21.121 (screenshot): "there is a whole row of virtually empty space where the position dropdown is". The native Active session bar stacked its title, buttons and Position as rows; Classic's `.terminal-active-actions` is one wrapping row (gap 4px 8px) with Position at the end of its line (`margin-left:auto`).
+- `ui.Box` wrap rows gain `RowGap`, centre each line's items with `AlignCenter`, and treat a `Spacer` as the following item's `margin-left:auto` (it stays with that item and takes the rest of its line). The Active session bar is now that row (terminal/workspace.go). Check: `TestWrapRowPushesSpacedItemToTheEnd`.
+- Owner report on 1.21.121 (screenshots of a running /24 scan): "the discovery progress bar and filter and controls must stay pinned when scrolling the results ... the whole app needs to match the classic mode exactly". The native discovery workspace sat inside the results panel's one scroll area, so everything scrolled. It now fills the panel like Classic's `.network-results-workspace`: the scan counts and progress are `.network-pinned-status` above it, the filter bar stays over the list, the addresses scroll in the list's own area with the column headings held at its top, and Device details keeps its own scroll. The list position survives the redraws of a running scan (`discoverOffsets`).
+- Every other results list follows `#toolResultsScroll`'s sticky rules: a `DataList` in the results area keeps its tools row (`.data-list-tools`) at the area's top once it scrolls past, painted and clicked over the rows, and its table heading just below it (`thead th` sticky). Checks: `TestDiscoveryKeepsStatusAndFiltersInPlace`, `TestResultListsKeepToolsAndHeadingsAtTheTop`.
+
 ## 1.21.121 Beta 1 - The native interface matches Classic
 
 - Owner request on 1.21.120: "the native app must work and look exactly like the classic. fix it all". Every native page was rendered beside the Classic page (Playwright, both themes, 1280×800) and measured with the page's computed styles.

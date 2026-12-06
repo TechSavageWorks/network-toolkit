@@ -1,3 +1,11 @@
+# v1.21.122 Beta 1 - Pinned discovery progress and filters, Active session row
+
+Network discovery's scan status, filter bar and column headings stay put while the addresses scroll in their own area, and result lists keep their tools row and headings at the top (Classic's sticky rules). The native Terminal's Active session bar is one wrapping row like Classic's, with Position at the end of the line instead of on a row of its own; wrapping rows centre their items and take a separate row gap.
+
+Release channel: `beta` (unchanged).
+
+Known limits: checked with SVG renders in the cloud at the hosted width; the owner's wide window is covered by the layout test.
+
 # v1.21.121 Beta 1 - The native interface matches Classic
 
 Each native page was compared with its Classic page side by side and fixed to Classic's measured fonts, widths, spacing and controls: GDI text at Chrome's weights and advances, Classic table widths with resize handles and Reset widths, Clear buttons in text areas, and page-by-page layout fixes (see CHANGELOG.md).
