@@ -105,8 +105,14 @@ type Shell struct {
 	content *nativeui.Box
 	foot    *nativeui.Box
 	notice  *nativeui.Box
-	status  *nativeui.Label
-	built   map[string]nativeui.Widget
+	// welcome is #uxFirstLaunchWelcome (SetWelcome), shown on Overview and
+	// on the page where it was asked for (welcomeOn).
+	welcome   *nativeui.Box
+	welcomeOn string
+	// closed is the memory-only list of recently closed tabs (closedtabs.go).
+	closed []ClosedTab
+	status *nativeui.Label
+	built  map[string]nativeui.Widget
 	// OnTheme switches light and dark (the host also restyles the title bar).
 	OnTheme func()
 	// OnSettings opens App settings, OnSearch the command search (Ctrl+Shift+P)
@@ -245,7 +251,9 @@ func newShell(e *engine.Client, version string) *Shell {
 	// #appUpdateNotice: an app-wide notice above every page (SetNotice).
 	s.notice = &nativeui.Box{Axis: nativeui.AxisColumn, Align: nativeui.AlignStretch}
 	s.notice.Hidden = true
-	s.content = &nativeui.Box{Node: nativeui.Node{Children: []nativeui.Widget{s.notice, s.heading, s.slot, s.footWrap}, Grow: 1}, Axis: nativeui.AxisColumn, Style: nativeui.Style{Padding: nativeui.Sym(8, 10)}}
+	s.welcome = &nativeui.Box{Axis: nativeui.AxisColumn, Align: nativeui.AlignStretch}
+	s.welcome.Hidden = true
+	s.content = &nativeui.Box{Node: nativeui.Node{Children: []nativeui.Widget{s.welcome, s.notice, s.heading, s.slot, s.footWrap}, Grow: 1}, Axis: nativeui.AxisColumn, Style: nativeui.Style{Padding: nativeui.Sym(8, 10)}}
 	return s
 }
 
@@ -286,6 +294,7 @@ func (s *Shell) Show(id string) {
 	}
 	s.slot.Children = []nativeui.Widget{w}
 	s.heading.actions = s.actions[id]
+	s.syncWelcome()
 	if s.drawer {
 		s.drawer = false
 	}
@@ -318,6 +327,25 @@ func (s *Shell) SetNotice(w nativeui.Widget) {
 		s.notice.Children = []nativeui.Widget{w}
 		s.notice.Style.Padding = nativeui.Insets{Bottom: 12}
 	}
+}
+
+// SetWelcome shows w (the welcome panel) above the page heading, or removes
+// it when w is nil. on is the page it was asked on ("" for the automatic
+// welcome): it shows there and on Overview only (ux-phase5.js sync).
+func (s *Shell) SetWelcome(w nativeui.Widget, on string) {
+	s.welcome.Children = nil
+	s.welcomeOn = on
+	if w != nil {
+		s.welcome.Children = []nativeui.Widget{w}
+	}
+	s.syncWelcome()
+}
+
+// WelcomeShown reports whether a welcome panel is open (on any page).
+func (s *Shell) WelcomeShown() bool { return len(s.welcome.Children) > 0 }
+
+func (s *Shell) syncWelcome() {
+	s.welcome.Hidden = len(s.welcome.Children) == 0 || !(s.Active == "overview" || s.Active == s.welcomeOn)
 }
 
 // SetStatus sets the footer's status text.
@@ -421,6 +449,9 @@ func (s *Shell) Event(x *nativeui.Ctx, e *nativeui.Event) bool {
 			return true
 		case e.Key == nativeui.Key('P') && e.Ctrl() && e.Shift() && s.OnSearch != nil:
 			s.OnSearch()
+			return true
+		case e.Key == nativeui.Key('T') && e.Ctrl() && e.Shift() && !e.Alt():
+			s.ReopenClosed()
 			return true
 		}
 	}

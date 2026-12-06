@@ -48,9 +48,11 @@ type Editor struct {
 	size     *ui.Label
 
 	// Preferences (editorPreferences).
-	wordWrap     bool
-	highlight    bool
-	askOnClose   bool
+	wordWrap   bool
+	highlight  bool
+	askOnClose bool
+	// onClosed records a tab the user closed (Reopen recently closed tab).
+	onClosed     func(path string)
 	paletteName  string
 	prefs        PrefStore
 	customColors map[string]string
@@ -576,8 +578,17 @@ func (e *Editor) drop(d *Document) {
 // closeDoc closes a tab, asking first when it has unsaved changes.
 func (e *Editor) closeDoc(d *Document) {
 	if d.Dirty() && e.askOnClose {
-		e.ask(askOptions{title: "Close file", message: "Discard unsaved changes to " + d.Name() + "?", accept: "Discard and close", danger: true}, func(string) { e.drop(d) })
+		e.ask(askOptions{title: "Close file", message: "Discard unsaved changes to " + d.Name() + "?", accept: "Discard and close", danger: true}, func(string) { e.closed(d) })
 		return
+	}
+	e.closed(d)
+}
+
+// closed drops a tab the user closed, remembering a saved local file
+// (rememberClosedDocument in file-editor.js).
+func (e *Editor) closed(d *Document) {
+	if e.onClosed != nil && !d.Dirty() && !d.saveFailed && !d.Loading && !d.Untitled && d.Source == "Local computer" && (d.Kind == "local" || d.Kind == "localDraft") {
+		e.onClosed(d.Path)
 	}
 	e.drop(d)
 }
@@ -592,7 +603,7 @@ func (e *Editor) CloseAll() {
 	}
 	closeAll := func(string) {
 		for len(e.docs) > 0 {
-			e.drop(e.docs[0])
+			e.closed(e.docs[0])
 		}
 	}
 	if dirty > 0 && e.askOnClose {

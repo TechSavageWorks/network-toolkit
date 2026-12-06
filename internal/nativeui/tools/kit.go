@@ -64,6 +64,7 @@ func envOf(s *app.Shell) *env {
 		s.OnHelp = func() { e.openPalette("help") }
 	}
 	e.startUpdates()
+	e.startWelcome()
 	return e
 }
 

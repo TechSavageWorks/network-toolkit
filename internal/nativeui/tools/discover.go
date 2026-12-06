@@ -1253,6 +1253,25 @@ func (w *discoverWorkspace) build() {
 		{ID: "time", Name: "Recorded (" + timeZoneLabel() + ")", Type: "date", Mono: true, Value: func(r any) any { return recordedTime(r.(*discoverRow).o) },
 			Text: func(r any) string { return timeCell(recordedTime(r.(*discoverRow).o), true) }},
 	}
+	// value-copy.js gives every value cell its copy control, the address
+	// (beside its device icon) and the response included.
+	for i := range cols {
+		c := cols[i]
+		if c.ID == "time" {
+			continue
+		}
+		cols[i].Copy = func(row any) string {
+			t := c.text(row)
+			if c.Pill != nil {
+				_, t = c.Pill(row)
+			}
+			if valueCopyable(c.Name, t) {
+				return t
+			}
+			return ""
+		}
+		cols[i].CopyAtEnd = true
+	}
 	visible := e.discoverColumns()
 	var shown []ListCol
 	for _, c := range cols {
@@ -1702,7 +1721,7 @@ func (w *discoverWorkspace) toolbar(f listPref) ui.Widget {
 		w.refresh()
 	})
 	reset.Label = "Reset filters, sorting and address view"
-	tools := ui.HBox(6, seg, colBtn, reset)
+	tools := ui.HBox(6, seg, w.savedFilters(), colBtn, reset)
 	tools.Align, tools.Wrap = ui.AlignCenter, true
 	bar := ui.VBox(10, filters, tools)
 	bar.Align = ui.AlignStretch

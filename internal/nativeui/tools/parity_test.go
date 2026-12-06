@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -50,6 +51,15 @@ func parityRoutes() map[string]any {
 	} {
 		r[k] = v
 	}
+	// Classic's side always runs with the first-launch welcome seen.
+	st := map[string]any{}
+	if old, ok := r["/api/state"].(map[string]any); ok {
+		for k, v := range old {
+			st[k] = v
+		}
+	}
+	st["firstLaunchWelcomeSeen"] = true
+	r["/api/state"] = st
 	return r
 }
 
@@ -99,6 +109,8 @@ func paritySpecs(t *testing.T) []paritySpec {
 			}})
 	}
 	specs = append(specs,
+		paritySpec{Name: "welcome", Page: "overview", Routes: parityRoutes(),
+			Classic: `NetworkToolkitPhase5.open(true)`, native: func(h *harness, e *env) { e.openWelcome(true) }},
 		paritySpec{Name: "dialog-status-colors", Page: "ping", Routes: parityRoutes(),
 			Classic: `openDiagnosticColorSettings()`, native: func(h *harness, e *env) { e.diagnosticColors() }},
 		paritySpec{Name: "dialog-customize", Page: "overview", Routes: parityRoutes(),
@@ -180,12 +192,12 @@ func TestParityScreens(t *testing.T) {
 				h := newSVGHarness(t, parityEngine(t, s.Routes))
 				h.ui.SetTheme(th)
 				e := envOf(h.shell)
-				if s.native != nil && s.Name[:8] == "results-" {
+				if s.native != nil && strings.HasPrefix(s.Name, "results-") {
 					s.native(h, e)
 				}
 				h.shell.Show(s.Page)
 				h.settle(600 * time.Millisecond)
-				if s.native != nil && s.Name[:8] != "results-" {
+				if s.native != nil && !strings.HasPrefix(s.Name, "results-") {
 					s.native(h, e)
 					h.settle(400 * time.Millisecond)
 				}

@@ -14,6 +14,7 @@ on:
       - scripts/parity-shots.browser.cjs
       - internal/nativeui/tools/parity_test.go
       - internal/nativeui/win32/textwidth_windows_test.go
+      - scripts/parity-text-widths.browser.cjs
 
 permissions:
   contents: read
@@ -53,6 +54,12 @@ jobs:
         run: |
           npm install --prefix "$RUNNER_TEMP/ntk-parity" --no-audit --no-fund playwright@1.62.1
           node "$RUNNER_TEMP/ntk-parity/node_modules/playwright/cli.js" install chromium
+      - name: Measure the same text in Chromium
+        continue-on-error: true
+        shell: bash
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-parity/node_modules/playwright
+        run: node scripts/parity-text-widths.browser.cjs
       - name: Draw the Classic screens and the side-by-side images
         shell: bash
         env:

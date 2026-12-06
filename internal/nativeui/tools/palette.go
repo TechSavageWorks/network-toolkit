@@ -107,9 +107,14 @@ func (e *env) paletteCatalog() []app.Command {
 		}})
 	}
 	out = append(out,
-		app.Command{Label: "Keyboard shortcuts and help", Group: "Application", Shortcut: "F1", Run: func() { e.openPalette("help") }},
+		app.Command{Label: "Keyboard shortcuts and help", Group: "Application", Shortcut: "F1", Run: func() { e.openPalette("help") }})
+	if e.shell.OnWelcome != nil {
+		out = append(out, app.Command{Label: "Welcome and quick starts", Group: "Application", Keywords: "getting started first run guide", Run: e.shell.OnWelcome})
+	}
+	out = append(out,
 		app.Command{Label: "Search tools and commands", Group: "Application", Shortcut: "Ctrl+Shift+P", Run: func() { e.openPalette("commands") }},
 		app.Command{Label: "App settings", Group: "Application", Run: func() { e.openAppSettings("") }},
+		app.Command{Label: "Reopen recently closed tab", Group: "Application", Shortcut: "Ctrl+Shift+T", Run: func() { e.shell.ReopenClosed() }},
 		app.Command{Label: "Update settings / Check for updates", Group: "Application", Keywords: "update manually", Run: func() { e.openAppSettings("updates") }},
 		app.Command{Label: "Switch light/dark theme", Group: "Application", Run: func() {
 			if e.shell.OnTheme != nil {

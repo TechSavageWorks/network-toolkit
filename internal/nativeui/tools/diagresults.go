@@ -1303,7 +1303,7 @@ func (e *env) resultListConfig(jd *jobData, name string, cols []ListCol, rowsOf 
 		Columns: cols, Rows: rf.rows, DefaultSort: defSort, DefaultDesc: desc, NoTools: noToolbar,
 		Search:  func(r any) string { b, _ := json.Marshal(r); return string(b) },
 		Results: true, Tone: func(r any) string { return rowSeverity(r, tool) },
-		Extra: rf.matches, OnReset: rf.clear}
+		Extra: rf.matches, OnReset: rf.clear, Saved: true, AfterFilter: rf.changed}
 	if !noToolbar {
 		rf.sel = ui.NewSelect(nil, "all", func(v string) {
 			p := e.resultFilter(view)

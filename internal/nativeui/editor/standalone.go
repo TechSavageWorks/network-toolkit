@@ -22,6 +22,7 @@ func init() {
 		e := NewEditor(EngineBackend{Client: s.Engine}, s.Post)
 		e.UsePreferences(appstate.Of(s.Engine, appstate.Poster(s.Post)).State)
 		editors[s] = e
+		e.onClosed = func(path string) { s.RecordClosed(closedEditorLocal, path) }
 		e.attachFiles(s, false)
 		e.StartSession(s)
 		e.hookShell(s)
