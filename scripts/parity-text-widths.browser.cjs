@@ -19,5 +19,13 @@ const cases = [
     return `${size} ${weight} "${text}": ${span.getBoundingClientRect().width.toFixed(2)}`;
   }), cases);
   console.log(out.join('\n'));
+  // Scroll bar sizes: thin and normal bars, and a stable gutter without overflow.
+  await page.setContent('<div id=t style="width:200px;height:100px;overflow:auto;scrollbar-width:thin"><div style="height:400px"></div></div>' +
+    '<div id=n style="width:200px;height:100px;overflow:auto"><div style="height:400px"></div></div>' +
+    '<div id=g style="width:200px;height:100px;overflow:auto;scrollbar-width:thin;scrollbar-gutter:stable"><div style="height:40px"></div></div>');
+  console.log(await page.evaluate(() => ['t', 'n', 'g'].map(id => {
+    const e = document.getElementById(id);
+    return {thin: 'thin bar', n: 'normal bar', g: 'thin stable gutter, no overflow'}[id] + ': ' + (e.offsetWidth - e.clientWidth);
+  }).join('\n')));
   await browser.close();
 })().catch(e => { console.error(e); process.exit(1); });

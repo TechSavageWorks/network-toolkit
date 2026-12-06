@@ -51,6 +51,8 @@ type ListCol struct {
 	// CopyAtEnd puts that button at the cell's right edge (value-copy.js on
 	// a td: 22 px, top 6, right 3, the text 28 px short of the edge).
 	CopyAtEnd bool
+	// Sub is a text cell's faint second line (.identity-source), "" for none.
+	Sub func(row any) string
 	// Glyph draws a plain 18 px icon 6 px before the text (.row.gap6 with
 	// an icon); Bold shows the text as <strong>.
 	Glyph func(row any) string
@@ -125,6 +127,10 @@ type ListConfig struct {
 	Extra func(row any) bool
 	// OnReset runs when Reset is pressed (clearing the result filters).
 	OnReset func()
+	// CellPadV and HeadPadV override the cells' and heading's top and
+	// bottom padding (.network-table td and th: 7 px); MinCellH is the
+	// tallest fixed content of a row (the discovery address button, 29 px).
+	CellPadV, HeadPadV, MinCellH float64
 	// Saved shows the Saved filters button of a job's result list
 	// (resultControl); AfterFilter runs after one was loaded.
 	Saved       bool
@@ -885,6 +891,9 @@ func (t *listTable) pad() float64 {
 
 // vpad is a cell's top and bottom padding; headV the heading's.
 func (t *listTable) vpad() float64 {
+	if v := t.list.cfg.CellPadV; v > 0 {
+		return v
+	}
 	if t.list.cfg.Graph {
 		return 3
 	}
@@ -892,6 +901,9 @@ func (t *listTable) vpad() float64 {
 }
 
 func (t *listTable) headV() float64 {
+	if v := t.list.cfg.HeadPadV; v > 0 {
+		return v
+	}
 	if t.list.cfg.Graph {
 		return 5
 	}
@@ -926,7 +938,8 @@ func (t *listTable) headPad() (float64, float64) {
 // copyW is what a cell's copy button takes from its text.
 func copyW(c ListCol) float64 {
 	if c.CopyAtEnd {
-		return 22
+		// .value-copy-cell: padding-right 30 px instead of 6.
+		return 24
 	}
 	return listCopyW
 }
@@ -956,6 +969,11 @@ func (t *listTable) cellWidth(x *ui.Ctx, c ListCol, row any) float64 {
 		return w
 	}
 	w := x.Measure(cellFont(x, c), c.text(row)).W
+	if c.Sub != nil {
+		if sub := c.Sub(row); sub != "" {
+			w = math.Max(w, math.Min(180, x.Measure(x.Theme.SansFont(9, ui.WeightNormal), sub).W))
+		}
+	}
 	if c.Icon != nil {
 		w += listIconW
 	}
@@ -1078,6 +1096,33 @@ func (t *listTable) cellLines(x *ui.Ctx, ci int, row any) []string {
 	return wrapAnywhere(x, f, c.text(row), w+0.5)
 }
 
+// subLines are a text cell's second line (.identity-source: 9 px, faint,
+// 3 px below the value, at most 180 px wide) wrapped to its column.
+func (t *listTable) subLines(x *ui.Ctx, ci int, row any) []string {
+	c := t.cols()[ci]
+	if c.Sub == nil {
+		return nil
+	}
+	s := c.Sub(row)
+	if s == "" {
+		return nil
+	}
+	w := t.widths[ci] - 2*t.pad()
+	if c.Copy != nil && c.Copy(row) != "" {
+		w -= copyW(c)
+	}
+	return wrapAnywhere(x, x.Theme.SansFont(9, ui.WeightNormal), s, math.Min(w, 180)+0.5)
+}
+
+const subLineH = 13.5
+
+func (t *listTable) subH(x *ui.Ctx, ci int, row any) float64 {
+	if n := len(t.subLines(x, ci, row)); n > 0 {
+		return 3 + float64(n)*subLineH
+	}
+	return 0
+}
+
 // noteLines are a Pill cell's notes wrapped to its column.
 func (t *listTable) noteLines(x *ui.Ctx, ci int, row any) []string {
 	c := t.cols()[ci]
@@ -1148,7 +1193,7 @@ func wrapAnywhere(x *ui.Ctx, f ui.Font, s string, w float64) []string {
 
 func (t *listTable) rowHeight(c []ListCol) float64 {
 	v := 2 * t.vpad()
-	h := 16.5 + v
+	h := math.Max(16.5, t.list.cfg.MinCellH) + v
 	for _, col := range c {
 		if col.Button != nil {
 			h = math.Max(h, 29+v)
@@ -1224,7 +1269,7 @@ func (t *listTable) heights(x *ui.Ctx) []float64 {
 		h := base
 		for ci, c := range t.cols() {
 			if c.Pill == nil && c.Button == nil && c.Check == nil {
-				h = math.Max(h, float64(len(t.cellLines(x, ci, row)))*lineH(c)+2*t.vpad())
+				h = math.Max(h, float64(len(t.cellLines(x, ci, row)))*lineH(c)+t.subH(x, ci, row)+2*t.vpad())
 			}
 			if c.Menu != nil && c.Button != nil && t.fixed() {
 				bt, _ := c.Button(row)
@@ -1391,8 +1436,17 @@ func (t *listTable) Paint(x *ui.Ctx, c ui.Canvas) {
 					drawIcon(c, col.Glyph(row), ui.Rect{X: cell.X, Y: cell.Y + (lh-18)/2, W: 18, H: 18}, th.Text)
 					tx += listGlyphW
 				}
-				for li, s := range t.cellLines(x, i, row) {
+				lines := t.cellLines(x, i, row)
+				for li, s := range lines {
 					c.Text(font, tone, tx, cell.Y+pad+float64(li)*lh, s)
+				}
+				if subs := t.subLines(x, i, row); len(subs) > 0 {
+					sf := th.SansFont(9, ui.WeightNormal)
+					sy := cell.Y + float64(len(lines))*lh + 3
+					sp := (subLineH - c.MeasureText(sf, "Ag").H) / 2
+					for li, s := range subs {
+						c.Text(sf, th.Faint, tx, sy+sp+float64(li)*subLineH, s)
+					}
 				}
 				if col.Copy != nil && col.Copy(row) != "" {
 					br := t.copyRect(x, ri, i)
