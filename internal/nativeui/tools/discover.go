@@ -1340,6 +1340,8 @@ func (w *discoverWorkspace) build() {
 	body.Style.Padding = ui.Insets{Top: 8, Right: 13, Bottom: 12, Left: 13}
 	w.rows = ui.NewScroll(body)
 	w.rows.Grow = 1
+	// #toolResultsScroll: a thin bar's stable gutter.
+	w.rows.Gutter = true
 	w.rows.Offset = discoverOffsets[w.run]
 	w.list.stick = w.rows
 	bar := ui.VBox(0, w.toolbar(f))

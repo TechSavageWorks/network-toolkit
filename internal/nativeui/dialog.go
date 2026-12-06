@@ -51,6 +51,8 @@ func NewDialog(title string, body Widget, foot ...Widget) *Dialog {
 	d.close = NewIconButton("close", "Close", func() { d.Close() })
 	d.close.Size, d.close.Radius = 34, 6
 	d.body = NewScroll(&Box{Node: Node{Children: []Widget{body}}, Axis: AxisColumn, Style: Style{Padding: Uniform(20)}})
+	// .modal-body keeps the default (15 px) scroll bar, without a gutter.
+	d.body.BarW = 15
 	d.foot = &Box{Node: Node{Children: append([]Widget{Spacer()}, foot...)}, Axis: AxisRow, Gap: 8, Align: AlignCenter, Style: Style{Padding: Sym(14, 20)}}
 	d.Children = []Widget{d.close, d.body, d.foot}
 	return d
