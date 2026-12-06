@@ -191,7 +191,7 @@ jobs:
         env:
           GOTOOLCHAIN: local
           NETWORK_TOOLKIT_NATIVE_MAIN_TEST: '1'
-        run: go test -mod=vendor ./cmd/network-toolkit -run '^TestNativeMainWindow$' -count=1 -timeout=8m -v
+        run: go test -mod=vendor ./cmd/network-toolkit -run '^TestNativeMainWindow(Closes)?$|^TestNativeStandaloneEditorCloses$' -count=1 -timeout=8m -v
       - name: Draw and measure native text (fonts and widths as the Classic page)
         env:
           GOTOOLCHAIN: local
@@ -878,7 +878,7 @@ jobs:
           NETWORK_TOOLKIT_NATIVE_MAIN_TEST: '1'
         run: |
           go test -mod=vendor ./internal/nativeui/... -count=1
-          go test -mod=vendor ./cmd/network-toolkit -run '^TestNative(MainWindow|StandaloneEditorWindow|StandaloneTerminal)$' -count=1 -timeout=12m -v
+          go test -mod=vendor ./cmd/network-toolkit -run '^TestNative(MainWindow|MainWindowCloses|StandaloneEditorWindow|StandaloneEditorCloses|StandaloneTerminal)$' -count=1 -timeout=12m -v
       - name: Verify the WebView2 installer signature check against Windows' own answers
         env:
           GOTOOLCHAIN: local

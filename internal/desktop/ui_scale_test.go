@@ -115,3 +115,21 @@ func TestUIZoom(t *testing.T) {
 		}
 	}
 }
+
+func TestStepUIScaleChoiceMovesOneSettingChoice(t *testing.T) {
+	for _, c := range []struct {
+		current float64
+		up      bool
+		want    string
+	}{
+		{1, true, "110"}, {1, false, "90"}, {1.25, true, "125"}, {0.5, false, "50"},
+		{0.85, true, "90"}, {0.85, false, "80"}, {0.62, false, "60"}, {0, true, "110"}, {1.5, false, "125"},
+	} {
+		if got := StepUIScaleChoice(c.current, c.up); got != c.want {
+			t.Errorf("StepUIScaleChoice(%v, %v) = %q, want %q", c.current, c.up, got, c.want)
+		}
+		if ParseUIScaleChoice(StepUIScaleChoice(c.current, c.up)) == 0 {
+			t.Errorf("step from %v is not a usable choice", c.current)
+		}
+	}
+}

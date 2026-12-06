@@ -1,0 +1,11 @@
+Network Toolkit 1.21.128
+
+## What's New
+
+- Closing the app works again in the new interface. Clicking X (or Close window on the taskbar) used to make the window flash and jump back, so the app never closed and a switch to Classic never took effect.
+
+## Additional Details
+
+- The native window now saves your settings and asks the app to stop, as the Classic window always did. Before, any open Text Editor file was treated as left behind, and the window reopened to give it back.
+- Open files with unsaved changes are kept for next time as before, and a window that cannot close yet says why.
+- Saved targets, connection profiles, credential vault, macros, unsaved documents, sessions and settings are kept.

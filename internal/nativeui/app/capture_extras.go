@@ -488,6 +488,9 @@ func (m *detailMap) Event(x *ui.Ctx, e *ui.Event) bool {
 	lh := m.lineHeight()
 	switch e.Kind {
 	case ui.MouseWheel:
+		if e.Ctrl() {
+			return false // Ctrl+wheel is the Interface size
+		}
 		// The wheel looks around without moving the list.
 		m.own = true
 		m.top = math.Max(0, math.Min(m.top-e.Wheel*3*(12/lh+1), math.Max(0, float64(m.v.total)-m.Bounds.H/lh)))

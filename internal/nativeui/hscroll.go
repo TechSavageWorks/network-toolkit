@@ -75,6 +75,9 @@ func (s *HScroll) ScrollToShow(x *Ctx, w Widget) {
 func (s *HScroll) Event(x *Ctx, e *Event) bool {
 	switch e.Kind {
 	case MouseWheel:
+		if e.Ctrl() {
+			return false // Ctrl+wheel is the Interface size
+		}
 		if s.max() == 0 {
 			return false
 		}

@@ -118,6 +118,10 @@ type UI struct {
 	Zoom float64
 	// Shortcut sees every key before the focused control (app shortcuts).
 	Shortcut func(x *Ctx, e *Event) bool
+	// CtrlWheel gets a Ctrl+wheel that no control under the pointer took
+	// (the Terminal and the Text Editor zoom their own text with it), as a
+	// browser zooms the page with it (the Interface size).
+	CtrlWheel func(x *Ctx, e *Event)
 
 	tooltip      string
 	tooltipAt    Point
@@ -322,8 +326,13 @@ func (u *UI) Dispatch(e *Event) {
 		}
 		x.Invalidate()
 	case MouseWheel:
+		taken := false
 		if t := u.hit(e.Pos); t != nil {
-			u.bubble(t, e)
+			taken = u.bubble(t, e)
+			x.Invalidate()
+		}
+		if !taken && e.Ctrl() && u.CtrlWheel != nil {
+			u.CtrlWheel(x, e)
 			x.Invalidate()
 		}
 	case KeyDown, Char, KeyUp:

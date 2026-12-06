@@ -1,3 +1,14 @@
+## 1.21.128 Beta 1 - Closing the native window ends the app
+
+- Owner reports on 1.21.117 and later ("can't close the app. changed it to classic … and it won't close now"; "trying to close from taskbar or the X just flashes the screen and causes it to reposition"): the native main window and standalone apps destroyed their window without `/api/shutdown`, so `setHomePresent(false)` kept every home-owned editor document as recovered (`m.recovery`) and `runPrimaryLifecycle` reopened the window at once. The process never ended, so a change of `interfaceMode` never applied either.
+- Fix: `nativePrimaryClose` (native_close.go) runs after `Shell.CanClose`: it flushes the settings and posts `/api/shutdown` (as `closeApp()` in web/index.html), and the window closes only once the engine agreed; a refusal or a failed save is shown and the window stays open (a second close after a failed save closes anyway). Detached windows are unchanged.
+- Checks: `TestNativeStandaloneEditorCloses` (fails without the fix on GitHub's Windows runner) and `TestNativeMainWindowCloses` in the quick gate, `TestNativePrimaryClose*`.
+## 1.21.127 Beta 1 - Ctrl+wheel changes the interface size in the native window
+
+- Owner request on 1.21.126: keep the WebView2 window's Ctrl+scroll zoom in the native interface, separate from the Terminal's own Ctrl+scroll text size.
+- `UI.CtrlWheel` (internal/nativeui/ui.go) gets a Ctrl+wheel that no control under the pointer took. The Terminal and the Text Editor keep zooming their own text; scroll areas, lists, tables, text areas, tab strips, the packet list and graph, the transfer list, the subnet panel and the editor's Find panels no longer scroll on Ctrl+wheel (a browser never does).
+- The native window (`runNativeShell`) steps the shared `uiScale` one setting choice per notch (`desktop.StepUIScaleChoice`: 50 to 125, from the zoom in use, so Automatic starts from what it chose), saves it and applies it at once; touchpad deltas add up to a notch. `NETWORK_TOOLKIT_UI_SCALE` still fixes the size. Ctrl+= / Ctrl+- / Ctrl+0 are not added (the Terminal sends them to the device).
+- Checks: `TestCtrlWheelReachesTheWindowUnlessAControlZoomsItsText`, `TestStepUIScaleChoiceMovesOneSettingChoice`.
 ## 1.21.126 Beta 1 - Steady colors for switch sessions while scrolling
 
 - Owner report on v1.21.124 ("the colors do not stay consistently", native Text Editor, a ProCurve `sh int brie` table): rows were colored as output in one scroll position and as plain configuration in another. The native editor paints a window of the lines in view (`syntaxSpans`, 8 above and 12 below), and so does the classic disk-backed view (`paintSyntax`); a window that started inside a table lost the show command that put the lexer in output mode.
