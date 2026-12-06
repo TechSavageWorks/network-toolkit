@@ -1,3 +1,11 @@
+# v1.21.131 Beta 1 - The window remembers its size and position
+
+The native window reopens at its last size and position (maximized when it was) after a restart or update, sharing Classic's `Network_Toolkit.window.json`; Send to Text Editor names documents after the terminal and content. See CHANGELOG.md.
+
+Release channel: `beta` (unchanged).
+
+Known limits: checked with a real Win32 window in hosted CI, not yet on the owner's machine.
+
 # v1.21.130 Beta 1 - Smooth update progress in the native interface
 
 The native update progress bar slides smoothly and keeps moving while the update installs, and the update notice's buttons sit at the right as in Classic. See CHANGELOG.md.

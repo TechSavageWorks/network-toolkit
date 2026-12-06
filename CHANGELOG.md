@@ -1,3 +1,8 @@
+## 1.21.131 Beta 1 - The window remembers its size and position
+
+- Owner report on 1.21.130: "after every restart and update, it forgets its window size and position". The native window (default since 1.21.117) never saved its frame and always opened at 1280×800 where Windows chose. It now reads and writes `Network_Toolkit.window.json` of its data folder, the file the WebView2 window keeps (`desktop.LoadWindowPlacement`/`SaveWindowPlacement`, fitted with `fitWindowBounds`), opens maximized when it was, and saves on the end of a move or resize, on maximize and restore, on `WM_QUERYENDSESSION` and on close (`win32.Options.Placement`/`OnPlacement`). Main window, standalone apps and detached windows, each in its own folder as in Classic.
+- Text sent from the Terminal to the Text Editor gets a name from the terminal and its content (#307).
+- Checks: `TestWindowOpensAtItsPlacementAndReportsIt`, `TestWindowPlacementRoundTripsThroughTheSharedFile`.
 ## 1.21.130 Beta 1 - Smooth update progress in the native interface
 
 - Owner report on 1.21.129 ("the updater visuals are glitchy in the native app"; "the see what's new used to be on the far right"): each drawing of the native update progress bar had its own animation clock, and the notice, install dialog and App settings rebuild it every 300-400 ms, so the indeterminate segment jumped back to the start and stopped once `busy` ended (phase `restarting`). The clock (`animStart`, per phase) and one repaint timer (`tick`) now belong to the updater; the segment is cut to the track; the bar is Classic's 9 px `<progress>` with 11 px labels and 10 px margins.
