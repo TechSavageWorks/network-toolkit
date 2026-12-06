@@ -1,3 +1,11 @@
+# v1.21.134 Beta 1 - Cards, notices and spacing match Classic
+
+Native cards and notices count their border, heading buttons are 32 px, Public IP, IP configuration, the Overview target card and the File Transfer server activity panel use Classic's spacing and limits. See CHANGELOG.md.
+
+Release channel: `beta` (unchanged).
+
+Known limits: table column widths in the parity screens differ on Linux because text widths are estimated there; compare on Windows.
+
 # v1.21.133 Beta 1 - Updates name the documents a restart would lose
 
 Installing an update no longer refuses because Text Editor documents are open when the session keeps them; only documents that would lose unsaved changes (or are still opening or saving) block it, by name, in the install prompt and the error. Both interfaces. See CHANGELOG.md.

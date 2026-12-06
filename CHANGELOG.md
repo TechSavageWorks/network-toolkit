@@ -1,3 +1,13 @@
+## 1.21.134 Beta 1 - Cards, notices and spacing match Classic
+
+- Coordinator for the owner ("continue the parity pass"), measured against the Classic page's computed boxes (`NTK_PARITY_DUMP=1` now writes each native widget's bounds beside the parity screens).
+- Borders: `card`, `infoCard` and `noticeW` count the 1 px border inside the box (`withBorder`), as CSS does; they were 2 px short. `TestCardsCountTheirBorder`.
+- Page heading buttons (Overview, Saved targets, Reports, Subnet) are 32 px like `.btn`.
+- Public IP card: heading centred in its row (`Grid.Center`), 25 px copy buttons with 13 px icons (`IconButton.IconSize`), the error line's 2 px margin; in IP configuration it uses `#ipConfigurationScroll .public-ip-panel` (10px 12px on the input colour). Its 14 px bottom margin collapses with the next section's on Overview.
+- IP configuration panel: the page's 10px 11px scroll padding, the panel border inside it, the snapshot line at 18 px running straight into what follows.
+- Overview target card: 9 px above the source control, a 32 px select, 6 px under the label.
+- File Transfer server: `activityBounds` of transfer-server.js (190 px for the shared files, 180 px minimum; `TestServerActivityBoundsMatchThePage`), and the `.transfer-activity-splitter` look (8 px box with a 44 px grip).
+
 ## 1.21.133 Beta 1 - Updates name the documents a restart would lose
 
 - Owner request on 1.21.130 ("there is no indicator … in the update prompt of what is open and preventing update. also, if documents are already stored automatically for next reload, this is not explicitly necessary"; then "match classic … or specifically what i just specified"): installing refused while any Text Editor document was open (Classic `editorInstallBlockReason`: `documents.size`; native `installBlock`: `len(e.docs)`), and the prompt only said "Save your work before restarting".
