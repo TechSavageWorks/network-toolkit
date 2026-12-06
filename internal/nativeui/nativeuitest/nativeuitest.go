@@ -108,7 +108,10 @@ func (s *SVGCanvas) PopClip() {
 // Host is a ui.Host for tests: no window, an in-memory clipboard, and timers
 // that never fire unless Timers is set (then After queues them for Fire).
 type Host struct {
-	C    *SVGCanvas
+	C *SVGCanvas
+	// M measures text instead of C when set (the window's own GDI text on
+	// Windows with NTK_PREVIEW_GDI, so layouts use real widths).
+	M    ui.Canvas
 	Clip string
 	// Timers keeps After callbacks in Pending instead of dropping them.
 	Timers  bool
@@ -116,7 +119,20 @@ type Host struct {
 }
 
 // NewHost makes a host with its own SVG canvas for measuring.
-func NewHost() *Host { return &Host{C: &SVGCanvas{}} }
+func NewHost() *Host {
+	h := &Host{C: &SVGCanvas{}}
+	if realMeasurer != nil {
+		h.M = realMeasurer()
+	}
+	return h
+}
+
+// realMeasurer and realRender are set by the platform when previews should
+// use the window's own drawing code (nativeuitest_windows.go).
+var (
+	realMeasurer func() ui.Canvas
+	realRender   func(u *ui.UI, size ui.Size) ([]byte, error)
+)
 
 // Fire runs the pending timers once.
 func (h *Host) Fire() {
@@ -138,7 +154,12 @@ func (h *Host) After(_ time.Duration, f func()) func() {
 	h.Pending = append(h.Pending, f)
 	return func() {}
 }
-func (h *Host) Measurer() ui.Canvas { return h.C }
+func (h *Host) Measurer() ui.Canvas {
+	if h.M != nil {
+		return h.M
+	}
+	return h.C
+}
 func (h *Host) Close()              {}
 
 // LoadIcons loads the icon paths of web/index.html, found from the test's
@@ -163,10 +184,21 @@ func LoadIcons(t testing.TB) {
 	}
 }
 
-// Render paints u to <NTK_PREVIEW>/<name>.svg when NTK_PREVIEW names a folder.
+// Render paints u to <NTK_PREVIEW>/<name>.svg when NTK_PREVIEW names a folder
+// (<name>.png drawn by the window's own code on Windows with NTK_PREVIEW_GDI).
 func Render(t testing.TB, u *ui.UI, size ui.Size, name string) {
 	dir := os.Getenv("NTK_PREVIEW")
 	if dir == "" {
+		return
+	}
+	if realRender != nil {
+		data, err := realRender(u, size)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name+".png"), data, 0644); err != nil {
+			t.Fatal(err)
+		}
 		return
 	}
 	svg := SVG(u, size)

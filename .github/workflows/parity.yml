@@ -1,0 +1,60 @@
+name: Native and Classic parity
+
+# Draws every page, results view, App settings section and dialog twice on
+# Windows, from the same engine answers: the native interface with the
+# window's own GDI+/GDI drawing code (TestParityScreens, NTK_PREVIEW_GDI) and
+# the Classic page in Chromium with Windows' fonts. Uploads both and
+# side-by-side images (native left, Classic right) for review. Runs on demand
+# and when the parity check itself changes; synthetic data only.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/parity.yml
+      - scripts/parity-shots.browser.cjs
+      - internal/nativeui/tools/parity_test.go
+
+permissions:
+  contents: read
+
+concurrency:
+  group: parity-${{ github.event_name }}-${{ (github.ref == 'refs/heads/main' && github.run_id) || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  parity:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Draw the native screens with the window's drawing code
+        shell: bash
+        env:
+          GOTOOLCHAIN: local
+          NTK_PREVIEW_GDI: '1'
+        run: |
+          mkdir -p "$RUNNER_TEMP/parity/native"
+          NTK_PARITY="$RUNNER_TEMP/parity/native" go test -mod=vendor ./internal/nativeui/tools -run '^TestParityScreens$' -count=1 -timeout=20m
+      - name: Install Playwright
+        shell: bash
+        run: |
+          npm install --prefix "$RUNNER_TEMP/ntk-parity" --no-audit --no-fund playwright@1.62.1
+          node "$RUNNER_TEMP/ntk-parity/node_modules/playwright/cli.js" install chromium
+      - name: Draw the Classic screens and the side-by-side images
+        shell: bash
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-parity/node_modules/playwright
+        run: node scripts/parity-shots.browser.cjs "$RUNNER_TEMP/parity/native" "$RUNNER_TEMP/parity/classic" "$RUNNER_TEMP/parity/side-by-side"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: parity-screens
+          path: ${{ runner.temp }}/parity
+          if-no-files-found: error
+          retention-days: 14

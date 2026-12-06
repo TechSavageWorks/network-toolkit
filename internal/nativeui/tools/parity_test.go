@@ -1,0 +1,196 @@
+package tools
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+
+	ui "networktoolkit/internal/nativeui"
+	"networktoolkit/internal/nativeui/engine"
+	"networktoolkit/internal/nativeui/nativeuitest"
+)
+
+// paritySpec is one screen drawn by both interfaces from the same engine
+// answers: the native one here, the Classic page by
+// scripts/parity-shots.browser.cjs from parity-fixtures.json.
+type paritySpec struct {
+	Name    string         `json:"name"`
+	Page    string         `json:"page"`
+	Routes  map[string]any `json:"routes"`
+	Classic string         `json:"classic,omitempty"` // script the Classic page runs after opening Page
+	native  func(h *harness, e *env)
+	cleanup func()
+}
+
+func parityRoutes() map[string]any {
+	r := settingsRoutes()
+	for k, v := range map[string]any{
+		"/api/status":                     map[string]any{"version": "1.21.120", "os": "windows", "arch": "amd64", "portable": true},
+		"/api/terminals":                  map[string]any{"sessions": []any{}},
+		"/api/remote-browser":             map[string]any{"sessions": []any{}},
+		"/api/terminal-views":             map[string]any{"available": false, "views": []any{}, "owners": map[string]any{}},
+		"/api/terminal-window/requests":   map[string]any{"requests": []any{}, "after": 0},
+		"/api/editor-views":               map[string]any{"available": true, "ownerInstanceId": "x", "views": []any{}, "incoming": []any{}, "outgoing": []any{}, "owned": map[string]any{}, "recovery": []any{}},
+		"/api/editor-views/current":       map[string]any{"available": true, "ownerInstanceId": "x", "views": []any{}, "incoming": []any{}, "outgoing": []any{}, "owned": map[string]any{}, "recovery": []any{}},
+		"/api/credentials":                map[string]any{"entries": []any{}, "vault": map[string]any{"available": false, "state": "unavailable"}},
+		"/api/credential-vault":           map[string]any{"available": false, "state": "unavailable"},
+		"/api/packet-captures":            map[string]any{"captures": []any{}},
+		"/api/packet-captures/interfaces": map[string]any{"interfaces": []any{map[string]any{"id": "nics", "name": "All network adapters", "engine": "auto"}}},
+		"/api/packet-captures/capabilities": map[string]any{"available": true, "live": true, "file": true, "elevated": false, "note": "Uses Windows Packet Monitor.",
+			"interfaces": []any{map[string]any{"id": "nics", "name": "All network adapters", "engine": "auto"}}},
+		"/api/transfer/local": map[string]any{"path": `C:\Users\example`, "entries": []any{}, "separator": `\`, "roots": []any{`C:\`},
+			"drives": []any{map[string]any{"path": `C:\`, "label": "Local Disk", "kind": "local"}}},
+		"/api/terminals/events": map[string]any{"events": []any{}, "sessions": []any{}, "after": 0},
+	} {
+		r[k] = v
+	}
+	return r
+}
+
+func paritySpecs(t *testing.T) []paritySpec {
+	var specs []paritySpec
+	for _, id := range []string{"overview", "profiles", "reports", "ping", "http", "smtp", "discover", "capture", "speedtest", "terminal", "wol", "sftp", "local", "subnet", "editor"} {
+		specs = append(specs, paritySpec{Name: "page-" + id, Page: id, Routes: parityRoutes()})
+	}
+	jobs := diagJobs(t)
+	for _, name := range []string{"ping", "dns", "tcp", "trace", "http", "tls", "smtp", "discover"} {
+		job := jobs[name]
+		tool := job["tool"].(string)
+		r := parityRoutes()
+		for k, v := range diagRoutes(job) {
+			r[k] = v
+		}
+		s := paritySpec{Name: "results-" + name, Page: tool, Routes: r,
+			Classic: `document.querySelector('[data-tool-panel="results"]')?.click()`}
+		s.native = func(h *harness, e *env) { diagPanelViews[tool] = "results" }
+		s.cleanup = func() { delete(diagPanelViews, tool) }
+		if name == "discover" {
+			s.Name = "results-discover-details"
+			key := "readme-discover|2026-11-02T09:00:00.000Z"
+			s.Classic += `;setTimeout(()=>{const r=[...document.querySelectorAll('#toolResultsScroll tr, #toolResultsScroll [role=row]')].find(r=>r.textContent.includes('192.0.2.10'));r&&r.click()},300)`
+			s.native = func(h *harness, e *env) {
+				diagPanelViews[tool] = "results"
+				discoverSelected[key] = "readme-discover|192.0.2.10"
+			}
+			s.cleanup = func() { delete(diagPanelViews, tool); delete(discoverSelected, key) }
+		}
+		specs = append(specs, s)
+	}
+	for _, sec := range []string{"General", "Appearance", "Terminal", "Editor", "Graphs", "Transfers", "Network", "Updates", "Confirmations"} {
+		sec := sec
+		key := map[string]string{"General": "general", "Appearance": "appearance", "Terminal": "terminal", "Editor": "editor", "Graphs": "graphs",
+			"Transfers": "transfers", "Network": "network", "Updates": "updates", "Confirmations": "confirmations"}[sec]
+		specs = append(specs, paritySpec{Name: "settings-" + key, Page: "overview", Routes: parityRoutes(),
+			Classic: fmt.Sprintf(`appSettings();setTimeout(()=>[...document.querySelectorAll('[data-settings-section]')].find(b=>b.textContent.trim()===%q)?.click(),100)`, sec),
+			native:  func(h *harness, e *env) { e.openAppSettings(key) },
+			cleanup: func() {
+				if openSettings != nil {
+					openSettings.dlg.Close()
+				}
+			}})
+	}
+	specs = append(specs,
+		paritySpec{Name: "dialog-status-colors", Page: "ping", Routes: parityRoutes(),
+			Classic: `openDiagnosticColorSettings()`, native: func(h *harness, e *env) { e.diagnosticColors() }},
+		paritySpec{Name: "dialog-customize", Page: "overview", Routes: parityRoutes(),
+			Classic: `[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Customize')?.click()`,
+			native:  func(h *harness, e *env) { openOverviewCustomize(e) }},
+		paritySpec{Name: "dialog-commands", Page: "overview", Routes: parityRoutes(),
+			Classic: `document.querySelector('#uxCommandLauncher')?.click()`, native: func(h *harness, e *env) { e.openPalette("commands") },
+			cleanup: func() {
+				if openPalette != nil {
+					openPalette.dlg.Close()
+				}
+			}},
+		paritySpec{Name: "dialog-help", Page: "overview", Routes: parityRoutes(),
+			Classic: `document.querySelector('#uxHelpLauncher')?.click()`, native: func(h *harness, e *env) { e.openPalette("help") },
+			cleanup: func() {
+				if openPalette != nil {
+					openPalette.dlg.Close()
+				}
+			}},
+	)
+	return specs
+}
+
+func parityEngine(t *testing.T, routes map[string]any) *engine.Client {
+	var mu sync.Mutex
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		v, ok := routes[r.Method+" "+r.URL.Path]
+		if !ok {
+			v, ok = routes[r.URL.Path]
+		}
+		if !ok {
+			v = map[string]any{}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(v)
+	}))
+	t.Cleanup(srv.Close)
+	return engine.New(srv.URL, "tok")
+}
+
+// settle runs the window's queued work for d, laying out after each step.
+func (h *harness) settle(d time.Duration) {
+	end := time.Now().Add(d)
+	for time.Now().Before(end) {
+		select {
+		case fn := <-h.queue:
+			fn()
+		case <-time.After(20 * time.Millisecond):
+		}
+		h.ui.Layout()
+	}
+}
+
+// TestParityScreens draws every page, results view, App settings section and
+// dialog listed in paritySpecs into NTK_PARITY (PNG with the window's own
+// drawing code on Windows with NTK_PREVIEW_GDI, SVG elsewhere) and writes
+// parity-fixtures.json for the Classic side. The parity workflow puts both
+// side by side.
+func TestParityScreens(t *testing.T) {
+	dir := os.Getenv("NTK_PARITY")
+	if dir == "" {
+		t.Skip("set NTK_PARITY to a folder to draw the parity screens")
+	}
+	t.Setenv("NTK_PREVIEW", dir)
+	nativeuitest.LoadIcons(t)
+	specs := paritySpecs(t)
+	data, err := json.MarshalIndent(specs, "", " ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "parity-fixtures.json"), data, 0644); err != nil {
+		t.Fatal(err)
+	}
+	for _, th := range []ui.Theme{ui.Dark, ui.Light} {
+		for _, s := range specs {
+			t.Run(s.Name+"-"+th.Name, func(t *testing.T) {
+				h := newSVGHarness(t, parityEngine(t, s.Routes))
+				h.ui.SetTheme(th)
+				e := envOf(h.shell)
+				if s.native != nil && s.Name[:8] == "results-" {
+					s.native(h, e)
+				}
+				h.shell.Show(s.Page)
+				h.settle(600 * time.Millisecond)
+				if s.native != nil && s.Name[:8] != "results-" {
+					s.native(h, e)
+					h.settle(400 * time.Millisecond)
+				}
+				nativeuitest.Render(t, h.ui, ui.Size{W: 1280, H: 800}, s.Name+"-"+th.Name)
+				if s.cleanup != nil {
+					s.cleanup()
+				}
+			})
+		}
+	}
+}
