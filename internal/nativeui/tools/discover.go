@@ -1224,8 +1224,16 @@ func (w *discoverWorkspace) build() {
 			Pill: func(r any) (string, string) { return r.(*discoverRow).responsePill() }},
 		{ID: "mac", Name: "MAC address", Mono: true, NoWrap: true, Value: func(r any) any { return r.(*discoverRow).mac() },
 			Text: func(r any) string { return orText(r.(*discoverRow).mac(), "Not available") }},
-		{ID: "vendor", Name: "Vendor", MinW: 110, Value: func(r any) any { return r.(*discoverRow).vendor() }},
-		{ID: "model", Name: "Model", MinW: 110, Value: func(r any) any { return r.(*discoverRow).model() }},
+		{ID: "vendor", Name: "Vendor", MinW: 110, Value: func(r any) any { return r.(*discoverRow).vendor() },
+			Sub: func(r any) string { return r.(*discoverRow).vendorSource() }},
+		{ID: "model", Name: "Model", MinW: 110, Value: func(r any) any { return r.(*discoverRow).model() },
+			Sub: func(r any) string {
+				row := r.(*discoverRow)
+				if row.model() == "Not reported" {
+					return ""
+				}
+				return orText(row.s("modelSource"), "Reported by device")
+			}},
 		{ID: "ports", Name: "Open TCP ports", Type: "port", Value: func(r any) any {
 			var parts []string
 			for _, p := range r.(*discoverRow).openPorts() {
@@ -1312,7 +1320,10 @@ func (w *discoverWorkspace) build() {
 			empty = "No responding devices were recorded. " + groupThousands(len(s.rows)) + " tested address" + plural(len(s.rows), " is", "es are") + " available in All tested addresses."
 		}
 	}
+	// .network-table: td and th padding 7px 6px, sort labels beside the
+	// heading, the table max-content wide (it scrolls sideways).
 	cfg := &ListConfig{ID: "network:" + w.run, View: "network:discover", Name: "addresses", Columns: shown, NoTools: true, MaxCellW: 260,
+		Results: true, CellPadV: 7, HeadPadV: 7, MinCellH: 29,
 		Rows: func() []any { return all }, DefaultSort: "address", Empty: empty,
 		Filter: func(r any, _ listPref) bool { return discoverMatch(r.(*discoverRow), e.discoverFilter()) },
 		OnRow: func(r any) {
@@ -1329,6 +1340,8 @@ func (w *discoverWorkspace) build() {
 	body.Style.Padding = ui.Insets{Top: 8, Right: 13, Bottom: 12, Left: 13}
 	w.rows = ui.NewScroll(body)
 	w.rows.Grow = 1
+	// #toolResultsScroll: a thin bar's stable gutter.
+	w.rows.Gutter = true
 	w.rows.Offset = discoverOffsets[w.run]
 	w.list.stick = w.rows
 	bar := ui.VBox(0, w.toolbar(f))

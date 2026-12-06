@@ -1,3 +1,11 @@
+# v1.21.131 Beta 1 - Discovery rows and scroll bars match Classic
+
+Discovery rows use Classic's padding and show the Vendor and Model source line; thin scroll bars are 10 px with Classic's stable gutter in the results area, dialog bars 15 px. See CHANGELOG.md.
+
+Release channel: `beta` (unchanged).
+
+Known limits: not yet confirmed on the owner's machine.
+
 # v1.21.130 Beta 1 - Smooth update progress in the native interface
 
 The native update progress bar slides smoothly and keeps moving while the update installs, and the update notice's buttons sit at the right as in Classic. See CHANGELOG.md.

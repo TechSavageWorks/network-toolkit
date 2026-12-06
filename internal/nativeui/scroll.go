@@ -13,9 +13,15 @@ type Scroll struct {
 	// HoverBar draws the bar only while the pointer is over the area or the
 	// bar is dragged (the sidebar's overlay scroll bar).
 	HoverBar bool
-	content  Size
-	drag     bool
-	grab     float64
+	// Gutter keeps the scroll bar's width free whether or not the content
+	// overflows (scrollbar-gutter:stable).
+	Gutter bool
+	// BarW is the bar's width: scrollBarW (scrollbar-width:thin) unless set
+	// (15 for a page's default bar, as in .modal-body).
+	BarW    float64
+	content Size
+	drag    bool
+	grab    float64
 }
 
 // NewScroll wraps content.
@@ -26,10 +32,26 @@ func NewScroll(content Widget) *Scroll {
 	return s
 }
 
-const scrollBarW = 8
+// scrollBarW is Chromium's scrollbar-width:thin bar (10 px), measured in
+// the Classic page on Windows.
+const scrollBarW = 10
+
+func (s *Scroll) barW() float64 {
+	if s.BarW > 0 {
+		return s.BarW
+	}
+	return scrollBarW
+}
 
 func (s *Scroll) Measure(x *Ctx, avail Size) Size {
-	m := MeasureOf(x, s.Content, Size{avail.W, math.Inf(1)})
+	w := avail.W
+	if s.Gutter {
+		w -= s.barW()
+	}
+	m := MeasureOf(x, s.Content, Size{w, math.Inf(1)})
+	if s.Gutter {
+		m.W += s.barW()
+	}
 	if s.MaxH > 0 && m.H > s.MaxH {
 		m.H = s.MaxH
 	}
@@ -38,15 +60,16 @@ func (s *Scroll) Measure(x *Ctx, avail Size) Size {
 
 func (s *Scroll) Layout(x *Ctx, r Rect) {
 	s.Bounds = r
-	s.content = MeasureOf(x, s.Content, Size{r.W, math.Inf(1)})
-	if s.content.H > r.H {
-		s.content = MeasureOf(x, s.Content, Size{r.W - scrollBarW, math.Inf(1)})
+	w := r.W
+	if s.Gutter {
+		w -= s.barW()
+	}
+	s.content = MeasureOf(x, s.Content, Size{w, math.Inf(1)})
+	if !s.Gutter && s.content.H > r.H {
+		w -= s.barW()
+		s.content = MeasureOf(x, s.Content, Size{w, math.Inf(1)})
 	}
 	s.Offset = clamp(s.Offset, 0, math.Max(0, s.content.H-r.H))
-	w := r.W
-	if s.content.H > r.H {
-		w -= scrollBarW
-	}
 	s.Content.Layout(x, Rect{r.X, r.Y - s.Offset, w, math.Max(s.content.H, r.H)})
 }
 
@@ -59,7 +82,8 @@ func (s *Scroll) thumb() Rect {
 	}
 	h := math.Max(24, r.H*r.H/s.content.H)
 	y := r.Y + (r.H-h)*s.Offset/s.max()
-	return Rect{r.Right() - scrollBarW + 1, y, scrollBarW - 2, h}
+	tw := math.Min(s.barW()-2, 8)
+	return Rect{r.Right() - (s.barW()+tw)/2, y, tw, h}
 }
 
 func (s *Scroll) Paint(x *Ctx, c Canvas) {
@@ -101,7 +125,7 @@ func (s *Scroll) Event(x *Ctx, e *Event) bool {
 		return true
 	case MouseDown:
 		t := s.thumb()
-		if !t.Empty() && e.Pos.X >= s.Bounds.Right()-scrollBarW {
+		if !t.Empty() && e.Pos.X >= s.Bounds.Right()-s.barW() {
 			if t.Contains(e.Pos) {
 				s.drag, s.grab = true, e.Pos.Y-t.Y
 			} else {

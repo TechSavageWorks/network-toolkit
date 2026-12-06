@@ -385,8 +385,13 @@ func (w *Workspace) buildConsole() *ui.Box {
 	include, pager, pagerKey, follow, review, up, down := c.include, c.pager, c.pagerKey, c.follow, c.review, c.up, c.down
 	sw := &ui.Box{Node: ui.Node{Children: []ui.Widget{lastCmd, lastBatch}}, Axis: ui.AxisRow}
 	row1 := ui.HBox(4, sw, outStart, outEnd, selOut, copyOut, sendEd, include)
-	row2 := ui.HBox(4, pager, pagerKey, follow, review, up, down)
-	b := &ui.Box{Node: ui.Node{Children: []ui.Widget{row1, row2}}, Axis: ui.AxisColumn, Gap: 4}
+	// .terminal-scroll-actions: gap 2px, a line on its left, 4px padding, 2px margin.
+	scroll := &ui.Box{Node: ui.Node{Children: []ui.Widget{up, down}}, Axis: ui.AxisRow, Gap: 2, Align: ui.AlignCenter}
+	scroll.StyleFn = func(x *ui.Ctx) ui.Style {
+		return ui.Style{Border: t(x).Line, BorderW: 1, BorderSides: ui.Sides(false, false, false, true), Padding: ui.Insets{Left: 4}}
+	}
+	bar := &consoleRow{out: row1, live: []ui.Widget{pager, pagerKey, follow, review}, scroll: scroll}
+	b := &ui.Box{Node: ui.Node{Children: []ui.Widget{bar}}, Axis: ui.AxisColumn}
 	b.StyleFn = func(x *ui.Ctx) ui.Style {
 		return ui.Style{Background: t(x).Panel2, Border: t(x).Line, BorderW: 1, BorderSides: ui.Sides(true, false, false, false), Padding: ui.Sym(4, 8)}
 	}
