@@ -2160,8 +2160,17 @@ func (p *discoverPane) detail() []ui.Widget {
 		return b
 	}
 	all := detailButton("All tools", "settings", func() { e.entryDetails(en) })
-	conn := ui.HBox(6, connect("ssh", "lock", "SSH"), connect("telnet", "terminal", "Telnet"), all)
-	conn.Wrap = true
+	buttons := ui.HBox(6, connect("ssh", "lock", "SSH"), connect("telnet", "terminal", "Telnet"), all)
+	buttons.Wrap = true
+	// .device-open-actions: three columns, 5 px apart, 5 px below.
+	tiles := &Grid{Cols: []GridCol{{Fr: 1}, {Fr: 1}, {Fr: 1}}, Gap: 5}
+	for _, p := range []string{"http", "https", "rdp"} {
+		p := p
+		l := en.launch(p)
+		ok, reason := e.launchAllowed(l)
+		tiles.Children = append(tiles.Children, paneLaunchTile(l, ok, reason, func() { e.openConnection(en, p) }))
+	}
+	conn := stack(5, buttons, tiles)
 	var diags []ui.Widget
 	for _, t := range [][2]string{{"ping", "Ping"}, {"trace", "Trace route"}, {"identify", "Read device details"}} {
 		t := t

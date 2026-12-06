@@ -533,19 +533,19 @@ func (h *brandHead) Event(x *nativeui.Ctx, e *nativeui.Event) bool {
 
 // drawSpaced draws s with letter spacing (cut at avail with an ellipsis).
 func drawSpaced(c nativeui.Canvas, f nativeui.Font, col nativeui.Color, x, y float64, s string, spacing, avail float64) {
-	end := x + avail
 	runes := []rune(s)
-	for i, r := range runes {
-		ch := string(r)
-		w := c.MeasureText(f, ch).W
-		if x+w > end {
-			if i > 0 {
-				c.Text(f, col, x, y, "…")
-			}
-			return
+	w, n := 0.0, 0
+	for n < len(runes) {
+		cw := c.MeasureText(f, string(runes[n])).W
+		if w+cw > avail {
+			break
 		}
-		c.Text(f, col, x, y, ch)
-		x += w + spacing
+		w += cw + spacing
+		n++
+	}
+	nativeui.TextSpaced(c, f, col, x, y, string(runes[:n]), spacing)
+	if n < len(runes) && n > 0 {
+		c.Text(f, col, x+w, y, "…")
 	}
 }
 
@@ -624,4 +624,12 @@ func (b *themeButton) Paint(x *nativeui.Ctx, c nativeui.Canvas) {
 		b.Icon, b.Label = "moon", "Use dark theme"
 	}
 	b.IconButton.Paint(x, c)
+}
+
+// The palette's "Show or hide navigation" (ux-command-palette.js), as the
+// divider's double click does.
+func init() {
+	RegisterCommands(func(s *Shell) []Command {
+		return []Command{{Label: "Show or hide navigation", Group: "Application", Run: s.toggleNavigation}}
+	})
 }

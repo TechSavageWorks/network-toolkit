@@ -14,11 +14,14 @@ type Dialog struct {
 	// 780 px wide, a 61 px header, a 16 px bold title, 20 px sides) for
 	// dialogs with their own CSS, such as the colour picker.
 	Width, HeadH, TitleSize, PadX float64
-	close                         *IconButton
-	body                          *Scroll
-	foot                          *Box
-	ov                            *Overlay
-	ui                            *UI
+	// BodyMaxH caps the body's height for a window this tall
+	// (.ux-settings-dialog .modal-body: max-height:min(72vh,780px)).
+	BodyMaxH func(winH float64) float64
+	close    *IconButton
+	body     *Scroll
+	foot     *Box
+	ov       *Overlay
+	ui       *UI
 	// OnClose runs when the dialog is dismissed (Escape, Close or a footer action that calls Close).
 	OnClose func()
 	// Top, when set, places the dialog that far from the window's top
@@ -31,8 +34,9 @@ type Dialog struct {
 
 // UseCloseText shows a text Close button in the header instead of the ×.
 func (d *Dialog) UseCloseText(text string) {
+	// .ux-command-close: 13 px text, padding 7px 11px (35 px high).
 	b := NewButton(text, "", BtnDefault, func() { d.Close() })
-	b.Small = true
+	b.Small, b.Height, b.PadX, b.FontSize, b.Weight = true, 35, 11, 13, WeightNormal
 	d.closeText = b
 	for i, c := range d.Children {
 		if c == Widget(d.close) {
@@ -45,7 +49,7 @@ func (d *Dialog) UseCloseText(text string) {
 func NewDialog(title string, body Widget, foot ...Widget) *Dialog {
 	d := &Dialog{Title: title, Body: body, Foot: foot}
 	d.close = NewIconButton("close", "Close", func() { d.Close() })
-	d.close.Plain = true
+	d.close.Size, d.close.Radius = 34, 6
 	d.body = NewScroll(&Box{Node: Node{Children: []Widget{body}}, Axis: AxisColumn, Style: Style{Padding: Uniform(20)}})
 	d.foot = &Box{Node: Node{Children: append([]Widget{Spacer()}, foot...)}, Axis: AxisRow, Gap: 8, Align: AlignCenter, Style: Style{Padding: Sym(14, 20)}}
 	d.Children = []Widget{d.close, d.body, d.foot}
@@ -88,16 +92,21 @@ func (d *Dialog) width() float64 {
 	return 540
 }
 
-const dialogHeadH = 61
+// dialogHeadH is the modal's 1 px top border and .modal-head: 18 px
+// padding around the 34 px Close (.iconbtn) and its 1 px bottom border.
+const dialogHeadH = 72
 
 func (d *Dialog) Measure(x *Ctx, avail Size) Size {
 	w := math.Min(d.width(), avail.W)
-	b := MeasureOf(x, d.body, Size{w, math.Inf(1)})
+	b := MeasureOf(x, d.body, Size{w - 2, math.Inf(1)})
+	if d.BodyMaxH != nil && !math.IsInf(avail.H, 1) {
+		b.H = math.Min(b.H, d.BodyMaxH(avail.H))
+	}
 	h := d.headH() + b.H
 	if len(d.Foot) > 0 {
-		h += 1 + MeasureOf(x, d.foot, Size{w, math.Inf(1)}).H
+		h += 1 + MeasureOf(x, d.foot, Size{w - 2, math.Inf(1)}).H
 	}
-	return Size{w, h}
+	return Size{w, h + 1}
 }
 
 func (d *Dialog) Layout(x *Ctx, r Rect) {
@@ -106,15 +115,18 @@ func (d *Dialog) Layout(x *Ctx, r Rect) {
 		s := MeasureOf(x, d.closeText, Size{r.W, math.Inf(1)})
 		d.closeText.Layout(x, Rect{r.Right() - d.padX() - s.W, r.Y + (d.headH()-s.H)/2, s.W, s.H})
 	} else {
-		d.close.Layout(x, Rect{r.Right() - d.padX() - 30, r.Y + (d.headH()-30)/2, 30, 30})
+		cs := d.close.Size
+		d.close.Layout(x, Rect{r.Right() - 1 - d.padX() - cs, r.Y + 1 + (d.headH()-2-cs)/2, cs, cs})
 	}
 	footH := 0.0
 	if len(d.Foot) > 0 {
-		footH = MeasureOf(x, d.foot, Size{r.W, math.Inf(1)}).H
-		d.foot.Layout(x, Rect{r.X, r.Bottom() - footH, r.W, footH})
+		footH = MeasureOf(x, d.foot, Size{r.W - 2, math.Inf(1)}).H
+		d.foot.Layout(x, Rect{r.X + 1, r.Bottom() - 1 - footH, r.W - 2, footH})
+		footH++ // the footer's top border
 	}
 	d.foot.Hidden = len(d.Foot) == 0
-	d.body.Layout(x, Rect{r.X, r.Y + d.headH(), r.W, r.H - d.headH() - footH})
+	// The body and footer sit inside the modal's 1 px border.
+	d.body.Layout(x, Rect{r.X + 1, r.Y + d.headH(), r.W - 2, r.H - d.headH() - footH - 1})
 }
 
 func (d *Dialog) Paint(x *Ctx, c Canvas) {
@@ -125,7 +137,7 @@ func (d *Dialog) Paint(x *Ctx, c Canvas) {
 	c.StrokeRoundRect(r, 14, 1, t.Border)
 	c.FillRect(Rect{r.X, r.Y + d.headH() - 1, r.W, 1}, t.Line)
 	if !d.foot.Hidden {
-		c.FillRect(Rect{r.X, d.foot.Bounds.Y, r.W, 1}, t.Line)
+		c.FillRect(Rect{r.X, d.foot.Bounds.Y - 1, r.W, 1}, t.Line)
 	}
 	ts := 16.0
 	if d.TitleSize > 0 {

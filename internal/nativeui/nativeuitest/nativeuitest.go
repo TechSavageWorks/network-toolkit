@@ -160,7 +160,7 @@ func (h *Host) Measurer() ui.Canvas {
 	}
 	return h.C
 }
-func (h *Host) Close()              {}
+func (h *Host) Close() {}
 
 // LoadIcons loads the icon paths of web/index.html, found from the test's
 // folder upwards.

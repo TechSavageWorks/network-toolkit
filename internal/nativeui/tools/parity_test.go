@@ -66,6 +66,9 @@ func paritySpecs(t *testing.T) []paritySpec {
 		for k, v := range diagRoutes(job) {
 			r[k] = v
 		}
+		// The engine's /api/jobs (without brief=1) lists whole jobs, which
+		// the Classic page keeps as they are.
+		r["/api/jobs"] = []any{job}
 		s := paritySpec{Name: "results-" + name, Page: tool, Routes: r,
 			Classic: `document.querySelector('[data-tool-panel="results"]')?.click()`}
 		s.native = func(h *harness, e *env) { diagPanelViews[tool] = "results" }

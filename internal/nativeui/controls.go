@@ -131,11 +131,7 @@ func (l *Label) Paint(x *Ctx, c Canvas) {
 	if !l.Wrap {
 		s := l.shown()
 		if l.Spacing != 0 {
-			px := l.Bounds.X
-			for _, r := range s {
-				c.Text(f, col, px, l.Bounds.Y+(l.Bounds.H-lh)/2+pad, string(r))
-				px += c.MeasureText(f, string(r)).W + l.Spacing
-			}
+			TextSpaced(c, f, col, l.Bounds.X, l.Bounds.Y+(l.Bounds.H-lh)/2+pad, s, l.Spacing)
 			return
 		}
 		c.Text(f, col, l.Bounds.X, l.Bounds.Y+(l.Bounds.H-lh)/2+pad, TextFits(c, f, s, l.Bounds.W+0.5))
@@ -224,6 +220,8 @@ type Button struct {
 	FontSize float64
 	// PadX overrides the horizontal padding (.packet-start-big's 18 px).
 	PadX float64
+	// Weight overrides the text weight (.ux-command-close's 400).
+	Weight int
 	// IconSize and Gap override the icon's size and its gap to the text
 	// (.table-width-reset: 11 px, 4 px).
 	IconSize, Gap float64
@@ -238,7 +236,11 @@ func NewButton(text, icon string, kind ButtonKind, onClick func()) *Button {
 
 func (b *Button) font(x *Ctx) Font {
 	if b.FontSize > 0 {
-		return x.Theme.SansFont(b.FontSize, WeightSemibold)
+		w := WeightSemibold
+		if b.Weight > 0 {
+			w = b.Weight
+		}
+		return x.Theme.SansFont(b.FontSize, w)
 	}
 	if b.Small || b.Compact {
 		return x.Theme.SansFont(11, WeightSemibold)

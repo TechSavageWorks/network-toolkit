@@ -526,13 +526,24 @@ func (e *env) entryDetails(en entry) {
 // launchTile is a .device-open-actions button: its label over the
 // destination (or the reason it is unavailable).
 func launchTile(l launchInfo, ok bool, reason string, fn func()) ui.Widget {
-	tone := ui.ToneText
-	if !ok {
-		tone = ui.ToneFaint
-	}
-	name := ui.Text(l.label, 11, ui.WeightSemibold, tone)
-	dest := &ui.Label{Text: orText(l.target, l.reason), Size: 10, Mono: true, Tone: ui.ToneFaint, Wrap: true}
-	b := ui.VBox(3, name, dest)
+	return launchTileSized(l, ok, reason, fn, 11, 10, ui.Sym(6, 10), 7)
+}
+
+// paneLaunchTile is the discovery details pane's smaller tile
+// (#selectedDevicePane .device-open-actions .btn: 10 px label, 8 px
+// destination, 6 px padding, radius 6).
+func paneLaunchTile(l launchInfo, ok bool, reason string, fn func()) ui.Widget {
+	return launchTileSized(l, ok, reason, fn, 10, 8, ui.Uniform(7), 6)
+}
+
+// launchTileSized draws a .btn.small.ghost holding the label (semibold)
+// and the .connection-destination (mono, muted, 2 px below); a disabled
+// tile is drawn at 45% as a disabled button is.
+func launchTileSized(l launchInfo, ok bool, reason string, fn func(), nameSz, destSz float64, pad ui.Insets, rad float64) ui.Widget {
+	name := &ui.Label{Text: l.label, Size: nameSz, Weight: ui.WeightSemibold, Tone: ui.ToneText, Wrap: true, LineHeight: 1.4}
+	dest := &ui.Label{Text: orText(l.target, l.reason), Size: destSz, Mono: true, Tone: ui.ToneMuted, Wrap: true, LineHeight: 1.45}
+	name.Disabled, dest.Disabled = !ok, !ok
+	b := ui.VBox(2, name, dest)
 	b.Align = ui.AlignStretch
 	b.Tooltip, b.Label = reason, l.label
 	b.Disabled = !ok
@@ -549,7 +560,7 @@ func launchTile(l launchInfo, ok bool, reason string, fn func()) ui.Widget {
 		if !ok {
 			bd = bd.WithAlpha(0.45)
 		}
-		return ui.Style{Padding: ui.Sym(6, 10), Background: bg, Border: bd, BorderW: 1, Radius: 7}
+		return ui.Style{Padding: pad, Background: bg, Border: bd, BorderW: 1, Radius: rad}
 	}
 	return b
 }

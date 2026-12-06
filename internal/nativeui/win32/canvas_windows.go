@@ -479,7 +479,14 @@ func (c *canvas) pixel(x, y int32) nativeui.Color {
 }
 
 func (c *canvas) Text(f nativeui.Font, col nativeui.Color, x, y float64, s string) {
-	col = c.fade(col)
+	c.TextSpaced(f, col, x, y, s, 0)
+}
+
+// TextSpaced draws s in one ExtTextOut call with spacing px added to every
+// glyph's advance (CSS letter-spacing), the positions rounded once along
+// the string.
+func (c *canvas) TextSpaced(f nativeui.Font, orig nativeui.Color, x, y float64, s string, spacing float64) {
+	col := c.fade(orig)
 	if c.g == 0 || col.A == 0 || s == "" {
 		return
 	}
@@ -489,6 +496,15 @@ func (c *canvas) Text(f nativeui.Font, col nativeui.Color, x, y float64, s strin
 		return
 	}
 	g := c.font(f)
+	if _, ok := c.advances(c.dc, g, u); spacing != 0 && !ok {
+		// GDI's own layout for this string: draw it character by character.
+		for _, r := range s {
+			ch := string(r)
+			c.TextSpaced(f, orig, x, y, ch, 0)
+			x += c.MeasureText(f, ch).W + spacing
+		}
+		return
+	}
 	var hdc uintptr
 	if call(pGdipGetDC, c.g, ptr(&hdc)) != 0 || hdc == 0 {
 		return
@@ -516,7 +532,7 @@ func (c *canvas) Text(f nativeui.Font, col nativeui.Color, x, y float64, s strin
 		steps := make([]int32, len(u))
 		pos, prev := 0.0, 0.0
 		for i, a := range adv {
-			pos += a
+			pos += a + c.d(spacing)
 			r := math.Round(pos)
 			steps[i] = int32(r - prev)
 			prev = r
