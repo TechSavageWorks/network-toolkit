@@ -1,3 +1,11 @@
+# v1.21.120 Beta 1 - Cut-off text and Interface size in the native interface
+
+Native rows now wrap text into the width left (box.go) instead of measuring it as one line, which clipped the Timestamps preview and the What's new list; App settings → Appearance regains Interface size, applied at once by `win32.Window.SetZoom`.
+
+Release channel: `beta` (unchanged).
+
+Known limits: layout checked with SVG renders in the cloud; the zoom itself (`SetZoom`, `WorkArea`) is not yet confirmed on the owner's machines.
+
 # v1.21.118 Beta 1 - Speed test in the native interface
 
 The native interface gains Diagnose → Speed test (`internal/nativeui/tools/speedtest.go`), a port of the Classic page over the same `/api/speed-test` routes and `speedTest` form key.
