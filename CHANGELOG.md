@@ -1,3 +1,8 @@
+## 1.21.132 Beta 1 - Name documents sent from the Terminal
+
+- Owner request after 1.21.130 ("send text from terminal to editor should name new files based on the terminal they came from and the content if detectable"): Send to Text Editor → New document is named `<terminal> <command or content>.<ext>` instead of `Untitled.txt`, in Classic and the native interface, on every path (same window, window send, peer send).
+- The command of Last command output is read from its echo and carried in the existing label (`Output of “show run” from core-sw1`); no request format changes. Content: `config` for a configuration, `.json`/`.xml` for valid JSON or XML.
+- Checks: `scripts/fixtures/terminal-send-names.json` through `scripts/terminal-send-names.test.cjs` and `TestSendNamesMatchThePage`; `scripts/standalone-send.browser.cjs` checks the received document's name.
 ## 1.21.131 Beta 1 - Discovery rows and scroll bars match Classic
 
 - Coordinator for the owner ("make sure they are identical"): the differences left after 1.21.129. Measured in the Classic page (Playwright) and in a visible Microsoft Edge window on GitHub's Windows runner (`PARITY_EDGE=1` in the parity workflow; headless Chromium overlays scroll bars).
