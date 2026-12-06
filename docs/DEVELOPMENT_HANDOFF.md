@@ -1,3 +1,11 @@
+# v1.21.135 Beta 1 - The window remembers its size and position
+
+The native window reopens at its last size and position (maximized when it was) after a restart or update, sharing Classic's `Network_Toolkit.window.json`. See CHANGELOG.md.
+
+Release channel: `beta` (unchanged).
+
+Validation: the prior branch passed its hosted real-window test. Current integration requires fresh exact-head checks, including placement-file round-trip coverage; startup errors now fail the regression. The owner's machine has not been used.
+
 # v1.21.134 Beta 1 - Switch prompts start on the bottom row
 
 New connections opened through Terminal's connection form or Saved/Recent use their actual destination pane size before the device draws its first screen. Reconnect also uses the current dimensions, including changes in font size, split panes, serial controls and connection notices. Native and Classic both preserve the device's cursor positioning and terminal text.

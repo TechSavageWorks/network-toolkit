@@ -90,6 +90,7 @@ See the [Text Editor guide](docs/guide/editor.md).
 
 ### App and settings
 
+- **Window placement:** native windows remember their size, position and maximized state across restarts and updates, including separate Terminal and Text Editor windows.
 - **Customizable Overview:** choose which dashboard sections to show, and drag them into the order you want; the layout is kept between runs.
 - **One set of settings and saved data:** the portable program, the installed program, the Terminal window and the Text Editor window share saved connections, saved credentials, trusted SSH keys, macros and settings. Change something in one and it shows in the others.
 - **Settings and updates:** save preferences and use the built-in updater.

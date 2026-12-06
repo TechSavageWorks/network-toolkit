@@ -37,7 +37,7 @@ func TestWindowOpensAtItsPlacementAndReportsIt(t *testing.T) {
 		},
 	}, nativeui.ThemeNamed("dark"), &nativeui.Box{})
 	if err != nil {
-		t.Skip(err)
+		t.Fatalf("open placement test window: %v", err)
 	}
 	if opened != want {
 		t.Fatalf("opened at %+v, want %+v", opened, want)
