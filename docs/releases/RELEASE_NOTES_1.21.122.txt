@@ -1,0 +1,11 @@
+Network Toolkit 1.21.122
+
+## What's New
+
+- In Network discovery, the scan progress, the filters and the column headings stay in place while you scroll through the addresses, as in the classic interface. Other result lists keep their column headings at the top too.
+- In the Terminal, the Position choice sits at the end of the Active session row again, as in the classic interface, instead of taking a row of its own.
+
+## Additional Details
+
+- Rows of buttons that wrap now keep each line's items centred and leave the same space between lines as the classic interface.
+- Saved targets, connection profiles, credential vault, macros, unsaved documents, sessions and settings are kept.

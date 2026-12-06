@@ -1,0 +1,10 @@
+Network Toolkit 1.21.126
+
+## What's New
+
+- Text Editor colors in a saved switch session stay the same while you scroll: table rows far below their show command keep their output colors.
+
+## Additional Details
+
+- The editor colors only the lines in view. For network configurations it now reads up from there to the last prompt, show command or configuration header, so a row is colored the same whatever part of the document is on screen. This applies to the native Text Editor and to large documents in the classic one.
+- Saved targets, connection profiles, credential vault, macros, unsaved documents, sessions and settings are kept.

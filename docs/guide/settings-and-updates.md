@@ -2,6 +2,30 @@
 
 Settings currently appear in the main application and in individual tools. The Phase 1 audit will identify their exact locations and recommend a unified Settings experience.
 
+## Selection, right-click menus and dialogs
+
+Ordinary labels, buttons, tabs and menu items do not become selected when you drag across them. You can still select and copy text in fields, editor documents, terminal output, result tables, logs and displayed result values. Network Toolkit's own right-click menus provide the commands for terminals, files, documents and results; the browser's right-click menu is suppressed.
+
+Profile names, file permissions and connection-removal questions use dialogs inside Network Toolkit. Cancel or Escape leaves the action unapplied. A question opened from another dialog preserves its fields and returns focus there when it closes.
+
+The embedded Windows window disables browser dialogs, password suggestions, developer tools and new browser windows. When Windows uses Edge or Chrome because WebView2 is unavailable, or Linux uses a Chromium-family app window, Network Toolkit starts a separate app profile with extensions, translation prompts and web notifications disabled. Operating-system file pickers and authorization prompts remain available. An external browser still owns the close warning that protects unsaved work or live sessions. The Linux default-browser fallback follows that browser's own settings.
+
+## Interface
+
+On Windows the app draws its window directly with Windows, so it opens in its own window everywhere, including Windows Server without WebView2. **App settings → Appearance → Interface** chooses **Native** (the default) or **Classic**, the previous screen, which uses WebView2 or an Edge or Chrome window. A change applies the next time Network Toolkit starts. If the native window cannot open, the Classic screen opens instead.
+
+## Interface size
+
+### Own window on Windows Server
+
+Network Toolkit opens in its own window through Microsoft's WebView2 Runtime. Windows Server 2016, 2019 and 2022 never include it, even with Edge installed, so there the app opens in an Edge or Chrome window instead. **Setup installs the runtime** when it is missing, so an installed copy opens in its own window from the first start. A portable copy (or a Setup whose install was blocked) shows **Open in its own window** in the bottom-right corner: it uses Microsoft's small WebView2 installer, which the program carries (no extra file and no program download), checks that Windows confirms it is signed by Microsoft, installs it silently for your account (no administrator approval) and then offers **Restart now**. After that, every start on that computer opens in its own window. **Not now** hides the notice until the next start.
+
+On a server with neither the runtime nor Edge or Chrome, the window that says so offers **Install the WebView2 Runtime**, which does the same and then opens Network Toolkit.
+
+Microsoft's installer gets the runtime from Microsoft's update servers. If a network blocks those too, the notice says so: on a computer that can download it, get the **Evergreen Standalone Installer (x64)** from Microsoft's WebView2 page, copy `MicrosoftEdgeWebView2RuntimeInstallerX64.exe` into the folder of `Network_Toolkit.exe` or into **Downloads** on the server, and choose **Open in its own window** again. The notice names the file it found. Microsoft keeps the runtime up to date afterwards.
+
+On a small or low-resolution display the app scales the whole window down so terminals, results and files get more room. **App settings → General → Interface size** is **Automatic** by default: 100% on displays of about 1280×720 or larger after Windows display scaling (so a 1280×800 screen stays at 100%, with crisp text), smaller in 5% steps only on smaller ones, never below 75%. Choose 50% to 125% to set the size yourself. Everything scales together, like zooming a web page; the terminal and editor font sizes still apply on top. In the app's own window you can also hold **Ctrl** and turn the mouse wheel anywhere except over a terminal or the Text Editor (where Ctrl and the wheel change that text's size): each notch moves Interface size one choice and keeps it. The setting is shared by the main window, the Terminal and the Text Editor and their separate windows. When the app opens in Edge or Chrome instead of its own window (Windows Server, or Windows without the WebView2 Runtime), the window opens at that size too, and a new choice applies the next time the app starts.
+
 ## Saved data
 Network Toolkit retains preferences, saved profiles, credentials in the credential vault and macros. Updates must preserve all of these and migrate older settings without silently resetting them.
 
@@ -26,7 +50,7 @@ Earlier versions gave the Terminal window and the Text Editor window their own c
 
 Nothing is deleted: the earlier files stay in the data folder, and a copy of each file is kept as it was before the change (`Network_Toolkit.before-sharing…`).
 
-**Saved credentials of the earlier Terminal window** are not moved automatically, because that vault may have its own master password. Open **Password manager** and choose **Import saved credentials from the previous Terminal vault**. If that vault has a master password, Windows asks for it. The earlier vault is not changed. Until you import, a connection that uses one of those credentials tells you so. If the shared vault is full, the message names the credentials that did not fit; remove some you no longer need and import again.
+**Saved credentials of the earlier Terminal window** are not moved automatically, because that vault may have its own master password. Open **Password manager** and choose **Import saved credentials from the previous Terminal vault**. If that vault has a master password, Password manager asks for it. The earlier vault is not changed. Until you import, a connection that uses one of those credentials tells you so. If the shared vault is full, the message names the credentials that did not fit; remove some you no longer need and import again.
 
 ### Lists that are full
 You can save up to 200 sessions, 200 FTP connections, 200 targets and 100 TFTP profiles. When a list is full, saving another entry is refused with a message and nothing is changed; an existing entry can still be edited. If two apps add an entry at the same moment and only one fits, the other app tells you which entry was not saved.
@@ -60,7 +84,7 @@ On the Overview, choose **Customize** to show or hide its sections (summary card
 Open **Password manager** (from a connection's Saved credential field, or at the bottom of the Terminal's Saved sidebar) to store a username together with its password or SSH key. Choosing a saved credential in a connection fills in its username.
 
 When you set up the vault, choose one of two protections:
-- **With a master password.** Any password is allowed. A strength gauge in the Windows dialog shows how hard it is to guess. You can also create an offline recovery key and let Windows remember the unlock.
+- **With a master password.** Any password is allowed. You type it in Password manager's own form, where a strength gauge shows how hard it is to guess (Network Toolkit no longer opens a separate Windows password box, which security software such as SentinelOne flagged as a credential prompt). You can also create an offline recovery key and let Windows remember the unlock.
 - **Without a master password.** The vault opens automatically for your Windows account. Other software running as you, or an administrator, may be able to read saved credentials.
 
 You can switch later: **Add master password** or **Remove master password** in Password manager. Your saved credentials are kept either way.

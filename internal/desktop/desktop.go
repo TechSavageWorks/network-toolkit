@@ -6,11 +6,8 @@ import (
 	"time"
 )
 
-// StartupLimit is how long a window's page has to finish starting (WebView2
-// environment, navigation and the page's own setup) before the window shows a
-// startup error. A hosted or freshly booted machine can take most of it, so
-// anything that waits for a newly started window (an editor move to a new
-// window) waits this long, not less.
+// StartupLimit includes WebView2 startup, navigation and the page's setup.
+// Callers waiting for a newly opened window must allow at least this long.
 const StartupLimit = 45 * time.Second
 
 // Linked group icon resource IDs (ICON_GROUPS in scripts/build_windows_resources.py).
@@ -56,6 +53,12 @@ type Config struct {
 	// and the native main window is verified visible. An error screen does not
 	// qualify. The callback must return promptly.
 	OnReady func()
+	// InstallRuntime, when set, lets the window that explains a missing
+	// WebView2 Runtime install it on the user's click (a button named for
+	// that action). It runs off the UI thread, may take minutes, installs
+	// the runtime and arranges this program's restart; on success the window
+	// closes so the restarted copy can open. Nil keeps the page button.
+	InstallRuntime func() error
 	// NativeFileDragObserver is an optional in-process diagnostic sink. Events
 	// contain only fixed kinds and numeric COM metadata, never source contents,
 	// paths or capabilities. The native host bounds each drag to 128 events.
@@ -80,7 +83,11 @@ type nativeNavigationObservation struct {
 	CancelReadResult      uint32
 	Cancelled             bool
 	InitialDocumentPermit bool
+	ResourceContext       int32
+	ResourceContextResult uint32
 	ResponseResult        uint32
+	ProtocolMethod        string
+	ProtocolSession       string
 	RuntimeVersion        string
 }
 

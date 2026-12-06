@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"net/http"
 	"networktoolkit/internal/editorbuffer"
+	"networktoolkit/internal/texttools"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -46,8 +47,11 @@ type editorDiskDocument struct {
 	verify         *editorDiskVerify
 	ftp            *editorFTPEndpoint
 	restored       *editorSessionRestoreState
-	// Replace Alls that are still searching, each with the way to stop it.
+	// Replace Alls and text tools that still read this document's buffer,
+	// each with the way to stop it.
 	replacing map[*replaceAllContext]struct{}
+	// tool is the last text tool started on this document (editor_text_tools.go).
+	tool *editorToolJob
 }
 
 // replaceAllContext is the request's context for one Replace All, with a way
@@ -64,9 +68,9 @@ func (c *replaceAllContext) Err() error {
 	return c.Context.Err()
 }
 
-// stopReplaceAll stops every Replace All that is still searching this
-// document. Whoever replaces or closes the buffer calls it first: the search
-// holds the old buffer open, and its result must not be applied.
+// stopReplaceAll stops every Replace All and text tool that is still reading
+// this document. Whoever replaces or closes the buffer calls it first: the
+// work holds the old buffer open, and its result must not be applied.
 func (d *editorDiskDocument) stopReplaceAll() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -429,6 +433,26 @@ type editorDiskRequest struct {
 	Receipt   string                `json:"receipt"`
 	Range     *editorDiskRange      `json:"range"`
 	Remote    *remoteBrowserRequest `json:"remote"`
+	// Text tools (editor_text_tools.go).
+	Tool    string            `json:"tool"`
+	Options texttools.Options `json:"options"`
+	Job     string            `json:"job"`
+	// The Find window (editor_find.go): its search, the searched range
+	// ("In selection"; nil is the whole document), the position Find Next
+	// starts at, wrap-around, the kind of a background search and the
+	// separator of Copy Marked Text.
+	Search    *editorbuffer.Search `json:"search,omitempty"`
+	Within    *[2]int64            `json:"within,omitempty"`
+	At        int64                `json:"at"`
+	Wrap      bool                 `json:"wrap"`
+	Kind      string               `json:"kind"`
+	Separator string               `json:"separator"`
+	// Gzip marks Data (a chunk of a browser file) as gzip-compressed: text
+	// compresses several times over, and the page's upload is the slow part
+	// of opening a large file from a picker or a drop.
+	Gzip bool `json:"gzip,omitempty"`
+	// Marks are the searches of Copy Marked Text (editor_find.go).
+	Marks []editorbuffer.MarkSearch `json:"marks,omitempty"`
 }
 
 func (m *editorViewRegistry) diskDocument(w http.ResponseWriter, r *http.Request, caller, uid string) {
@@ -436,6 +460,14 @@ func (m *editorViewRegistry) diskDocument(w http.ResponseWriter, r *http.Request
 	if e := decodeEditorBody(w, r, editorbuffer.MaxEditBytes*6+16384, &req); e != nil {
 		jsonError(w, 400, e.Error())
 		return
+	}
+	if req.Gzip {
+		data, e := gunzipEditorChunk(req.Data)
+		if e != nil {
+			jsonError(w, 400, e.Error())
+			return
+		}
+		req.Data = data
 	}
 	m.mu.Lock()
 	g := m.documents[uid]
@@ -536,7 +568,8 @@ func (m *editorViewRegistry) diskDocument(w http.ResponseWriter, r *http.Request
 		// (Reading it again from a browser file handle, "reload-start",
 		// "import-chunk", "import-finish" and "cancel", is answered above.)
 		switch req.Action {
-		case "status", "window", "find", "reload":
+		case "status", "window", "map", "find", "find-matches", "find-start", "reload":
+			// find-start refuses Replace All (editor_find.go).
 		default:
 			jsonError(w, 409, editorbuffer.ErrBinary.Error())
 			return
@@ -565,6 +598,9 @@ func (m *editorViewRegistry) diskDocument(w http.ResponseWriter, r *http.Request
 		} else {
 			value, err = v.Buffer.Window(req.Start, req.Limit)
 		}
+	case "map":
+		// The Document Map's overview of the whole document (read-only).
+		value, err = v.Buffer.MapSamples(req.Limit, int(req.Size), req.Kind == "offsets", req.From, req.To)
 	case "edit", "undo", "redo":
 		value, err = disk.mutate(v.Buffer, req)
 	case "edit-begin", "edit-chunk", "edit-commit", "edit-abort":
@@ -578,19 +614,16 @@ func (m *editorViewRegistry) diskDocument(w http.ResponseWriter, r *http.Request
 		value, err = disk.markExportSaved(ctx, v, req.Receipt)
 	case "verify-start", "verify-chunk", "verify-finish":
 		value, err = disk.verifyBrowserSource(req)
-	case "find":
-		var snapshot *editorbuffer.Snapshot
-		snapshot, err = v.Buffer.Snapshot()
-		if err == nil {
-			if req.Backwards {
-				value, err = snapshot.FindPrevious(ctx, req.Query, req.Start, req.Regex, req.MatchCase, req.WholeWord)
-			} else {
-				value, err = snapshot.Find(ctx, req.Query, req.Start, req.Regex, req.MatchCase, req.WholeWord)
-			}
-			snapshot.Close()
-		}
+	case "find", "find-matches", "find-start":
+		value, err = m.findDisk(ctx, caller, disk, v, req)
 	case "replace-all":
 		value, err = disk.replaceDiskMatches(ctx, v.Buffer, req)
+	case "replace-text":
+		value, err = replaceText(ctx, v.Buffer, req)
+	case "tool-start":
+		value, err = disk.startTool(v, req)
+	case "tool-status", "tool-cancel":
+		value, err = disk.toolStatus(req, req.Action == "tool-cancel")
 	case "reload":
 		var replacement *editorbuffer.Imported
 		if g.snapshot.Untitled && g.snapshot.Binding.Kind == "localDraft" && !filepath.IsAbs(g.snapshot.Path) {

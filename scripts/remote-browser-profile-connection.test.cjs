@@ -95,24 +95,33 @@ test('FTP and FTPS library shares saved profile and recent entries with terminal
 });
 
 
-test('saved SSH profile inherits legacy SSH compatibility in standalone SFTP requests',async()=>{
- const h=harness({profile:{...saved('legacy'),sshCompatibility:'legacy'}});
+test('saved SSH profile inherits Modern only SSH negotiation in standalone SFTP requests',async()=>{
+ const h=harness({profile:{...saved('legacy'),sshCompatibility:'strict'}});
  h.browser.get('ssh').sourceChoice='profile:legacy';
  await h.browser.useSavedSSHProfile('legacy');
  assert.equal(h.browser.get('ssh').connected,true);
  const sent=h.events.find(x=>x.path==='/remote-browser'&&x.body?.action==='connect').body;
- assert.equal(sent.sshCompatibility,'legacy');
+ assert.equal(sent.sshCompatibility,'strict');
 });
 
-test('new SFTP connection defaults to modern SSH algorithm compatibility',async()=>{
+test('new SFTP connection defaults to Automatic SSH negotiation',async()=>{
  const h=harness();h.browser.get('ssh').sourceChoice='profile:test';
  await h.browser.useSavedSSHProfile('test');
  const sent=h.events.find(x=>x.path==='/remote-browser'&&x.body?.action==='connect').body;
- assert.equal(sent.sshCompatibility,'modern');
+ assert.equal(sent.sshCompatibility,'auto');
 });
 
 test('successful manual saved-profile SSH sign-in clears secrets and reconnect opens a fresh sign-in form',async()=>{
  const h=harness({profile:saved('manual',{credentialId:''})}),m=h.browser.get('ssh'),c=h.browser.configurations.ssh;await h.browser.loadProfile('ssh','manual');
  c.password='one-use-password';m.profileManualAuth=true;await h.browser.useSavedSSHProfile('manual');assert.equal(m.connected,true);assert.equal(c.password,'');
  await h.browser.reconnect('ssh');assert.equal(m.connected,false);assert.equal(h.events.filter(row=>row.body?.action==='connect').length,1);assert.match(h.dialogs.at(-1).body,/id="rbSSHProfilePassword"/);
+});
+
+test('successful SFTP connection preserves explicit SSH notice handling in both recent lists',async()=>{
+ for(const enabled of [true,false]){
+  const h=harness({profile:{...saved('notices'),sshAutoContinueNotices:enabled}});h.browser.get('ssh').sourceChoice='profile:notices';
+  await h.browser.useSavedSSHProfile('notices');assert.equal(h.browser.get('ssh').connected,true);
+  assert.equal(h.events.find(x=>x.path==='/remote-browser'&&x.body?.action==='connect').body.sshAutoContinueNotices,enabled);
+  assert.equal(h.state.sftpRecent[0].sshAutoContinueNotices,enabled);assert.equal(h.state.terminalRecent[0].sshAutoContinueNotices,enabled);
+ }
 });

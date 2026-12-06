@@ -1,0 +1,13 @@
+Network Toolkit 1.21.124
+
+## What's New
+
+- Network discovery fills in your local network as the scan scope, as the classic interface does, so you can start a scan straight away.
+- Settings panels in the diagnostic tools, Packet capture and File Transfer now match the classic interface's sizes and spacing.
+
+## Additional Details
+
+- Diagnostic settings: dropdowns are 33 px, checkbox rows 24 px with a 15 px box, section headers keep a 34 px minimum and the network section's larger icon, and the scan scopes and port boxes use the classic padding and height.
+- Packet capture: the capture list is 230 px wide, step labels are 10 px, the welcome text uses the classic sizes, and the setup, Advanced and Find sections keep their 12 px spacing.
+- File Transfer server: the adapter list, port box and Refresh adapters button use the classic sizes; Shared files shows only "Loading shared files..." until the list loads (no breadcrumbs or table heading yet), with the dashed drop hint and the path row's rule below it.
+- Saved targets, connection profiles, credential vault, macros, unsaved documents, sessions and settings are kept.

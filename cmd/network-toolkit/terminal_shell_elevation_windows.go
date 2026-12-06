@@ -18,11 +18,32 @@ var terminalShellLaunch = func(id string, parent uint32) (syscall.Handle, error)
 	return localLaunchElevatedRole(id, parent, "terminal-shell")
 }
 
+// Run as administrator (owner request after v1.21.83: "previously the app
+// could run the administrator shell without restarting"): in a Network
+// Toolkit that already runs as administrator the shell is an ordinary child;
+// otherwise Windows' approval starts the private helper below, which runs the
+// shell and relays it to this process, and the shell stays a tab here. The
+// SentinelOne alerts on the earlier helper came from the suspended shell start
+// ("Preload Injection", fixed in internal/terminal) and the vault's native
+// password box ("Credential Prompt", replaced by Password manager's form), not
+// from the helper; Restart as administrator (admin_restart.go) remains the
+// way to avoid the helper.
+var adminShellProcessElevated = localElevated
+
 func configureLocalShellElevation(m *terminal.Manager) {
 	if m != nil {
-		m.SetElevatedLocalShellOpener(openElevatedTerminalShell)
+		m.SetElevatedLocalShellOpener(openAdministratorShell)
 	}
 }
+
+func openAdministratorShell(ctx context.Context, o terminal.LocalShellOptions, output func([]byte)) (terminal.LocalShellTransport, error) {
+	if adminShellProcessElevated() {
+		return terminal.OpenLocalShellProcess(ctx, o, output)
+	}
+	return openElevatedTerminalShell(ctx, o, output)
+}
+
+func processElevated() bool { return localElevated() }
 
 type elevatedTerminalShell struct {
 	ctx     context.Context

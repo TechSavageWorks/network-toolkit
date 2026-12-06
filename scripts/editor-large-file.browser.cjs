@@ -183,6 +183,130 @@ async function verifyMovedLogBlock(page) {
   }
 }
 
+// A synthetic Base64 export of 1.7 MB on one line, opened disk-backed: with
+// word wrap the document bar reaches its last characters, and the status bar
+// counts the selected characters of disk-backed and page-held documents.
+async function verifyLongLineStatus(page) {
+  const units = 1748322;
+  await page.evaluate(async units => {
+    const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+    let seed = 0x6d2b79f5;
+    const random = () => { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; return (seed >>> 0) / 4294967296; };
+    const parts = new Array(units - 2);
+    for (let i = 0; i < parts.length; i++) parts[i] = letters[(random() * 64) | 0];
+    const content = parts.join('') + '==';
+    const file = new File([content], 'synthetic-export.txt');
+    await NetworkToolkitFileEditor.open({
+      id:'long-line', path:file.name, source:'Synthetic export', binding:{kind:'localDraft'},
+      create:true, diskMode:'upload', diskFile:file, read:async()=>({content}), write:async()=>({}),
+    });
+  }, units);
+  await page.waitForFunction(n => NetworkToolkitFileEditor.active?.diskMeta?.units === n &&
+    !document.querySelector('.nt-editor-code textarea[data-ed-text]').disabled, units);
+  const text = page.locator('.nt-editor-code textarea[data-ed-text]').first();
+  const position = page.locator('[data-ed-position]');
+  const wrap = page.locator('[data-ed-wrap]');
+  await wrap.check();
+  const bar = page.locator('.nt-editor-code .nt-editor-disk-scroll');
+  await bar.waitFor();
+  await bar.press('End');
+  await page.waitForFunction(n => {
+    const ta = document.querySelector('.nt-editor-code textarea[data-ed-text]');
+    const view = NetworkToolkitFileEditor.active.diskSession.state().page;
+    return view.start + view.text.length === n && ta.scrollTop + ta.clientHeight >= ta.scrollHeight - 2 &&
+      ta.value.endsWith('==') && document.querySelector('.nt-editor-code .nt-editor-disk-scroll').getAttribute('aria-valuenow') === '100';
+  }, units);
+  await text.press('Control+a');
+  await page.waitForFunction(() => document.querySelector('[data-ed-position]').textContent.endsWith(' selected'));
+  assert.equal(await position.textContent(), 'Ln 1, Col 1,748,323 · 1,748,322 selected');
+  await text.click({position:{x:40, y:40}});
+  await page.waitForFunction(() => !document.querySelector('[data-ed-position]').textContent.includes('selected'));
+  await text.press('Control+Shift+Home');
+  await page.waitForFunction(() => {
+    const match = / · ([\d,]+) selected$/.exec(document.querySelector('[data-ed-position]').textContent);
+    return match && Number(match[1].replace(/,/g, '')) > 49152;
+  });
+  await wrap.uncheck();
+  await page.evaluate(async () => {
+    await NetworkToolkitFileEditor.open({
+      id:'held', path:'held.txt', source:'Synthetic', binding:{kind:'localDraft'}, create:true,
+      initialContent:'alpha\nbravo\ncharlie\n', read:async()=>({content:''}), write:async()=>({}),
+    });
+  });
+  await page.waitForFunction(() => NetworkToolkitFileEditor.active?.path === 'held.txt' && !NetworkToolkitFileEditor.active.disk);
+  await text.evaluate(el => { el.focus(); el.setSelectionRange(6, 17); });
+  await page.waitForFunction(() => document.querySelector('[data-ed-position]').textContent === 'Ln 2, Col 1 · 11 selected');
+}
+
+// A decoded SonicOS settings export large enough to be disk-backed, named .txt:
+// recognized by its keys whatever its name, and coloured page by page (made-up data).
+async function verifySonicExport(page) {
+  await page.evaluate(async () => {
+    const rows = ['checksumVersion=1', 'buildNum=7.1.0-0000-R0000', 'shortProdName=TZ%20Lab', 'passwordUniqueNum=0'];
+    for (let i = 0; rows.length < 40000; i++) rows.push('addrObjId_' + i + '=Lab%20Host%20' + i, 'addrObjType_' + i + '=1',
+      'addrObjZone_' + i + '=LAN', 'addrObjIp1_' + i + '=192.0.2.' + (i % 250));
+    const content = rows.join('\n') + '\n', file = new File([content], 'synthetic-sonicos-export.txt');
+    await NetworkToolkitFileEditor.open({
+      id:'sonic-export', path:file.name, source:'Synthetic export', binding:{kind:'localDraft'},
+      create:true, diskMode:'upload', diskFile:file, read:async()=>({content}), write:async()=>({}),
+    });
+  });
+  await page.waitForFunction(() => NetworkToolkitFileEditor.active?.path === 'synthetic-sonicos-export.txt' &&
+    NetworkToolkitFileEditor.active.disk && !document.querySelector('.nt-editor-code textarea[data-ed-text]').disabled);
+  await page.locator('.nt-editor-disk-highlight:visible .nt-ed-property').first().waitFor({timeout:10000});
+  assert.equal(await page.evaluate(() => NetworkToolkitFileEditor.active.diskSyntaxLanguage), 'network-sonicos-exp');
+  assert.equal(await page.locator('[data-ed-auto-language]').first().textContent(), 'Auto (SonicWall SonicOS settings export)');
+  const kinds = await page.evaluate(() => [...document.querySelectorAll('.nt-editor-disk-highlight:not([hidden]) span')].reduce((all, el) => (all[el.className] = (all[el.className] || 0) + 1, all), {}));
+  for (const kind of ['nt-ed-property', 'nt-ed-number', 'nt-ed-string', 'nt-ed-punctuation']) assert(kinds[kind] > 0, kind + ' ' + JSON.stringify(kinds));
+}
+
+
+// One long line of JSON whose strings run over many of the map's rows: the
+// map colours them as strings, as the editor does (owner report on v1.21.69:
+// the map's colours did not match the document). Made-up data.
+async function verifyLongLineMapColours(page) {
+  await page.evaluate(async () => {
+    const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+    let seed = 7;
+    const random = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x80000000; };
+    const value = () => { let text = ''; for (let i = 0; i < 2000; i++) text += letters[(random() * 64) | 0]; return text; };
+    const items = []; for (let i = 0; i < 320; i++) items.push('{"id":"art-' + i + '","dataUrl":"data:image/png;base64,' + value() + '","width":' + (i + 100) + '}');
+    const content = '{"art":[' + items.join(',') + ']}', file = new File([content], 'synthetic-art.json');
+    await NetworkToolkitFileEditor.open({id:'json-art', path:file.name, source:'Synthetic', binding:{kind:'localDraft'}, create:true,
+      diskMode:'upload', diskFile:file, read:async()=>({content}), write:async()=>({})});
+    NetworkToolkitFileEditor.setDocumentMap(true);
+  });
+  await page.waitForFunction(() => NetworkToolkitFileEditor.active?.path === 'synthetic-art.json' && NetworkToolkitFileEditor.active.disk &&
+    !document.querySelector('.nt-editor-code textarea[data-ed-text]').disabled);
+  await page.locator('[data-ed-wrap]').check();
+  await page.locator('.nt-editor-disk-highlight:visible .nt-ed-string').first().waitFor({timeout:10000});
+  const font = page.locator('[data-ed-font]').first(), size = await font.inputValue();
+  // At the default size the wrapped rows are under 190 characters; at 8 px
+  // they are wider (review finding: wide rows were cut before colouring).
+  for (const px of [size, '8']) {
+    await font.fill(px);await font.press('Enter');
+    let kinds = null;
+    try {
+      // Every chunk of the document read and coloured, none waiting for the one before.
+      await page.waitForFunction(() => {
+        const map = NetworkToolkitFileEditor.documentMap, state = map?.sampleState;
+        return map?.layout?.kind === 'offsets' && state?.count > 0 && state.chunks.length === state.count &&
+          state.colored === state.count && state.waiting === 0 && state.fresh;
+      }, null, {timeout:20000});
+    } finally {
+      kinds = await page.evaluate(() => ({map:NetworkToolkitFileEditor.documentMap.sampleKinds, state:NetworkToolkitFileEditor.documentMap.sampleState}));
+      report.mapColours = report.mapColours || {};report.mapColours[px] = kinds;
+    }
+    const all = Object.values(kinds.map || {}).reduce((a, b) => a + b, 0);
+    assert(kinds.state.columns > (px === '8' ? 190 : 0), 'row width at ' + px + ' px: ' + kinds.state.columns);
+    assert(kinds.state.colourings <= 3 * kinds.state.count, 'each chunk is coloured a few times at most, not once per chunk read before it: ' + JSON.stringify(kinds.state));
+    assert(all > 0 && kinds.map.string / all > 0.9, 'the map shows the long strings as strings at ' + px + ' px: ' + JSON.stringify(kinds));
+    assert(!kinds.map.number || kinds.map.number / all < 0.01, 'no digits inside strings drawn as numbers at ' + px + ' px: ' + JSON.stringify(kinds));
+  }
+  await font.fill(size);await font.press('Enter');
+  await page.evaluate(() => NetworkToolkitFileEditor.setDocumentMap(false));
+}
+
 async function main() {
   const browser = await chromium.launch({ headless: true, ignoreDefaultArgs:['--hide-scrollbars'],
     ...(process.env.TOOLKIT_BROWSER_EXECUTABLE ? { executablePath: process.env.TOOLKIT_BROWSER_EXECUTABLE } : {}) });
@@ -381,6 +505,32 @@ async function main() {
       }));
       throw error;
     });
+    // Dragging the view on a map that scrolls holds the map, and once the
+    // view's box reaches the map's edge the map scrolls by itself on the
+    // Document Map's ramp; it stops on release (owner request after v1.21.68).
+    {
+      const marker = await map.locator('[data-compare-map-viewport="left"]').boundingBox(), box = await map.boundingBox();
+      const x = marker.x + marker.width / 2, scrollTop = () => map.evaluate(el => el.scrollTop);
+      await page.mouse.move(x, marker.y + marker.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(x, box.y + box.height * 0.4, {steps:6});
+      const held = await scrollTop();
+      await page.waitForTimeout(150);
+      assert.equal(await scrollTop(), held, 'the map stays where it is while the view is dragged inside it');
+      const before = held;
+      await page.mouse.move(x, box.y + box.height + 60, {steps:6});
+      await page.waitForTimeout(600);
+      const moved = await scrollTop();
+      assert(moved > before + 20, 'with the view at the map\'s bottom edge the map scrolls by itself (' + before + ' to ' + moved + ')');
+      await page.mouse.up();
+      await page.waitForTimeout(150);
+      const released = await scrollTop();
+      await page.waitForTimeout(300);
+      assert.equal(await scrollTop(), released, 'the map stops when the button is released');
+      await leftTrack.press('Home');
+      await map.locator('[data-compare-track="right"]').press('Home');
+      await page.waitForFunction(() => ['left','right'].every(side => document.querySelector('[data-compare-track="' + side + '"]').getAttribute('aria-valuenow') === '1'));
+    }
     const leftText = page.locator('[data-compare-text="left"]');
     await leftText.click({position:{x:30,y:30}});
     await page.waitForFunction(() => ['left','right'].every(side =>
@@ -676,6 +826,14 @@ async function main() {
     await waitForEngine(page, state => state.grants === 0 && state.comparisons === 0);
     report.phase = 'generic-log-comparison';
     await verifyMovedLogBlock(page);
+    assert.ok(await page.evaluate(() => NetworkToolkitFileEditor.closeAll()));
+    await waitForEngine(page, state => state.grants === 0 && state.comparisons === 0);
+    report.phase = 'long-line-status';
+    await verifyLongLineStatus(page);
+    report.phase = 'sonicos-export';
+    await verifySonicExport(page);
+    report.phase = 'long-line-map-colours';
+    await verifyLongLineMapColours(page);
     assert.ok(await page.evaluate(() => NetworkToolkitFileEditor.closeAll()));
     await waitForEngine(page, state => state.grants === 0 && state.comparisons === 0);
     assert.deepEqual(report.browserErrors, []);

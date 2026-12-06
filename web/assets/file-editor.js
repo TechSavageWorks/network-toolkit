@@ -2,19 +2,36 @@
    Nothing is autosaved. Remote saves use the authenticated file browser and
    refuse stale revisions rather than overwriting a file changed elsewhere. */
 (function(root){'use strict';
-const documents=new Map();let active='',selectedRemoteSource='',preferredRemotePath='',remoteSourceGeneration=0,embedded=false,showFind=false,showReplace=false,matchCase=false,useRegex=false,wholeWord=false,wordWrap=false,syntax=true,tabSpaces=4,overlay=null,updating=false,editorFontSize=13,editorPalette='auto',editorCustomColors={};
+const documents=new Map();let active='',selectedRemoteSource='',preferredRemotePath='',remoteSourceGeneration=0,embedded=false,wordWrap=false,syntax=true,tabSpaces=4,overlay=null,updating=false,editorFontSize=13,editorPalette='auto',editorCustomColors={};
 const escaped=x=>esc(String(x??''));
 const paneWorkspace=()=>comparison||splitView;
 const groups=root.NTKEditorTabGroups.create(()=>[...documents.values()]);
 const findEl=sel=>sel==='[data-ed-text]'&&paneWorkspace()?paneWorkspace().textarea:overlay?.querySelector(sel);
 const current=()=>documents.get(active);
 const nameOf=p=>String(p||'Untitled').split(/[\\/]/).pop()||'Untitled';
+// Dragging a tab's file icon out of the window saves a copy of the tab as a
+// file wherever it is dropped (editor-drag.js, editor_tab_export.go). Only the
+// native Windows window can hand a file to Windows, so elsewhere there is no icon.
+const tabFileDrag=()=>typeof root.__networkToolkitNativeSession==='string';
+const RESERVED_FILE=/^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$/i;
+function tabFileName(d){let name=nameOf(d.path).replace(/[<>:"/\\|?*\u0000-\u001f]/g,'_').replace(/[. ]+$/,'').trim();if(!name)name='Untitled.txt';if(RESERVED_FILE.test(name))name='_'+name;if(/\.(lnk|url)$/i.test(name))name+='.txt';if(name.length>200){const ext=(name.match(/\.[^.]{1,16}$/)||[''])[0];name=name.slice(0,200-ext.length)+ext;}return name;}
+function bytesToBase64(bytes){let out='';for(let i=0;i<bytes.length;i+=32768)out+=String.fromCharCode.apply(null,bytes.subarray(i,i+32768));return btoa(out);}
+// What the engine needs to write the tab's current text, unsaved changes
+// included, as its Save would: the encoded bytes of a page-held document, or
+// the buffer (uid, lease, revision) of a disk-backed one.
+async function tabFileSource(uid){const d=[...documents.values()].find(doc=>doc.uid===uid);if(!d||documents.get(d.id)!==d)throw Error('This tab is no longer open.');if(d.loading||d.frozen||d.promoting)throw Error('Wait for '+nameOf(d.path)+' to finish opening.');if(notText(d))throw Error(nameOf(d.path)+' is not a text file, so it cannot be dragged out as one.');const name=tabFileName(d);
+ if(d.disk){const session=ensureDiskSession(d);await session.flush();if(documents.get(d.id)!==d)throw Error('This tab is no longer open.');const lease=root.NetworkToolkitEditorWindows?.state?.owned?.[d.uid];if(!lease)throw Error('This window no longer holds '+nameOf(d.path)+'.');return {name,uid:d.uid,lease,revision:session.state().metadata.revision,format:formatOf(d)};}
+ return {name,data:bytesToBase64(encodeDesktopText({content:outgoing(d),bom:d.bom,encoding:d.encoding}))};}
+
 const languageTools=root.NTKEditorLanguages;
 const languageRows=languageTools?.languages||[{id:'text',label:'Plain text'}];
 const languageFor=(path,content='')=>languageTools?.detect(path,content)||'text';
 const languageOf=d=>d.language||d.diskSyntaxLanguage||languageFor(d.path,d.content);
 let paintGeneration=0,paintTimer=null,largeScrollFrame=null,pendingLargeInput=null,displayedDocument=null,pendingEditorDialog=null,comparison=null,splitView=null,splitEnabled=false,comparisonReturnLayout=null,tabMenu=null,comparisonHost=null,pendingSavePath='',windowCloseState=null;
 let singleDiskView=null,paneUsesDisk=false;
+// The Find window, its results panel, marks and bookmarks (editor-find.js);
+// created once the editor's functions exist, below.
+let findWindow=null;
 const diskAvailable=()=>root.NetworkToolkitEditorWindows?.bufferSupported?.()&&!!root.NTKEditorDiskSession&&!!root.NTKEditorDiskView;
 const memoryEditorUnits=512*1024,memoryEditorLines=4000;
 const diskCall=async(d,action,body,signal)=>{
@@ -63,13 +80,18 @@ function ensureDiskSession(d){
   exportRange:(payload,signal)=>root.NetworkToolkitEditorWindows.bufferExport(d.uid,payload,signal),
   changed(value){
    const wasDirty=d.dirty;
+   // Fewer lines after a change whose place is not known (a text tool):
+   // bookmarks past the end stay on the last line (editor-find.js).
+   if(d.diskMeta&&value.metadata.lines<d.diskMeta.lines&&findWindow?.hasBookmarks(d))findWindow.edited(d,{bulk:true,lines:value.metadata.lines});
    d.diskMeta=value.metadata;
    d.editRevision=value.metadata.revision;
    d.dirty=value.metadata.dirty||formatDirty(d);
    if(wasDirty!==d.dirty)drawTabs();
    if(current()===d)status();
   },
-  failed(error){d.saveFailed=true;if(current()===d)setMessage('Your changes are still in this tab. '+error.message,true);}
+  failed(error){d.saveFailed=true;if(current()===d)setMessage('Your changes are still in this tab. '+error.message,true);},
+  // Bookmarks follow the lines of an edit (editor-find.js).
+  edited(edit){if(!findWindow?.follows(d))return;findWindow.edited(d,edit);repaintFind(d);}
  });
  return d.diskSession;
 }
@@ -112,16 +134,34 @@ async function releaseDiskDocument(d){
  }
 }
 
+function base64Of(bytes){
+ if(bytes.toBase64)return bytes.toBase64();
+ const binary=[];for(let start=0;start<bytes.length;start+=8192)binary.push(String.fromCharCode(...bytes.subarray(start,start+8192)));
+ return btoa(binary.join(''));
+}
+async function gzipChunk(bytes){
+ if(typeof root.CompressionStream!=='function'||typeof root.Response!=='function')return null;
+ try{return new Uint8Array(await new root.Response(new root.Blob([bytes]).stream().pipeThrough(new root.CompressionStream('gzip'))).arrayBuffer());}catch{return null;}
+}
 async function sendBrowserFile(d,file,action,label){
- const chunkBytes=512*1024;
+ const chunkBytes=1024*1024,ahead=4; // one chunk is at most editorbuffer.MaxEditBytes
+ // The upload is the slow part of opening a large file this way, and text
+ // compresses several times over: a chunk is sent compressed when that makes
+ // it clearly smaller (the engine expands it, bounded to one chunk). Chunks
+ // are read and compressed a few ahead, off the main thread, and sent in order.
+ const prepare=async offset=>{
+  const bytes=new Uint8Array(await file.slice(offset,offset+chunkBytes).arrayBuffer());
+  const packed=await gzipChunk(bytes),sent=packed&&packed.length<bytes.length*0.8?packed:bytes;
+  return {length:bytes.length,body:{offset,data:base64Of(sent),...(sent===packed?{gzip:true}:{})}};
+ };
+ const ready=[];let next=0;
+ const fill=()=>{while(ready.length<ahead&&next<file.size){const chunk=prepare(next);chunk.catch(()=>{});ready.push(chunk);next+=chunkBytes;}};
  for(let offset=0;offset<file.size;offset+=chunkBytes){
   if(documents.get(d.id)!==d)throw Error('The file was closed.');
-  const bytes=new Uint8Array(await file.slice(offset,offset+chunkBytes).arrayBuffer());
-  const binary=[];
-  if(!bytes.toBase64)for(let start=0;start<bytes.length;start+=8192)binary.push(String.fromCharCode(...bytes.subarray(start,start+8192)));
-  const data=bytes.toBase64?bytes.toBase64():btoa(binary.join(''));
-  await diskCall(d,action,{offset,data});
-  if(current()===d)setMessage(label+' '+nameOf(d.path)+' · '+Math.floor(100*(offset+bytes.length)/file.size)+'%');
+  fill();
+  const chunk=await ready.shift();
+  await diskCall(d,action,chunk.body);
+  if(current()===d)setMessage(label+' '+nameOf(d.path)+' · '+Math.floor(100*(offset+chunk.length)/file.size)+'%');
  }
 }
 
@@ -302,7 +342,7 @@ function mountDiskView(d,{textarea,gutter,container,readOnly=false,changed=()=>{
   }
   return detected||'text';
  };
- const view=root.NTKEditorDiskView.create({textarea,gutter,container,session,syntaxLanguage,wordWrap:()=>wordWrap,readOnly:readOnly||notText(d),locked:()=>notText(d),changed,message:setMessage});
+ const view=root.NTKEditorDiskView.create({textarea,gutter,container,session,syntaxLanguage,wordWrap:()=>wordWrap,readOnly:readOnly||notText(d),locked:()=>notText(d),changed,message:setMessage,marks:(from,to)=>findWindow?findWindow.marksIn(d,from,to):[],bookmarks:()=>findWindow?.bookmarks(d)||null,painted:()=>documentMap?.schedule()});
  let disposed=false,loaded=false;
  const ready=(async()=>{
   if(!session.state().metadata.revision){
@@ -331,6 +371,8 @@ function drawDiskDocument(d,savedView){
  const same=displayedDocument===d&&singleDiskView;
  displayedDocument=d;
  drawTabs();
+ findWindow?.draw();
+ paintMarks(d);
  syncEditorControls(d);
  const textarea=findEl('[data-ed-text]');
  findEl('[data-ed-title]').textContent=d.source+' · '+d.path;
@@ -349,50 +391,6 @@ function drawDiskDocument(d,savedView){
   singleDiskView.setReadOnly(!!(d.frozen||d.reloading||d.diskEditing));
   singleDiskView.refreshWrap();
   if(focus)void singleDiskView.position(0,0,true).catch(error=>setMessage(error.message,true));
- }
-}
-
-async function searchDiskDocument(d,query,backwards,replace,all,focus){
- const view=diskView();
- if(!view||d.loading||d.frozen||d.reloading||d.diskEditing)return;
- d.diskSearch?.abort();
- const controller=new AbortController();
- d.diskSearch=controller;
- const {signal}=controller;
- const session=ensureDiskSession(d);
- const options={regex:useRegex,matchCase,wholeWord};
- const replacement=findEl('[data-ed-replacement]')?.value||'';
- try{
-  if(!focus)await new Promise(resolve=>root.setTimeout(resolve,140));
-  if(signal.aborted||current()!==d||view!==diskView())return;
-  await view.ready;
-  if(signal.aborted||current()!==d)return;
-  setMessage(all?'Replacing matches…':'Searching…');
-  if(all){
-   d.diskEditing=true;
-   view.setReadOnly(true);
-   await session.flush();
-   const result=await diskCall(d,'replace-all',{query,replacement,revision:d.editRevision,...options},signal);
-   session.initialize(result.metadata);
-   await view.position(Math.min(view.selection().start,result.metadata.units));
-   await view.load({start:session.state().page.start});
-   setMessage('Replaced '+result.count.toLocaleString()+' occurrence(s).');
-   return;
-  }
-  const range=view.selection();
-  const start=backwards||replace?range.start:range.end;
-  let match=await session.find(query,start,{...options,backwards},signal);
-  if(!match.found&&start!==0&&!backwards)match=await session.find(query,0,options,signal);
-  if(!match.found&&backwards&&start<d.diskMeta.units)match=await session.find(query,d.diskMeta.units,{...options,backwards:true},signal);
-  if(signal.aborted||current()!==d||diskView()!==view)return;
-  if(!match.found){setMessage('No matches.');return;}
-  if(replace&&match.from===range.start&&match.to===range.end)await view.replace(replacement);
-  else await view.position(match.from,match.to,focus);
-  setMessage('Match on line '+(match.line+1).toLocaleString()+'.');
- }catch(error){if(!signal.aborted&&current()===d)setMessage(error.message,true);}
- finally{
-  if(all){d.diskEditing=false;if(diskView()===view)view.setReadOnly(!!comparison);}
-  if(d.diskSearch===controller)d.diskSearch=null;
  }
 }
 
@@ -500,8 +498,26 @@ function activityDocuments(){return [...documents.values()].filter(d=>!d.staged)
 const pagePanels={local:false,remote:false};let localPathDraft='',savedConnectionState={profiles:[],detached:false,requiresApproval:false},savedConnectPending=false,remoteSelectionRevision=0;
 const mapZooms=[-3,-2,-1,0,.5,1,2,4];
 let compareMapZoom=-3,compareHorizontalSync=false,compareUnderline=true,compareIntralineHighlight=true,compareWrapNavigation=true,compareMoveCaret=true,compareShowSummary=true;
-function readPreferences(){const v=typeof state==='undefined'?{}:state.editorPreferences||{};compareMapZoom=mapZooms.includes(v.compareMapZoom)?v.compareMapZoom:-3;compareHorizontalSync=v.compareHorizontalSync===true;compareUnderline=v.compareUnderline!==false;compareIntralineHighlight=v.compareIntralineHighlight!==false;compareWrapNavigation=v.compareWrapNavigation!==false;compareMoveCaret=v.compareMoveCaret!==false;compareShowSummary=v.compareShowSummary!==false;pagePanels.local=v.localPanelOpen===true;pagePanels.remote=v.remotePanelOpen===true;wordWrap=v.wordWrap===true;syntax=v.syntax!==false;tabSpaces=[0,2,4,8].includes(v.indent)?v.indent:4;editorFontSize=Number.isInteger(v.fontSize)&&v.fontSize>=10&&v.fontSize<=24?v.fontSize:13;editorPalette=editorPalettes.includes(v.palette)?v.palette:'auto';editorCustomColors=Object.fromEntries(Object.entries(v.colors||{}).filter(([key,value])=>Object.hasOwn(editorColorLabels,key)&&goodEditorColor(value)));}
-function keepPreferences(){if(typeof state==='undefined')return;state.editorPreferences={...(state.editorPreferences||{}),compareMapZoom,compareHorizontalSync,compareUnderline,compareIntralineHighlight,compareWrapNavigation,compareMoveCaret,compareShowSummary,askSaveBeforeClose:askSaveBeforeClose(),restoreSession:restoreSessionPreference(),wordWrap,syntax,indent:tabSpaces,fontSize:editorFontSize,palette:editorPalette,colors:editorCustomColors,localPanelOpen:pagePanels.local,remotePanelOpen:pagePanels.remote};if(typeof saveState==='function')saveState();}
+// Document Map (editor-document-map.js): off by default, an editor preference
+// like Wrap, so it is shared by every Text Editor of the data folder. Its
+// width (documentMapWidth) is one too: 0 (absent) is the default width, a
+// chosen one is 64 to 640 CSS pixels (WIDTH_MAX of the map, editor_views.go).
+let documentMapOn=false,documentMap=null,documentMapWidth=0;
+const documentMapWidthOf=value=>Number.isInteger(value)&&value>=64&&value<=640?value:0;
+// Sidebar tabs (owner request after v1.21.58): More → View → Document list,
+// Connections and Files show or remove Docs, Connect and Files on the editor
+// sidebar's rail (editor-files-sidebar.js); with all three off there is no
+// sidebar. An editor preference like the map (editorPreferences.sidebarPanels,
+// {documents, connections, files}; absent or true = shown).
+const sidebarPanelNames=['documents','connections','files'],sidebarPanelLabels={documents:'Docs',connections:'Connect',files:'Files'};
+const sidebarPanelsOf=value=>Object.fromEntries(sidebarPanelNames.map(name=>[name,!(value&&typeof value==='object'&&!Array.isArray(value))||value[name]!==false]));
+let sidebarPanels=sidebarPanelsOf(null);
+// Toolbar buttons: icons (default) or text, an editor preference like Wrap.
+const toolbarLabelChoices=['icons','text'];
+let toolbarLabels='icons';
+const toolbarLabelsOf=value=>toolbarLabelChoices.includes(value)?value:'icons';
+function readPreferences(){const v=typeof state==='undefined'?{}:state.editorPreferences||{};compareMapZoom=mapZooms.includes(v.compareMapZoom)?v.compareMapZoom:-3;compareHorizontalSync=v.compareHorizontalSync===true;compareUnderline=v.compareUnderline!==false;compareIntralineHighlight=v.compareIntralineHighlight!==false;compareWrapNavigation=v.compareWrapNavigation!==false;compareMoveCaret=v.compareMoveCaret!==false;compareShowSummary=v.compareShowSummary!==false;documentMapOn=v.documentMap===true;documentMapWidth=documentMapWidthOf(v.documentMapWidth);sidebarPanels=sidebarPanelsOf(v.sidebarPanels);toolbarLabels=toolbarLabelsOf(v.toolbarLabels);syncToolbarLabels();pagePanels.local=v.localPanelOpen===true;pagePanels.remote=v.remotePanelOpen===true;wordWrap=v.wordWrap===true;syntax=v.syntax!==false;tabSpaces=[0,2,4,8].includes(v.indent)?v.indent:4;editorFontSize=Number.isInteger(v.fontSize)&&v.fontSize>=10&&v.fontSize<=24?v.fontSize:13;editorPalette=editorPalettes.includes(v.palette)?v.palette:'auto';editorCustomColors=Object.fromEntries(Object.entries(v.colors||{}).filter(([key,value])=>Object.hasOwn(editorColorLabels,key)&&goodEditorColor(value)));findWindow?.setPreferences(v.findTransparency);}
+function keepPreferences(){if(typeof state==='undefined')return;state.editorPreferences={...(state.editorPreferences||{}),compareMapZoom,compareHorizontalSync,compareUnderline,compareIntralineHighlight,compareWrapNavigation,compareMoveCaret,compareShowSummary,documentMap:documentMapOn,documentMapWidth:documentMapWidth||undefined,sidebarPanels:{...sidebarPanels},toolbarLabels,askSaveBeforeClose:askSaveBeforeClose(),restoreSession:restoreSessionPreference(),wordWrap,syntax,indent:tabSpaces,fontSize:editorFontSize,palette:editorPalette,colors:editorCustomColors,localPanelOpen:pagePanels.local,remotePanelOpen:pagePanels.remote,...(findWindow?{findTransparency:findWindow.preferences()}:{})};if(typeof saveState==='function')saveState();}
 
 const lineMode=s=>s.includes('\r\n')?'CRLF':s.includes('\r')?'CR':'LF';
 const normalize=s=>String(s).replace(/\r\n|\r/g,'\n');
@@ -590,20 +606,131 @@ function finishSidebarPointerDrop(event){
 document.addEventListener('dragstart',captureSidebarFileDrag,true);
 document.addEventListener('dragend',()=>{sidebarFileDrag=null;sidebarDragMessage='';},true);
 document.addEventListener('keydown',event=>{if(event.key==='Escape'){cancelSidebarPointerDrag();sidebarFileDrag=null;sidebarDragMessage='';}},true);
-function editorIconButton(action,label,glyph,attributes=''){
- return '<button type="button" class="btn small ghost nt-editor-icon-button" data-ed="'+action+'" aria-label="'+label+'" title="'+label+'"'+attributes+'>'+(typeof icon==='function'?icon(glyph):label)+'</button>';
+// Toolbar buttons (owner request after v1.21.57): each holds its icon and its
+// text, and the editor shows one of them, as More → Toolbar buttons chooses
+// (editorPreferences.toolbarLabels: 'icons', the default, or 'text';
+// data-toolbar-labels on the editor, file-editor.css). The accessible name
+// (aria-label) and the tooltip are the same in both.
+function editorToolButton(action,label,glyph,{text=label,title=label,keys='',primary=false,className='',attributes=''}={}){
+ return '<button type="button" class="btn small '+(primary?'primary':'ghost')+' nt-editor-icon-button'+(className?' '+className:'')+'" data-ed="'+action+'" aria-label="'+label+'" title="'+title+'"'+(keys?' aria-keyshortcuts="'+keys+'"':'')+attributes+'>'+(typeof icon==='function'?icon(glyph,'nt-editor-tool-icon'):'')+'<span class="nt-editor-tool-text">'+text+'</span></button>';
 }
+function editorIconButton(action,label,glyph,attributes='',text=label){return editorToolButton(action,label,glyph,{text,attributes});}
+function syncToolbarLabels(){if(!overlay)return;overlay.dataset.toolbarLabels=toolbarLabels;const select=findEl('[data-ed-toolbar-labels]');if(select&&select.value!==toolbarLabels)select.value=toolbarLabels;}
+function setToolbarLabels(value){toolbarLabels=toolbarLabelsOf(value);syncToolbarLabels();keepPreferences();if(overlay&&!overlay.hidden)setMessage(toolbarLabels==='text'?'The toolbar shows text buttons.':'The toolbar shows icon buttons. Point to one to see its name.');}
+
+// What the Document Map (editor-document-map.js) reads of the editor: the
+// active document and the text area that shows it (single view, or the
+// active pane of a split view), and the disk view of a disk-backed document.
+const documentMapAdapter=Object.freeze({
+ overlay:()=>overlay,
+ enabled:()=>documentMapOn,
+ comparing:()=>!!comparison,
+ document:()=>current()||null,
+ textarea:()=>findEl('[data-ed-text]'),
+ diskView:()=>diskView(),
+ lineStarts:d=>lineIndex(d),
+ // The single view measures each line's wrapped height for its line numbers.
+ wrapHeights:(d,text,count)=>!paneWorkspace()&&!d.disk&&d.gutterCache?.text===text&&d.gutterCache.heights?.length===count?d.gutterCache.heights:null,
+ tabSize:()=>tabSpaces||4,
+ language:d=>languageOf(d),
+ commentStyle:id=>languageTools?.commentStyle?.(id)||null,
+ syntax:()=>syntax,
+ // Text mode draws the editor's own colours: the HTML its language worker
+ // made for exactly this text (single view or a pane), while Highlight is on.
+ highlighted:(d,text)=>{const cache=d.syntaxCache;return syntax&&cache&&!cache.limited&&cache.text===text&&cache.language===languageOf(d)?cache:null;},
+ // A document that is not all in the page: the engine's samples of the whole
+ // of it (editorbuffer.MapSamples), so the map shows every part in colour.
+ samples:(d,request)=>d.disk?diskCall(d,'map',request):null,
+ width:()=>documentMapWidth,
+ setWidth:value=>setDocumentMapWidth(value),
+ resizing:on=>holdReadingPosition(on),
+ message:setMessage
+});
+function syncDocumentMapControl(){const box=findEl('[data-ed-document-map]');if(box)box.checked=documentMapOn;documentMap?.schedule();}
+function setDocumentMapWidth(value){const next=documentMapWidthOf(value);if(next===documentMapWidth)return;documentMapWidth=next;keepPreferences();documentMap?.schedule();}
+// Resizing the map changes the text area's width: with Wrap on, the line at
+// the top of a page-held document stays there (the single view measures each
+// line's wrapped height; the disk view keeps its own place).
+let readingAnchor=null;
+function holdReadingPosition(on){
+ if(!on){const anchor=readingAnchor;if(anchor)root.requestAnimationFrame(()=>root.requestAnimationFrame(()=>{if(readingAnchor===anchor)readingAnchor=null;}));return;}
+ readingAnchor=null;const d=current(),ta=findEl('[data-ed-text]');
+ if(!d||d.disk||!ta||paneWorkspace()||!effectiveWrap(d))return;
+ const heights=d.gutterCache?.text===d.content?d.gutterCache.heights:null;if(!heights?.length)return;
+ let y=ta.scrollTop-(parseFloat(root.getComputedStyle(ta).paddingTop)||0),line=0;
+ while(line<heights.length-1&&y>=heights[line]){y-=heights[line];line++;}
+ readingAnchor={d,line,fraction:heights[line]?Math.max(0,y)/heights[line]:0};
+}
+function keepReadingPosition(d,ta){
+ const anchor=readingAnchor;if(!anchor||anchor.d!==d||!effectiveWrap(d)||paneWorkspace())return;
+ const heights=d.gutterCache?.text===d.content?d.gutterCache.heights:null;if(!heights||anchor.line>=heights.length)return;
+ let top=parseFloat(root.getComputedStyle(ta).paddingTop)||0;for(let i=0;i<anchor.line;i++)top+=heights[i];
+ ta.scrollTop=Math.round(top+anchor.fraction*heights[anchor.line]);
+}
+function setDocumentMap(on){documentMapOn=on===true;syncDocumentMapControl();keepPreferences();if(overlay&&!overlay.hidden)setMessage(documentMapOn?(comparison?'Document map is on. It shows again when the comparison closes.':'Document map shown at the right edge.'):'Document map hidden.');}
+// The boxes in More show the setting; the sidebar shows or removes its tabs.
+function syncSidebarPanelControls(){if(overlay)for(const name of sidebarPanelNames){const box=overlay.querySelector('[data-ed-sidebar-panel="'+name+'"]');if(box)box.checked=sidebarPanels[name];}root.NetworkToolkitEditorFiles?.setPanels?.(sidebarPanels);}
+// Turns a sidebar tab on or off. Turning one on opens its panel (open), so the
+// user sees what came back; the More menu, the palette and the sidebar's own
+// explicit requests (editor-files-sidebar.js enablePanel) come here.
+function setSidebarPanel(name,on,{open=on===true,focus=false}={}){
+ if(!sidebarPanelNames.includes(name))return false;
+ const value=on===true,changed=sidebarPanels[name]!==value;
+ sidebarPanels={...sidebarPanels,[name]:value};syncSidebarPanelControls();
+ if(changed)keepPreferences();
+ if(value&&open){const files=root.NetworkToolkitEditorFiles;if(name==='documents')files?.showDocuments?.(true,{focus});else{files?.selectPanel?.(name);if(focus)overlay?.querySelector('[data-editor-files-panel="'+name+'"]')?.focus({preventScroll:true});}}
+ if(changed&&overlay&&!overlay.hidden){const label=sidebarPanelLabels[name];setMessage(value?label+' is on the sidebar rail.':sidebarPanelNames.some(item=>sidebarPanels[item])?label+' removed from the sidebar rail. Turn it back on in More → View.':'The editor sidebar is hidden: Docs, Connect and Files are off. Turn one back on in More → View.');}
+ return true;
+}
+// The Document List (editor-document-list.js): the tabs in tab order, by view
+// while the editor shows two views.
+function documentModel(){
+ const workspace=paneWorkspace(),shown=new Set(workspace?Object.values(groups.selection()).filter(Boolean):[active]);
+ const entry=d=>({id:d.id,uid:d.uid,name:nameOf(d.path),title:[d.source,d.path].filter(Boolean).join(' · '),dirty:!!d.dirty,saving:!!d.saving,active:d.id===active,shown:shown.has(d.id)});
+ if(!workspace)return {split:false,views:[{side:'single',label:'',documents:[...documents.values()].map(entry)}]};
+ return {split:true,views:['left','right'].map(side=>({side,label:side==='left'?'Left view':'Right view',documents:groups.list(side).map(entry)}))};
+}
+// The View options in More (after Text colors) and the map panel at the right
+// edge of the workspace, added once when the editor is built.
+function mountDocumentView(){
+ overlay.querySelector('[data-ed="colors"]')?.insertAdjacentHTML('afterend','<span class="nt-editor-more-heading" role="presentation">View</span><label class="nt-editor-close-preference" title="A miniature of the whole document at the right edge. Click or drag it to move through the document. Drag its left edge to widen it; wide enough, a short document shows its text."><input type="checkbox" data-ed-document-map> Document map</label><label class="nt-editor-close-preference" title="Docs on the sidebar rail: the open documents. Untick to remove it from the rail."><input type="checkbox" data-ed-sidebar-panel="documents"> Document list</label><label class="nt-editor-close-preference" title="Connect on the sidebar rail: saved and open connections. Untick to remove it from the rail."><input type="checkbox" data-ed-sidebar-panel="connections"> Connections</label><label class="nt-editor-close-preference" title="Files on the sidebar rail: the file browser. Untick to remove it from the rail."><input type="checkbox" data-ed-sidebar-panel="files"> Files</label><label class="nt-editor-close-preference nt-editor-toolbar-labels" title="Show the toolbar buttons as icons or as text. Point to an icon to see its name and shortcut.">Toolbar buttons <select data-ed-toolbar-labels><option value="icons">Icons</option><option value="text">Text</option></select></label>');
+ overlay.querySelector('.nt-editor-workspace')?.insertAdjacentHTML('beforeend','<aside class="nt-editor-map" data-ed-map hidden aria-label="Document map"></aside>');
+ watchEditorPageState();
+ overlay.addEventListener('change',event=>{const t=event.target;if(t.matches?.('[data-ed-document-map]'))setDocumentMap(t.checked);else if(t.matches?.('[data-ed-sidebar-panel]'))setSidebarPanel(t.dataset.edSidebarPanel,t.checked);else if(t.matches?.('[data-ed-toolbar-labels]'))setToolbarLabels(t.value);});
+ documentMap=root.NTKEditorDocumentMap?.create(documentMapAdapter)||null;documentMap?.mount(overlay.querySelector('[data-ed-map]'));syncDocumentMapControl();syncSidebarPanelControls();syncToolbarLabels();
+}
+// Two page-level styles depend on the editor: the Tools page layout while the
+// editor is docked in it, and menus and messages above an open editor sidebar.
+// They are classes on <body> kept by this watcher, never `body:has(...)`: a
+// :has() on the body makes the browser re-check the whole page on every
+// change anywhere in it (each line-number redraw restyled over a thousand
+// elements and made large files stall while scrolling).
+function syncEditorPageState(){
+ const body=document.body;if(!body||!overlay)return;
+ const on=overlay.isConnected,side=overlay.querySelector('[data-ed-files-sidebar]');
+ body.classList.toggle('nt-editor-is-embedded',on&&overlay.classList.contains('nt-editor-embedded'));
+ body.classList.toggle('nt-editor-sidebar-open',on&&!overlay.hidden&&!!side&&!side.hidden);
+}
+function watchEditorPageState(){
+ if(typeof root.MutationObserver!=='function')return;
+ const watcher=new root.MutationObserver(syncEditorPageState);
+ watcher.observe(overlay,{attributes:true,attributeFilter:['class','hidden']});
+ const side=overlay.querySelector('[data-ed-files-sidebar]');if(side)watcher.observe(side,{attributes:true,attributeFilter:['hidden']});
+ syncEditorPageState();
+}
+function openTabMenuAt(uid,x,y,back=null){const d=[...documents.values()].find(item=>item.uid===uid);if(!d||!overlay||overlay.hidden)return false;openTabMenu(d,x,y,back);return true;}
+function focusText(){findEl('[data-ed-text]')?.focus({preventScroll:true});}
 
 function skin(){if(overlay)return;readPreferences();
  overlay=document.createElement('div');overlay.id='networkToolkitFileEditor';overlay.className='nt-editor';overlay.hidden=true;
  overlay.innerHTML='<div class="nt-editor-window" role="dialog" aria-modal="true" aria-label="Network Toolkit text editor">'+
- '<div class="nt-editor-toolbar"><button class="btn small ghost" data-ed="browse" title="Open a Windows file with editing permissions (Ctrl+O)">Open file</button><button class="btn small primary" data-ed="save" title="Save (Ctrl+S)">Save</button><button class="btn small ghost" data-ed="saveAs" title="Save As (Ctrl+Shift+S)">Save as</button>'+editorIconButton('reload','Reload','refresh')+editorIconButton('compare','Compare documents','compare',' aria-pressed="false"')+editorIconButton('split','Split view','split',' aria-pressed="false"')+'<button type="button" class="btn small ghost" data-ed="files" aria-expanded="false">Files</button><span class="nt-editor-rule"></span>'+editorIconButton('undo','Undo','undo')+editorIconButton('redo','Redo','redo')+'<button class="btn small ghost" data-ed="find">Find</button><button class="btn small ghost" data-ed="replace">Replace</button>'+editorIconButton('goto','Go to line','goto')+'<button type="button" class="btn small ghost nt-editor-icon-button" data-ed="sendTerminal" aria-label="Send to terminal" title="Send to terminal: the selection or the whole document (Ctrl+Shift+Enter)" aria-keyshortcuts="Control+Shift+Enter">'+(typeof icon==='function'?icon('sendTerminal'):'&gt;_')+'</button><details class="nt-editor-more"><summary class="btn small ghost" aria-controls="ntEditorMoreActions" aria-expanded="false">More</summary><div id="ntEditorMoreActions" class="nt-editor-more-actions" role="group" aria-label="More editor actions" hidden><button class="btn small ghost" data-ed="comment" title="Toggle comment (Ctrl+/)">Comment</button><button class="btn small ghost" data-ed="duplicate" title="Duplicate line (Ctrl+D)">Duplicate</button><button class="btn small ghost" data-ed="trim">Trim spaces</button><button class="btn small ghost" data-ed="upper">UPPER</button><button class="btn small ghost" data-ed="lower">lower</button><button class="btn small ghost" data-ed="sortLines">Sort lines</button>'+conversionActions.map(([action,label])=>'<button type="button" class="btn small ghost" data-ed="'+action+'">'+label+'</button>').join('')+'<button class="btn small ghost" data-ed="format" title="Format document (Ctrl+Shift+F)">Format document</button><button class="btn small ghost" data-ed="download">Save copy</button><button type="button" class="btn small ghost" data-ed="colors" title="Customize syntax and editor colors">Text colors</button><label class="nt-editor-close-preference"><input type="checkbox" data-ed-ask-save-close checked aria-label="Ask to save unsaved changes before closing" aria-describedby="ntEditorClosePolicyNote"> Confirm unsaved close</label><span id="ntEditorClosePolicyNote" data-ed-close-policy-note class="nt-editor-window-announcement"></span><label class="nt-editor-close-preference"><input type="checkbox" data-ed-restore-session checked aria-describedby="ntEditorRestoreHint"> Reopen files and unsaved changes from the last session</label><small id="ntEditorRestoreHint" class="nt-editor-preference-hint">Unsaved text is kept in this app’s data folder until it is saved or its tab is closed.</small></div></details><button type="button" class="btn small ghost" data-ed="localTools" title="Open the full Text Editor in Tools">Full editor</button><button type="button" class="btn small ghost" data-ed="close" aria-label="Close text editor">Close editor</button><span data-ed-title hidden></span></div>'+
+ '<div class="nt-editor-toolbar">'+editorToolButton('new','New document','fileNew',{text:'New',title:'New document (Ctrl+N)',keys:'Control+N'})+editorToolButton('browse','Open file','openFolder',{title:'Open file (Ctrl+O)',keys:'Control+O'})+editorToolButton('save','Save','save',{title:'Save (Ctrl+S)',keys:'Control+S',primary:true})+editorToolButton('saveAs','Save as','saveAs',{title:'Save as (Ctrl+Shift+S)',keys:'Control+Shift+S'})+editorIconButton('reload','Reload','refresh')+editorIconButton('compare','Compare documents','compare',' aria-pressed="false"','Compare')+editorIconButton('split','Split view','split',' aria-pressed="false"','Split')+'<span class="nt-editor-rule"></span>'+editorToolButton('undo','Undo','undo',{title:'Undo (Ctrl+Z)',keys:'Control+Z'})+editorToolButton('redo','Redo','redo',{title:'Redo (Ctrl+Y)',keys:'Control+Y'})+editorToolButton('find','Find','search',{title:'Open the Find window on Find (Ctrl+F)'})+editorToolButton('replace','Replace','replace',{title:'Open the Find window on Replace (Ctrl+H)'})+editorToolButton('goto','Go to line','goto',{title:'Go to line (Ctrl+G)',keys:'Control+G'})+editorToolButton('sendTerminal','Send to terminal','sendTerminal',{title:'Send to terminal: the selection or the whole document (Ctrl+Shift+Enter)',keys:'Control+Shift+Enter'})+editorToolButton('tools','Text tools','tools',{text:'Tools',title:'Text tools: lines, encode and decode, format',className:'nt-editor-tools-button',attributes:' aria-haspopup="menu" aria-expanded="false"'})+'<details class="nt-editor-more"><summary class="btn small ghost" aria-controls="ntEditorMoreActions" aria-expanded="false">More</summary><div id="ntEditorMoreActions" class="nt-editor-more-actions" role="group" aria-label="More editor actions" hidden><button class="btn small ghost" data-ed="download">Save copy</button><button type="button" class="btn small ghost" data-ed="colors" title="Customize syntax and editor colors">Text colors</button><label class="nt-editor-close-preference"><input type="checkbox" data-ed-ask-save-close checked aria-label="Ask to save unsaved changes before closing" aria-describedby="ntEditorClosePolicyNote"> Confirm unsaved close</label><span id="ntEditorClosePolicyNote" data-ed-close-policy-note class="nt-editor-window-announcement"></span><label class="nt-editor-close-preference"><input type="checkbox" data-ed-restore-session checked aria-describedby="ntEditorRestoreHint"> Reopen files and unsaved changes from the last session</label><small id="ntEditorRestoreHint" class="nt-editor-preference-hint">Unsaved text is kept in this app’s data folder until it is saved or its tab is closed.</small></div></details>'+editorToolButton('localTools','Full editor','maximize',{title:'Open the full Text Editor in Tools'})+editorToolButton('close','Close text editor','close',{text:'Close editor',title:'Close the text editor'})+'<span data-ed-title hidden></span></div>'+
  '<div id="ntEditorRemotePanel" class="nt-editor-file-sessions" data-ed-page-panel="remote" hidden><div class="nt-editor-file-session-row"><label class="sr-only" for="ntEditorRemoteSource">Active or saved file connection</label><select id="ntEditorRemoteSource" aria-label="Connected or saved SSH, SFTP, FTP or FTPS session"><option value="">Loading connections...</option></select><button type="button" class="btn small primary" id="ntEditorConnectSaved" data-ed-page="connectSaved" hidden disabled>Connect</button><button type="button" class="btn small primary" id="ntEditorOpenRemote" data-ed-page="useRemote" disabled>Use</button><button type="button" class="btn small ghost" data-ed-page="refreshRemote" title="Refresh active and saved connections" aria-label="Refresh connections">↻</button></div><details class="nt-editor-file-path-actions"><summary class="btn small ghost">Open / create by path</summary><label>Remote file path<input id="ntEditorRemotePath" type="text" spellcheck="false" placeholder="/home/user/config.txt"></label><div class="row"><button type="button" class="btn small ghost" data-ed-page="browseRemote">Browse…</button><button class="btn small ghost" id="ntEditorOpenRemotePath" data-ed-page="openRemotePath" disabled>Open file</button><button class="btn small ghost" id="ntEditorNewRemote" data-ed-page="newRemote" disabled>New file</button></div></details><div class="nt-editor-remote-hint" id="ntEditorRemoteHint" role="status">Select an active or saved connection.</div></div>'+
- '<div class="nt-editor-find" data-ed-find hidden><label>Find <input type="text" data-ed-query placeholder="Find text (Ctrl+F)"></label><button class="btn small ghost" data-ed="previous">Previous</button><button class="btn small ghost" data-ed="next">Next</button><label><input type="checkbox" data-ed-case> Case</label><label><input type="checkbox" data-ed-regex> Regex</label><label><input type="checkbox" data-ed-word> Word</label><div data-ed-replace-fields hidden class="nt-editor-replace-fields"><label>Replace <input type="text" data-ed-replacement placeholder="Replacement text"></label><button class="btn small ghost" data-ed="replaceOne">Replace</button><button class="btn small ghost" data-ed="replaceAll">Replace all</button></div><button type="button" class="btn small ghost" data-ed="hideFind">Hide</button></div>'+
  '<div class="nt-editor-options"><label>Line endings <select data-ed-eol><option>LF</option><option>CRLF</option><option>CR</option></select></label><label>Indent <select data-ed-indent><option value="4">4 spaces</option><option value="2">2 spaces</option><option value="0">Tabs</option></select></label><label><input data-ed-wrap type="checkbox"> Wrap</label><label><input data-ed-syntax type="checkbox" checked> Highlight</label><label>Language <select data-ed-language-select>'+'<option value="" data-ed-auto-language>Auto</option>'+languageRows.map(row=>'<option value="'+escaped(row.id)+'">'+escaped(row.label)+'</option>').join('')+'</select></label><label>Encoding <select data-ed-encoding><option>UTF-8</option><option>UTF-16LE</option><option>UTF-16BE</option></select></label><label><input type="checkbox" data-ed-bom> BOM</label><label>Font size <input type="number" data-ed-font data-input-clear="off" min="10" max="24" step="1" title="Hold Ctrl and use the mouse wheel over editor text to zoom" value="13"></label><label>Editor colors <select data-ed-palette><option value="auto">Follow app</option><option value="dark">Dark</option><option value="light">Light</option><option value="pastel">Pastel</option><option value="forest">Forest</option><option value="highContrast">High contrast</option><option value="custom">Custom</option></select></label></div><section class="nt-editor-color-controls" data-ed-custom-palette hidden><div class="row between"><strong>Custom editor colors</strong><button type="button" class="btn small ghost" data-ed="colors">Close</button></div><div data-ed-color-panel></div></section>'+
- '<div class="nt-editor-workspace"><aside class="nt-editor-files-sidebar" data-ed-files-sidebar hidden></aside><div class="nt-editor-document-area"><div class="nt-editor-tabs" data-ed-tabs data-ed-view="single" role="tablist" aria-label="Open document tabs"></div><div class="nt-editor-code"><div class="nt-editor-gutter" data-ed-gutter aria-hidden="true"><div data-ed-gutter-lines></div></div><div class="nt-editor-surface"><pre class="nt-editor-highlight" data-ed-highlight aria-hidden="true"></pre><textarea data-ed-text data-input-clear="off" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" aria-label="Editable file contents"></textarea></div></div>'+
+ '<div class="nt-editor-workspace"><aside class="nt-editor-files-sidebar" data-ed-files-sidebar hidden></aside><div class="nt-editor-document-area"><div class="nt-editor-tabs" data-ed-tabs data-ed-view="single" role="tablist" aria-label="Open document tabs"></div><div class="nt-editor-code"><div class="nt-editor-gutter" data-ed-gutter aria-hidden="true"><div data-ed-gutter-lines></div></div><div class="nt-editor-surface"><div class="nt-editor-marks" data-ed-marks aria-hidden="true" hidden></div><pre class="nt-editor-highlight" data-ed-highlight aria-hidden="true"></pre><textarea data-ed-text data-input-clear="off" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" aria-label="Editable file contents"></textarea></div></div>'+
  '</div></div><div class="nt-editor-status"><span data-ed-message></span><span data-ed-position></span><span data-ed-size></span></div></div>';
  document.body.append(overlay);syncClosePreference();root.NetworkToolkitStandalone?.decorateEditor?.(overlay);
+ mountDocumentView();
  const more=overlay.querySelector('.nt-editor-more'),moreSummary=more.querySelector('summary'),moreActions=overlay.querySelector('#ntEditorMoreActions');
  more.addEventListener('toggle',()=>{
   if(!more.open&&moreActions.contains(document.activeElement))moreSummary.focus({preventScroll:true});
@@ -627,14 +754,14 @@ function skin(){if(overlay)return;readPreferences();
  findEl('[data-ed-color-panel]').innerHTML=colorPickerHTML();
  overlay.addEventListener('dragover',editorFileDragOver,true);
  overlay.addEventListener('drop',event=>{if(event.target.closest?.('.nt-editor-document-area')&&Array.from(event.dataTransfer?.types||[]).includes(sidebarFileMIME))void openSidebarFileDrop(event);},true);
- overlay.addEventListener('dragover',event=>{if(event.dataTransfer?.types?.includes('Files')){event.preventDefault();event.dataTransfer.dropEffect='copy';}});
- overlay.addEventListener('drop',event=>{const files=[...(event.dataTransfer?.files||[])];if(files.length){event.preventDefault();event.stopPropagation();void importFiles(files);}});
- if(typeof ResizeObserver==='function')new ResizeObserver(()=>{const d=current();if(d)paintText(d);}).observe(findEl('[data-ed-text]'));
+ overlay.addEventListener('dragover',event=>{if(root.NetworkToolkitEditorDrag?.state?.file)return;if(event.dataTransfer?.types?.includes('Files')){event.preventDefault();event.dataTransfer.dropEffect='copy';}});
+ overlay.addEventListener('drop',event=>{if(root.NetworkToolkitEditorDrag?.state?.file){event.preventDefault();event.stopPropagation();return;}const files=[...(event.dataTransfer?.files||[])];if(files.length){event.preventDefault();event.stopPropagation();void importFiles(files);}});
+ if(typeof ResizeObserver==='function')new ResizeObserver(()=>{const d=current();if(d){paintText(d);keepReadingPosition(d,findEl('[data-ed-text]'));}}).observe(findEl('[data-ed-text]'));
  if(typeof ResizeObserver==='function')new ResizeObserver(revealSelectedTabs).observe(overlay.querySelector('.nt-editor-document-area'));
  overlay.addEventListener('contextmenu',event=>{const tab=event.target.closest('[data-ed-uid]');if(!tab)return;event.preventDefault();const d=[...documents.values()].find(d=>d.uid===tab.dataset.edUid);if(d)openTabMenu(d,event.clientX,event.clientY);});
  document.addEventListener('pointerdown',event=>{if(tabMenu&&!tabMenu.contains(event.target))closeTabMenu(false);},true);
  overlay.addEventListener('wheel',zoomEditorText,{capture:true,passive:false});
- overlay.addEventListener('click',click);overlay.addEventListener('change',change);overlay.addEventListener('beforeinput',beforeInput);overlay.addEventListener('input',input);overlay.addEventListener('keydown',keydown);overlay.addEventListener('scroll',scroll,true);root.NetworkToolkitEditorWindows?.mount?.();
+ overlay.addEventListener('click',click);overlay.addEventListener('change',change);overlay.addEventListener('beforeinput',beforeInput);overlay.addEventListener('input',input);overlay.addEventListener('keydown',keydown);overlay.addEventListener('scroll',scroll,true);overlay.addEventListener('selectionchange',event=>{if(event.target.matches?.('[data-ed-text]')&&!current()?.disk)status();},true);root.NetworkToolkitEditorWindows?.mount?.();
 }
 function zoomEditorText(event){
  if(!event.ctrlKey||!event.target.closest?.('.nt-editor-code,.nt-compare-surface,.nt-disk-compare-code,.nt-compare-preview-scroll'))return;
@@ -655,7 +782,18 @@ function setEditorFontSize(value){
  keepPreferences();
 }
 function captureView(){const paged=diskView();if(paged)return paged.capture();const ta=findEl('[data-ed-text]');return ta?{start:ta.selectionStart||0,end:ta.selectionEnd||0,direction:ta.selectionDirection||'none',top:ta.scrollTop||0,left:ta.scrollLeft||0}:null;}
-function restoreView(view,start=view?.start,end=view?.end,focus=false){const paged=diskView();if(paged&&view){void paged.restore({...view,start,end},focus).catch(error=>setMessage(error.message,true));return;}const ta=findEl('[data-ed-text]');if(!ta||!view)return;ta.setSelectionRange(Math.min(start,ta.value.length),Math.min(end,ta.value.length),view.direction);if(focus)ta.focus({preventScroll:true});ta.scrollTop=view.top;ta.scrollLeft=view.left;scroll({target:ta});}
+// Chromium 151 (fixed by 153): once a click on a button has taken the focus
+// from a textarea, the page's selection stays at that textarea, and each later
+// click on a button puts back the selection the textarea had then, undoing one
+// set by script since (Find Next's match became the old caret before Replace
+// read it). Dropping that stale page selection keeps the one set here.
+function keepScriptSelection(ta){
+ const doc=ta?.ownerDocument;if(!doc||doc.activeElement===ta)return;
+ const s=doc.getSelection?.();if(!s?.rangeCount)return;
+ const at=(node,offset)=>node===ta||node===ta.parentNode&&(node.childNodes[offset]===ta||node.childNodes[offset-1]===ta);
+ if(at(s.anchorNode,s.anchorOffset)||at(s.focusNode,s.focusOffset))s.removeAllRanges();
+}
+function restoreView(view,start=view?.start,end=view?.end,focus=false){const paged=diskView();if(paged&&view){void paged.restore({...view,start,end},focus).catch(error=>setMessage(error.message,true));return;}const ta=findEl('[data-ed-text]');if(!ta||!view)return;ta.setSelectionRange(Math.min(start,ta.value.length),Math.min(end,ta.value.length),view.direction);if(focus)ta.focus({preventScroll:true});else keepScriptSelection(ta);ta.scrollTop=view.top;ta.scrollLeft=view.left;scroll({target:ta});}
 function applyEdit(d,text,start,end,view=captureView()){if(!d||d.loading)return;setContent(d,text);const ta=findEl('[data-ed-text]');if(ta.value!==d.content)ta.value=d.content;restoreView(view,start,end,true);}
 const documentStamp=d=>[d.editRevision,d.eol,d.encoding,d.bom,d.diskSession?.state().editVersion].join(':');
 // Save As destinations. Local documents use the Windows Save As dialog when
@@ -715,8 +853,8 @@ function remoteSaveAsPicker(d){
   void load(dir).then(()=>nameInput.focus({preventScroll:true}));
  });
 }
-function askEditor({title,message='',value,accept='Continue',validate}){if(pendingEditorDialog)pendingEditorDialog.finish(null);const returnView=captureView(),owner=current(),panel=document.createElement('section');panel.className='nt-editor-dialog';panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');panel.setAttribute('aria-label',title);panel.innerHTML='<div class="nt-editor-dialog-card"><h3>'+escaped(title)+'</h3><p>'+escaped(message)+'</p>'+(value===undefined?'':'<label>'+escaped(title)+'<input data-ed-dialog-input data-input-clear="off" type="text" autocomplete="off" spellcheck="false" value="'+escaped(value)+'"></label>')+'<p data-ed-dialog-error role="status"></p><div class="row"><button type="button" class="btn ghost" data-ed-dialog-action="cancel">Cancel</button><button type="button" class="btn primary" data-ed-dialog-action="accept">'+escaped(accept)+'</button></div></div>';overlay.querySelector('.nt-editor-window').append(panel);return new Promise(resolve=>{const finish=result=>{panel.remove();pendingEditorDialog=null;if(current()===owner)restoreView(returnView,returnView?.start,returnView?.end,true);resolve(result);};pendingEditorDialog={panel,finish,validate};(panel.querySelector('input')||panel.querySelector('button'))?.focus({preventScroll:true});panel.querySelector('input')?.select?.();});}
-function answerEditorDialog(accept){const pending=pendingEditorDialog;if(!pending)return;if(!accept){pending.finish(null);return;}const value=pending.panel.querySelector('input')?.value??true,error=pending.validate?.(value);if(error){pending.panel.querySelector('[data-ed-dialog-error]').textContent=error;pending.panel.querySelector('input')?.focus({preventScroll:true});return;}pending.finish(value);}
+function askEditor({title,message='',value,accept='Continue',validate,check}){if(pendingEditorDialog)pendingEditorDialog.finish(null);const returnView=captureView(),owner=current(),panel=document.createElement('section');panel.className='nt-editor-dialog';panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');panel.setAttribute('aria-label',title);panel.innerHTML='<div class="nt-editor-dialog-card"><h3>'+escaped(title)+'</h3><p>'+escaped(message)+'</p>'+(value===undefined?'':'<label>'+escaped(title)+'<input data-ed-dialog-input data-input-clear="off" type="text" autocomplete="off" spellcheck="false" value="'+escaped(value)+'"></label>')+(check?'<label class="nt-editor-dialog-check"><input type="checkbox" data-ed-dialog-check'+(check.checked?' checked':'')+'> '+escaped(check.label)+'</label>':'')+'<p data-ed-dialog-error role="status"></p><div class="row"><button type="button" class="btn ghost" data-ed-dialog-action="cancel">Cancel</button><button type="button" class="btn primary" data-ed-dialog-action="accept">'+escaped(accept)+'</button></div></div>';overlay.querySelector('.nt-editor-window').append(panel);return new Promise(resolve=>{const finish=result=>{panel.remove();pendingEditorDialog=null;if(current()===owner)restoreView(returnView,returnView?.start,returnView?.end,true);resolve(result);};pendingEditorDialog={panel,finish,validate,check:!!check};(panel.querySelector('input')||panel.querySelector('button'))?.focus({preventScroll:true});panel.querySelector('input')?.select?.();});}
+function answerEditorDialog(accept){const pending=pendingEditorDialog;if(!pending)return;if(!accept){pending.finish(null);return;}const value=(pending.panel.querySelector('[data-ed-dialog-input]')||pending.panel.querySelector('input'))?.value??true,error=pending.validate?.(value);if(error){pending.panel.querySelector('[data-ed-dialog-error]').textContent=error;pending.panel.querySelector('input')?.focus({preventScroll:true});return;}pending.finish(pending.check?{value,checked:!!pending.panel.querySelector('[data-ed-dialog-check]')?.checked}:value);}
 const LARGE_EDITOR_CHARS=2*1024*1024,HISTORY_MEMORY_LIMIT=128*1024*1024;
 const largeDocument=d=>!!d&&(d.disk||d.content.length>LARGE_EDITOR_CHARS);
 const effectiveWrap=d=>wordWrap&&!largeDocument(d);
@@ -724,9 +862,9 @@ const workspaceLarge=()=>Object.values(groups.selection()).some(id=>largeDocumen
 function lineIndex(d){if(d.lineIndex?.text===d.content)return d.lineIndex.starts;const starts=[0];let at=-1;while((at=d.content.indexOf('\n',at+1))!==-1)starts.push(at+1);d.lineIndex={text:d.content,starts};return starts;}
 function sourceLineAt(starts,offset){let low=0,high=starts.length;while(low+1<high){const mid=(low+high)>>1;if(starts[mid]<=offset)low=mid;else high=mid;}return low;}
 function retainUndo(d,list){while(list.length>80)list.shift();if(!largeDocument(d))return;let bytes=list.reduce((sum,text)=>sum+text.length*2,0);while(list.length>1&&bytes>HISTORY_MEMORY_LIMIT){bytes-=list.shift().length*2;d.historyLimited=true;}}
-function largeGutter(d,ta,gutter){const starts=lineIndex(d),style=getComputedStyle(ta),padding=parseFloat(style.paddingTop)||10,bottom=parseFloat(style.paddingBottom)||20,computed=parseFloat(style.lineHeight)||20;const height=starts.length>1&&ta.scrollHeight>ta.clientHeight?Math.max(1,(ta.scrollHeight-padding-bottom)/starts.length):computed,first=Math.max(0,Math.floor((ta.scrollTop-padding)/height)-3),last=Math.min(starts.length,first+Math.ceil((ta.clientHeight||600)/height)+8),key=[d.uid,d.editRevision,first,last,height.toFixed(3)].join(':');if(gutter._ntLargeRange===key)return;gutter._ntLargeRange=key;gutter.style.paddingTop=(first*height)+'px';gutter.innerHTML=Array.from({length:Math.max(0,last-first)},(_,i)=>'<div style="height:'+height+'px;line-height:'+height+'px">'+(first+i+1)+'</div>').join('');}
-function paintGutter(d,ta,gutter){if(largeDocument(d)){largeGutter(d,ta,gutter);return;}gutter._ntLargeRange=null;gutter.style.paddingTop='';const rows=d.content.split('\n').slice(0,30000);if(!wordWrap){gutter.innerHTML=rows.map((_,i)=>'<div>'+(i+1)+'</div>').join('');return;}const style=getComputedStyle(ta),width=Math.max(1,ta.clientWidth-parseFloat(style.paddingLeft||0)-parseFloat(style.paddingRight||0)),key=[width,style.font,style.lineHeight,tabSpaces].join(':');let heights=d.gutterCache?.text===d.content&&d.gutterCache.key===key?d.gutterCache.heights:null;if(!heights){const measure=document.createElement('div');measure.className='nt-editor-wrap-measure';Object.assign(measure.style,{width:width+'px',font:style.font,lineHeight:String(Number((parseFloat(style.lineHeight)/parseFloat(style.fontSize)).toFixed(6))),tabSize:String(tabSpaces||4)});measure.innerHTML=rows.map(line=>'<div>'+escaped(line||'\u200b')+'</div>').join('');overlay.append(measure);heights=[...measure.children].map(line=>line.getBoundingClientRect().height||parseFloat(style.lineHeight));measure.remove();d.gutterCache={text:d.content,key,heights};}gutter.innerHTML=heights.map((height,i)=>'<div style="height:'+height+'px">'+(i+1)+'</div>').join('');}
-function positionAt(offset,focus=true){const paged=diskView();if(paged){void paged.position(offset,offset,focus).catch(error=>setMessage(error.message,true));return;}if(paneWorkspace()){paneWorkspace().positionAt(offset,focus);return;}const ta=findEl('[data-ed-text]'),d=current();ta.setSelectionRange(offset,offset);if(focus)ta.focus({preventScroll:true});const line=sourceLineAt(lineIndex(d),offset)+1;if(effectiveWrap(d)){const gutter=findEl('[data-ed-gutter-lines]');ta.scrollTop=Math.max(0,[...gutter.children].slice(0,line-1).reduce((sum,row)=>sum+row.getBoundingClientRect().height,0)-parseFloat(getComputedStyle(ta).lineHeight));}else ta.scrollTop=Math.max(0,(line-2)*parseFloat(getComputedStyle(ta).lineHeight));scroll({target:ta});}
+function largeGutter(d,ta,gutter){const starts=lineIndex(d),style=getComputedStyle(ta),padding=parseFloat(style.paddingTop)||10,bottom=parseFloat(style.paddingBottom)||20,computed=parseFloat(style.lineHeight)||20;const height=starts.length>1&&ta.scrollHeight>ta.clientHeight?Math.max(1,(ta.scrollHeight-padding-bottom)/starts.length):computed,first=Math.max(0,Math.floor((ta.scrollTop-padding)/height)-3),last=Math.min(starts.length,first+Math.ceil((ta.clientHeight||600)/height)+8),key=[d.uid,d.editRevision,first,last,height.toFixed(3)].join(':'),marked=findWindow?.bookmarks(d);if(gutter._ntLargeRange===key)return;gutter._ntLargeRange=key;gutter.style.paddingTop=(first*height)+'px';gutter.innerHTML=Array.from({length:Math.max(0,last-first)},(_,i)=>'<div'+(marked?.has(first+i)?' class="is-bookmarked"':'')+' style="height:'+height+'px;line-height:'+height+'px">'+(first+i+1)+'</div>').join('');}
+function paintGutter(d,ta,gutter){if(largeDocument(d)){largeGutter(d,ta,gutter);return;}gutter._ntLargeRange=null;gutter.style.paddingTop='';const rows=d.content.split('\n').slice(0,30000),marked=findWindow?.bookmarks(d),row=(i,style='')=>'<div'+(marked?.has(i)?' class="is-bookmarked"':'')+style+'>'+(i+1)+'</div>';if(!wordWrap){gutter.innerHTML=rows.map((_,i)=>row(i)).join('');return;}const style=getComputedStyle(ta),width=Math.max(1,ta.clientWidth-parseFloat(style.paddingLeft||0)-parseFloat(style.paddingRight||0)),key=[width,style.font,style.lineHeight,tabSpaces].join(':');let heights=d.gutterCache?.text===d.content&&d.gutterCache.key===key?d.gutterCache.heights:null;if(!heights){const measure=document.createElement('div');measure.className='nt-editor-wrap-measure';Object.assign(measure.style,{width:width+'px',font:style.font,lineHeight:String(Number((parseFloat(style.lineHeight)/parseFloat(style.fontSize)).toFixed(6))),tabSize:String(tabSpaces||4)});measure.innerHTML=rows.map(line=>'<div>'+escaped(line||'\u200b')+'</div>').join('');overlay.append(measure);heights=[...measure.children].map(line=>line.getBoundingClientRect().height||parseFloat(style.lineHeight));measure.remove();d.gutterCache={text:d.content,key,heights};}gutter.innerHTML=heights.map((height,i)=>row(i,' style="height:'+height+'px"')).join('');}
+function positionAt(offset,focus=true){const paged=diskView();if(paged){void paged.position(offset,offset,focus).catch(error=>setMessage(error.message,true));return;}if(paneWorkspace()){paneWorkspace().positionAt(offset,focus);return;}const ta=findEl('[data-ed-text]'),d=current();ta.setSelectionRange(offset,offset);if(focus)ta.focus({preventScroll:true});else keepScriptSelection(ta);const line=sourceLineAt(lineIndex(d),offset)+1;if(effectiveWrap(d)){const gutter=findEl('[data-ed-gutter-lines]');ta.scrollTop=Math.max(0,[...gutter.children].slice(0,line-1).reduce((sum,row)=>sum+row.getBoundingClientRect().height,0)-parseFloat(getComputedStyle(ta).lineHeight));}else ta.scrollTop=Math.max(0,(line-2)*parseFloat(getComputedStyle(ta).lineHeight));scroll({target:ta});}
 async function goToLine(){const d=current();if(!d)return;
  if(d.disk){
   const count=d.diskMeta?.lines||1,paged=diskView();
@@ -751,8 +889,8 @@ function createPaneWorkspace(comparing){
  paneUsesDisk=factory===root.NTKEditorDiskCompare;
  const instance=factory.create({container:comparisonHost,comparing,ensureDiskSession,mountDiskView,compareRequest:(body,signal)=>root.NetworkToolkitEditorWindows.compareBuffers(body,signal),documents:()=>[...documents.values()],active:current,wordWrap:()=>wordWrap&&(paneUsesDisk||!workspaceLarge()),comparisonPreferences:()=>({compareMapZoom,compareHorizontalSync,compareUnderline,compareIntralineHighlight,compareWrapNavigation,compareMoveCaret,compareShowSummary}),setComparisonPreference:(key,value)=>{if(key==='compareMapZoom'&&mapZooms.includes(value))compareMapZoom=value;if(key==='compareHorizontalSync')compareHorizontalSync=value===true;if(key==='compareUnderline')compareUnderline=value!==false;if(key==='compareIntralineHighlight')compareIntralineHighlight=value!==false;if(key==='compareWrapNavigation')compareWrapNavigation=value!==false;if(key==='compareMoveCaret')compareMoveCaret=value!==false;if(key==='compareShowSummary')compareShowSummary=value!==false;keepPreferences();},syntax:()=>syntax,language:languageOf,selection:groups.selection,sideOf:groups.sideOf,activeSide:()=>groups.activeSide,
  choose:(side,id)=>{const d=documents.get(id);if(d){groups.choose(side,d.uid,{replace:comparing&&!splitEnabled});active=id;drawTabs();}},swap:()=>{groups.swap();drawTabs();},
- selectionChanged:status,activate:d=>{active=d.id;groups.activate(d.uid);displayedDocument=null;drawTabs();syncEditorControls(d);},edit:(d,text)=>setContent(d,text),
- undo:(d,redo)=>{if(!d||d.frozen||d.loading)return;const from=redo?d.redo:d.undo,to=redo?d.undo:d.redo,previous=from.pop();if(previous===undefined)return;to.push(d.content);retainUndo(d,to);setContent(d,previous,false);},save:(d,as)=>save(as,d),createInView:async side=>{try{const d=await newDocument();if(d){groups.move(d.uid,side);active=d.id;drawTabs();}return d;}catch(error){setMessage(error.message,true);return null;}},newDocument,openFiles:openDesktopFile});
+ selectionChanged:status,marks:(d,from,to)=>findWindow?findWindow.marksIn(d,from,to):[],activate:d=>{active=d.id;groups.activate(d.uid);displayedDocument=null;drawTabs();syncEditorControls(d);},edit:(d,text)=>setContent(d,text),
+ undo:(d,redo)=>{if(!d||d.frozen||d.loading)return;const from=redo?d.redo:d.undo,to=redo?d.undo:d.redo,previous=from.pop();if(previous===undefined)return;to.push(d.content);retainUndo(d,to);setContent(d,previous,false);},save:(d,as)=>save(as,d),painted:()=>documentMap?.schedule(),createInView:async side=>{try{const d=await newDocument();if(d){groups.move(d.uid,side);active=d.id;drawTabs();}return d;}catch(error){setMessage(error.message,true);return null;}},newDocument,openFiles:openDesktopFile});
  if(comparing)comparison=instance;else splitView=instance;drawTabs();if(current())syncEditorControls(current());
 }
 function updatePaneFactory(){
@@ -767,7 +905,7 @@ function disposePaneWorkspace(){paneUsesDisk=false;comparisonReturnLayout=null;c
 function openComparison(){if(comparison)return;const saved=paneWorkspace()?.snapshot();if(splitView)disposePaneWorkspace();createPaneWorkspace(true);if(saved)comparison.restore(saved);drawTabs();}
 function openSplit(){if(editorComposing()){setMessage('Finish text composition before changing editor views.',true);return false;}if(paneWorkspace()){if(comparison)closeComparison();disposePaneWorkspace();splitEnabled=false;groups.single();draw();return;}splitEnabled=true;createPaneWorkspace(false);}
 function moveDocumentToView(uid,side,beforeUID=null){const error=canReorderDocuments();if(error){setMessage(error,true);return false;}const d=[...documents.values()].find(d=>d.uid===uid);if(!d)return false;side=side|| (groups.sideOf(uid)==='left'?'right':'left');comparisonReturnLayout=null;groups.move(uid,side);splitEnabled=true;active=d.id;if(!paneWorkspace())createPaneWorkspace(false);if(beforeUID)reorderDocument(uid,beforeUID);drawTabs();paneWorkspace().showDocument(d.id);root.NetworkToolkitEditorWindows?.notifyChanged?.();return true;}
-function syncEditorControls(d){if(!d)return;for(const [selector,value] of [['[data-ed-language-select]',d.language||''],['[data-ed-indent]',String(tabSpaces)],['[data-ed-font]',String(editorFontSize)],['[data-ed-palette]',editorPalette]])findEl(selector).value=value;formatControls(d);const wrap=findEl('[data-ed-wrap]');wrap.checked=wordWrap;wrap.disabled=!paneUsesDisk&&!!paneWorkspace()&&workspaceLarge();wrap.title=wrap.disabled?'Wrap is paused in large-file mode; your saved preference is retained.':'';findEl('[data-ed-syntax]').checked=syntax;findEl('[data-ed-find]').hidden=!showFind;findEl('[data-ed-replace-fields]').hidden=!showReplace;applyEditorTheme();syncLanguageControls(d);status();}
+function syncEditorControls(d){if(!d)return;for(const [selector,value] of [['[data-ed-language-select]',d.language||''],['[data-ed-indent]',String(tabSpaces)],['[data-ed-font]',String(editorFontSize)],['[data-ed-palette]',editorPalette]])findEl(selector).value=value;formatControls(d);const wrap=findEl('[data-ed-wrap]');wrap.checked=wordWrap;wrap.disabled=!paneUsesDisk&&!!paneWorkspace()&&workspaceLarge();wrap.title=wrap.disabled?'Wrap is paused in large-file mode; your saved preference is retained.':'';findEl('[data-ed-syntax]').checked=syntax;findWindow?.draw();applyEditorTheme();syncLanguageControls(d);status();}
 function closeComparison(){if(!comparison)return;if(comparison.composing){setMessage('Finish text composition before closing the comparison.',true);return false;}const restore=comparisonReturnLayout;disposePaneWorkspace();if(restore)groups.restore(restore);if(splitEnabled)createPaneWorkspace(false);else{groups.single();draw();}}
 function setFileValues(d){d.editRevision=(d.editRevision||0)+1;d.eol=lineMode(d.original);d.content=normalize(d.original);d.saved=d.content;d.savedEol=d.eol;d.savedBOM=d.bom;d.savedEncoding=d.encoding||'UTF-8';d.dirty=false;d.saveFailed=false;d.undo=[];d.redo=[];d.bom=!!d.bom;d.showStart=true;}
 async function open({id,source,path,read,write,afterSave,list,binding=null,create=false,initialContent='',diskMode='',diskFile=null,diskRemote=null,desktopHandle=null,restore=null}){
@@ -810,22 +948,25 @@ async function open({id,source,path,read,write,afterSave,list,binding=null,creat
  }
  if(!comparison)findEl('[data-ed-text]')?.focus();return doc;
 }
-function doUndo(d,redo=false){if(!d||d.loading||d.frozen)return;if(d.disk){void diskView()?.history(redo).catch(error=>setMessage(error.message,true));return;}const view=captureView(),from=redo?d.redo:d.undo,to=redo?d.undo:d.redo;const previous=from.pop();if(previous===undefined)return;to.push(d.content);retainUndo(d,to);d.content=previous;d.editRevision=(d.editRevision||0)+1;d.dirty=d.content!==d.saved||d.eol!==d.savedEol||d.bom!==d.savedBOM||d.encoding!==d.savedEncoding;syncText(d);restoreView(view,view.start,view.end,true);}
+function doUndo(d,redo=false){if(!d||d.loading||d.frozen)return;if(d.disk){void diskView()?.history(redo).catch(error=>setMessage(error.message,true));return;}const view=captureView(),from=redo?d.redo:d.undo,to=redo?d.undo:d.redo;const previous=from.pop();if(previous===undefined)return;to.push(d.content);retainUndo(d,to);noteEdit(d,d.content,previous);d.content=previous;d.editRevision=(d.editRevision||0)+1;d.dirty=d.content!==d.saved||d.eol!==d.savedEol||d.bom!==d.savedBOM||d.encoding!==d.savedEncoding;syncText(d);restoreView(view,view.start,view.end,true);}
 function setContent(d,value,record=true,inputEdit=null,caret=null){if(!d||d.frozen||d.disk||d.promoting)return false;if(value===d.content)return true;
  if(canPromote(d)&&shouldPage(value)){
   if(d.saving){setMessage('Finish the current save before adding more text.',true);return false;}
   return promoteDocument(d,value,caret);
  }
- if(value.length>EDITOR_DOCUMENT_BYTES){setMessage('The edit exceeds the 32 MiB decoded document limit. Existing text is unchanged.',true);return false;}const previous=d.content,priorRevision=d.editRevision,cached=d.lineIndex;if(record){d.undo.push(d.content);retainUndo(d,d.undo);d.redo=[];}d.content=value;d.editRevision=(d.editRevision||0)+1;const updated=inputEdit?.revision===priorRevision?root.NTKEditorLargeIndex?.update?.(cached,previous,value,inputEdit,caret):null;d.lineIndex=updated?{text:value,starts:updated}:null;d.dirty=d.content!==d.saved||d.eol!==d.savedEol||d.bom!==d.savedBOM||d.encoding!==d.savedEncoding;paintText(d);drawTabs();status();paneWorkspace()?.refresh();return true;}
+ if(value.length>EDITOR_DOCUMENT_BYTES){setMessage('The edit exceeds the 32 MiB decoded document limit. Existing text is unchanged.',true);return false;}const previous=d.content,priorRevision=d.editRevision,cached=d.lineIndex;noteEdit(d,previous,value);if(record){d.undo.push(d.content);retainUndo(d,d.undo);d.redo=[];}d.content=value;d.editRevision=(d.editRevision||0)+1;const updated=inputEdit?.revision===priorRevision?root.NTKEditorLargeIndex?.update?.(cached,previous,value,inputEdit,caret):null;d.lineIndex=updated?{text:value,starts:updated}:null;d.dirty=d.content!==d.saved||d.eol!==d.savedEol||d.bom!==d.savedBOM||d.encoding!==d.savedEncoding;paintText(d);drawTabs();status();paneWorkspace()?.refresh();return true;}
 function syncText(d){paneWorkspace()?.refresh(true);const el=findEl('[data-ed-text]');if(el)el.value=d.content;paintText(d);drawTabs();status();}
-function status(){const d=current(),text=findEl('[data-ed-text]');if(!d||!text)return;
+// The size of the selection in the whole document, so a selection that ends at
+// a page edge of a large file cannot pass for the whole document.
+function selectedNote(range){const count=range?Math.max(0,range.end-range.start):0;return count?' · '+count.toLocaleString()+' selected':'';}
+function status(){findWindow?.selectionChanged();const d=current(),text=findEl('[data-ed-text]');if(!d||!text)return;
  if(d.disk){
-  const meta=d.diskMeta,cursor=diskView()?.cursor;
+  const meta=d.diskMeta,view=diskView(),cursor=view?.cursor;
   if(meta){findEl('[data-ed-size]').textContent=meta.units.toLocaleString()+' chars, '+meta.lines.toLocaleString()+' lines'+(d.dirty?' · Unsaved':'')+(notText(d)?' · Read-only: not a text file':d.eol==='Mixed'?' · Mixed line endings':'');}
-  if(cursor)findEl('[data-ed-position]').textContent='Ln '+(cursor.line+1).toLocaleString()+', Col '+(cursor.column+1).toLocaleString();
+  if(cursor)findEl('[data-ed-position]').textContent='Ln '+(cursor.line+1).toLocaleString()+', Col '+(cursor.column+1).toLocaleString()+selectedNote(view.selection());
   return;
  }
- const pos=text.selectionStart,starts=lineIndex(d),at=sourceLineAt(starts,pos),column=pos-starts[at]+1;findEl('[data-ed-position]').textContent='Ln '+(at+1)+', Col '+column;const mode=largeDocument(d)?' · Large-file mode: plain text, Wrap paused; undo up to 128 MiB / 80 entries':'';findEl('[data-ed-size]').textContent=d.content.length.toLocaleString()+' chars, '+starts.length.toLocaleString()+' lines'+(d.dirty?' · Unsaved':'')+mode;}
+ const pos=text.selectionStart,starts=lineIndex(d),at=sourceLineAt(starts,pos),column=pos-starts[at]+1;findEl('[data-ed-position]').textContent='Ln '+(at+1)+', Col '+column+selectedNote({start:pos,end:text.selectionEnd});const mode=largeDocument(d)?' · Large-file mode: plain text, Wrap paused; undo up to 128 MiB / 80 entries':'';findEl('[data-ed-size]').textContent=d.content.length.toLocaleString()+' chars, '+starts.length.toLocaleString()+' lines'+(d.dirty?' · Unsaved':'')+mode;}
 
 // Send to terminal: snapshot the active document (and its selection) for the
 // dialog in editor-send-terminal.js; a floating editor is hidden so the
@@ -858,15 +999,17 @@ function revealSelectedTabs(){
 }
 function drawTabs(){
  syncClosePreference();root.NetworkToolkitEditorWindows?.notifyChanged?.();
- groups.reconcile();for(const button of overlay?.querySelectorAll?.('[data-ed]')||[]){const action=button.dataset.ed;if(['find','replace','goto','comment','duplicate','trim','upper','lower','sortLines','format'].includes(action))button.disabled=!!comparison||!!current()?.frozen;}
+ groups.reconcile();for(const button of overlay?.querySelectorAll?.('[data-ed]')||[]){const action=button.dataset.ed;if(['find','replace','goto','comment','duplicate','trim','upper','lower','sortLines','format'].includes(action))button.disabled=(!!comparison&&!['find','replace'].includes(action))||!!current()?.frozen;}
  const focused=document.activeElement,focusID=focused?.dataset?.edOpen||focused?.dataset?.edCloseTab,closeFocus=!!focused?.dataset?.edCloseTab,workspace=paneWorkspace(),selection=groups.selection();
  for(const tabs of overlay?.querySelectorAll('[data-ed-tabs]')||[]){const side=tabs.dataset.edView||'single';tabs.hidden=side==='single'&&!!workspace;const list=side==='single'?(workspace?[]:[...documents.values()]):groups.list(side),chosen=side==='single'?active:selection[side];
- tabs.innerHTML=list.map((d,index)=>'<div class="nt-editor-tab" role="presentation" draggable="true" data-ed-uid="'+escaped(d.uid)+'"><button type="button" role="tab" id="nt-editor-tab-'+escaped(d.uid)+'" aria-posinset="'+(index+1)+'" aria-setsize="'+list.length+'" aria-keyshortcuts="Alt+Shift+ArrowLeft Alt+Shift+ArrowRight Shift+F10" tabindex="'+(chosen===d.id?'0':'-1')+'" data-ed-open="'+escaped(d.id)+'" aria-selected="'+(chosen===d.id)+'" title="'+escaped(d.source+' · '+d.path)+'" aria-label="'+escaped(nameOf(d.path)+(d.dirty?', unsaved changes':'')+(d.saving?', saving':''))+'">'+'<span class="nt-editor-tab-status" aria-hidden="true">'+(d.saving?'◌':d.dirty?'●':'')+'</span><span class="nt-editor-tab-name">'+escaped(nameOf(d.path))+'</span></button><button type="button" class="ux-editor-tab-actions" data-ed-tab-actions="'+escaped(d.uid)+'" title="More tab actions (Shift+F10)" aria-label="More actions for this document tab" aria-haspopup="menu">⋯</button><button type="button" class="tab-close" data-ed-close-tab="'+escaped(d.id)+'" aria-label="Close '+escaped(nameOf(d.path))+'" '+(d.saving?'disabled':'')+'>'+(typeof icon==='function'?icon('close'):'×')+'</button></div>').join('')+((side==='single'&&!workspace)||side==='left'?'<button type="button" class="nt-editor-new-tab" data-ed="new" aria-label="New document tab" title="New document in left view (Ctrl+N)">'+(typeof icon==='function'?icon('plus'):'+')+'</button>':'');
+ tabs.innerHTML=list.map((d,index)=>'<div class="nt-editor-tab" role="presentation" draggable="true" data-ed-uid="'+escaped(d.uid)+'"><button type="button" role="tab" id="nt-editor-tab-'+escaped(d.uid)+'" aria-posinset="'+(index+1)+'" aria-setsize="'+list.length+'" aria-keyshortcuts="Alt+Shift+ArrowLeft Alt+Shift+ArrowRight Shift+F10" tabindex="'+(chosen===d.id?'0':'-1')+'" data-ed-open="'+escaped(d.id)+'" aria-selected="'+(chosen===d.id)+'" title="'+escaped(d.source+' · '+d.path)+'" aria-label="'+escaped(nameOf(d.path)+(d.dirty?', unsaved changes':'')+(d.saving?', saving':''))+'">'+(tabFileDrag()?'<span class="nt-editor-tab-file" data-ed-tab-file aria-hidden="true" title="Drag to save as a file: drop on the desktop, in a folder or on a web page">'+(typeof icon==='function'?icon('file'):'')+'</span>':'')+'<span class="nt-editor-tab-status" aria-hidden="true">'+(d.saving?'◌':d.dirty?'●':'')+'</span><span class="nt-editor-tab-name">'+escaped(nameOf(d.path))+'</span></button><button type="button" class="ux-editor-tab-actions" data-ed-tab-actions="'+escaped(d.uid)+'" title="More tab actions (Shift+F10)" aria-label="More actions for this document tab" aria-haspopup="menu">⋯</button><button type="button" class="tab-close" data-ed-close-tab="'+escaped(d.id)+'" aria-label="Close '+escaped(nameOf(d.path))+'" '+(d.saving?'disabled':'')+'>'+(typeof icon==='function'?icon('close'):'×')+'</button></div>').join('')+((side==='single'&&!workspace)||side==='left'?'<button type="button" class="nt-editor-new-tab" data-ed="new" aria-label="New document tab" title="New document in left view (Ctrl+N)">'+(typeof icon==='function'?icon('plus'):'+')+'</button>':'');
  }
  revealSelectedTabs();for(const tabs of overlay?.querySelectorAll('[data-ed-tabs]')||[])root.NetworkToolkitTabScroll?.attach(tabs);
+ root.NetworkToolkitEditorFiles?.refreshDocuments?.();documentMap?.schedule();
  const compareButton=findEl('[data-ed="compare"]');if(compareButton){compareButton.setAttribute('aria-pressed',String(!!comparison));compareButton.title=comparison?'Exit comparison':'Compare documents';}
  const split=findEl('[data-ed="split"]');if(split){const label=workspace?'Single view':'Split view';split.setAttribute('aria-label',label);split.title=label;split.setAttribute('aria-pressed',String(!!workspace));}
  if(focusID){const node=[...overlay.querySelectorAll(closeFocus?'[data-ed-close-tab]':'[data-ed-open]')].find(node=>(closeFocus?node.dataset.edCloseTab:node.dataset.edOpen)===focusID);node?.focus({preventScroll:true});}
+ textTools?.draw();
 }
 
 // Paint a plain escaped copy immediately. Late worker replies must match the
@@ -881,21 +1024,37 @@ function paintText(d){if(d?.disk){if(current()===d)diskView()?.refreshSyntax();r
   else{pre.textContent=snapshot+'\n';if(snapshot&&language!=='text'&&root.NTKEditorLanguageService){paintTimer=root.setTimeout(()=>{paintTimer=null;
    void root.NTKEditorLanguageService.highlight(snapshot,language).then(result=>{
     if(current()!==d||documents.get(d.id)!==d||d.content!==snapshot||languageOf(d)!==language||generation!==paintGeneration||!syntax)return;
-    d.syntaxCache={text:snapshot,language,html:result.html,limited:!!result.limited,reason:result.reason||''};pre.innerHTML=result.html+'\n';pre.title=result.reason||'';if(result.limited)setMessage('Showing plain text: '+result.reason);
+    d.syntaxCache={text:snapshot,language,html:result.html,limited:!!result.limited,reason:result.reason||''};pre.innerHTML=result.html+'\n';pre.title=result.reason||'';if(result.limited)setMessage('Showing plain text: '+result.reason);documentMap?.schedule();
    }).catch(()=>{if(generation===paintGeneration)pre.title='Showing plain text while syntax tools are unavailable.';});
   },70);}}
  }else root.NTKEditorLanguageService?.cancelHighlight?.();
  pre.style.transform='translate('+(-ta.scrollLeft)+'px,'+(-ta.scrollTop)+'px)';gutter.style.transform='translateY('+(-ta.scrollTop)+'px)';
+ paintMarks(d);
  syncLanguageControls(d);
 }
 function syncLanguageControls(d){const selected=findEl('[data-ed-language-select]'),automatic=findEl('[data-ed-auto-language]'),language=languageOf(d),button=findEl('[data-ed="format"]'),kind=languageTools?.formatKind(language)||'';
- if(selected)selected.value=d.language||'';if(automatic)automatic.textContent='Auto ('+(languageTools?.label(languageFor(d.path,d.content))||'Plain text')+')';
+ if(selected)selected.value=d.language||'';if(automatic)automatic.textContent='Auto ('+(languageTools?.label(d.disk&&d.diskSyntaxLanguage||languageFor(d.path,d.content))||'Plain text')+')';
  if(button){button.disabled=!!d.loading||!!d.formatting||!!d.frozen||!!comparison||d.disk||!kind||d.content.length>250000;button.textContent=kind==='indent'?'Indent document':'Format document';button.title=kind==='indent'?'Adjust code indentation, preserving strings and comments (Ctrl+Shift+F)':kind?'Format '+languageTools.label(language)+' (Ctrl+Shift+F)':'Automatic formatting is unavailable for this language.';}
  if(overlay)overlay.style.setProperty('--nt-editor-tab',String(tabSpaces||4));
 }
+// The editor with no document. Every path that leaves it without one comes
+// here, so nothing of the last document stays on screen (owner report on
+// v1.21.58: after the last tab closed, the status bar still read "Ln 1, Col 1
+// · 3,932 chars, 116 lines" and the language box "Auto (Aruba AOS-CX config)",
+// so the empty editor looked like a document whose tab and text had vanished).
+function showNoDocuments(message){
+ if(!overlay)return;
+ if(paneWorkspace())disposePaneWorkspace();splitEnabled=false;groups.single();
+ if(displayedDocument&&!documents.has(displayedDocument.id))displayedDocument=null;if(!displayedDocument)disposeSingleDiskView();
+ paintGeneration++;if(paintTimer!==null){root.clearTimeout(paintTimer);paintTimer=null;}root.NTKEditorLanguageService?.cancelHighlight?.();
+ const ta=findEl('[data-ed-text]');if(ta){ta.value='';ta.disabled=false;}
+ for(const [selector,text] of [['[data-ed-highlight]',''],['[data-ed-gutter-lines]',''],['[data-ed-position]',''],['[data-ed-size]',''],['[data-ed-auto-language]','Auto'],['[data-ed-title]','Open a desktop file, an active remote connection, or create a document.']]){const el=findEl(selector);if(el)el.textContent=text;}
+ const language=findEl('[data-ed-language-select]');if(language)language.value='';
+ paintMarks(null);drawTabs();setMessage(message);
+}
 function draw(){const d=current();if(!d)return;groups.activate(d.uid);if(paneWorkspace()){drawTabs();syncEditorControls(d);paneWorkspace().refresh();return;}if(displayedDocument&&displayedDocument!==d)displayedDocument.view=captureView();const view=d.showStart?null:displayedDocument===d?captureView():d.view;
  if(d.disk){drawDiskDocument(d,view);return;}
- disposeSingleDiskView();displayedDocument=d;drawTabs();const ta=findEl('[data-ed-text]');ta.disabled=!!(d.loading||d.frozen||d.promoting);if(ta.value!==d.content)ta.value=d.content;ta.wrap=effectiveWrap(current())?'soft':'off';ta.classList.toggle('is-wrapped',effectiveWrap(current()));findEl('[data-ed-title]').textContent=d.source+' · '+d.path;formatControls(d);findEl('[data-ed-indent]').value=String(tabSpaces);findEl('[data-ed-wrap]').checked=wordWrap;findEl('[data-ed-syntax]').checked=syntax;findEl('[data-ed-language-select]').value=d.language||'';findEl('[data-ed-font]').value=String(editorFontSize);findEl('[data-ed-palette]').value=editorPalette;applyEditorTheme();findEl('[data-ed-find]').hidden=!showFind;findEl('[data-ed-replace-fields]').hidden=!showReplace;setMessage(d.loading?'Opening '+nameOf(d.path)+'...':'Ready');for(const button of overlay.querySelectorAll('[data-ed="save"],[data-ed="saveAs"],[data-ed="reload"]'))button.disabled=!!d.loading;const focus=d.showStart;d.showStart=false;paintText(d);if(view)restoreView(view,view.start,view.end,focus);else if(focus)restoreView({start:0,end:0,top:0,left:0,direction:'none'},0,0,true);status();}
+ disposeSingleDiskView();displayedDocument=d;drawTabs();const ta=findEl('[data-ed-text]');ta.disabled=!!(d.loading||d.frozen||d.promoting);if(ta.value!==d.content)ta.value=d.content;ta.wrap=effectiveWrap(current())?'soft':'off';ta.classList.toggle('is-wrapped',effectiveWrap(current()));findEl('[data-ed-title]').textContent=d.source+' · '+d.path;formatControls(d);findEl('[data-ed-indent]').value=String(tabSpaces);findEl('[data-ed-wrap]').checked=wordWrap;findEl('[data-ed-syntax]').checked=syntax;findEl('[data-ed-language-select]').value=d.language||'';findEl('[data-ed-font]').value=String(editorFontSize);findEl('[data-ed-palette]').value=editorPalette;applyEditorTheme();findWindow?.draw();setMessage(d.loading?'Opening '+nameOf(d.path)+'...':'Ready');for(const button of overlay.querySelectorAll('[data-ed="save"],[data-ed="saveAs"],[data-ed="reload"]'))button.disabled=!!d.loading;const focus=d.showStart;d.showStart=false;paintText(d);if(view)restoreView(view,view.start,view.end,focus);else if(focus)restoreView({start:0,end:0,top:0,left:0,direction:'none'},0,0,true);status();}
 async function save(as=false,d=current()){if(!d||d.loading||d.saving||d.frozen||d.promoting||d.diskEditing||editorComposing()||documents.get(d.id)!==d)return;if(notText(d)){setMessage(nameOf(d.path)+' is not a text file. It is shown read-only and cannot be saved from the Text Editor.',true);return;}as=as||d.untitled||d.source==='Desktop import';let path=d.path;
  if(as&&d.source==='Desktop'&&!d.disk){exportCopy(d);return;}
  let overwrite=false;
@@ -910,76 +1069,9 @@ function rememberClosedDocument(d){
  if(!d||d.dirty||d.saveFailed||d.loading||d.untitled||d.source!=='Local computer'||!['local','localDraft'].includes(d.binding?.kind))return false;
  return root.NetworkToolkitClosedTabs?.recordEditor?.(d.path)===true;
 }
-async function closeTab(key){const d=documents.get(key);if(!d)return false;if(pendingEditorDialog||documentCloseBlocked(d)||editorComposing()){setMessage('Finish text composition, document saving or the window move before closing it.',true);return false;}const stamp=documentStamp(d);if(closeNeedsConfirmation([d])&&await askEditor({title:'Close file',message:(d.saveFailed?'A previous save failed. ':'')+'Discard unsaved changes to '+nameOf(d.path)+'?',accept:'Discard and close'})===null)return false;if(editorComposing()||documentCloseBlocked(d)||documents.get(key)!==d||documentStamp(d)!==stamp){setMessage('The file changed while the dialog was open. Review it before closing.',true);return false;}const wasActive=active===key;if(d.disk)discardDiskView(d);if(wasActive)displayedDocument=null;rememberClosedDocument(d);documents.delete(key);paneWorkspace()?.refresh(true);if(wasActive)active=[...documents.keys()].at(-1)||'';if(active){if(wasActive)draw();else drawTabs();}else{if(paneWorkspace())disposePaneWorkspace();splitEnabled=false;groups.single();findEl('[data-ed-text]').value='';findEl('[data-ed-text]').disabled=false;findEl('[data-ed-highlight]').textContent='';findEl('[data-ed-gutter-lines]').textContent='';drawTabs();overlay.hidden=!embedded;setMessage('No open documents.');paintGeneration++;root.NTKEditorLanguageService?.cancelHighlight?.();}return true;}
-async function closeAll(){if(pendingEditorDialog||editorComposing()||[...documents.values()].some(d=>documentCloseBlocked(d))){setMessage('Finish text composition, pending saves or window moves before closing the editor.',true);return false;}const snapshot=[...documents.values()].map(d=>({d,stamp:documentStamp(d)})),dirty=snapshot.filter(({d})=>d.dirty);if(closeNeedsConfirmation(snapshot.map(x=>x.d))&&await askEditor({title:'Close editor',message:(snapshot.some(x=>x.d.saveFailed)?'A previous save failed. ':'')+'Discard unsaved changes in '+dirty.length+' file(s)?',accept:'Discard and close'})===null)return false;if(editorComposing()||snapshot.length!==documents.size||snapshot.some(({d,stamp})=>documents.get(d.id)!==d||documentStamp(d)!==stamp||documentCloseBlocked(d))){setMessage('An open file changed. Review it before closing.',true);return false;}for(const {d} of snapshot){rememberClosedDocument(d);if(d.disk)discardDiskView(d);}if(paneWorkspace())disposePaneWorkspace();splitEnabled=false;documents.clear();root.NetworkToolkitEditorWindows?.notifyChanged?.();active='';displayedDocument=null;if(embedded)detachPage();overlay.hidden=true;paintGeneration++;if(paintTimer!==null){root.clearTimeout(paintTimer);paintTimer=null;}root.NTKEditorLanguageService?.dispose?.();return true;}
-const conversionActions = [
- ['textToHex','Text to hex'], ['hexToText','Hex to text'],
- ['base64Encode','Base64 encode'], ['base64Decode','Base64 decode']
-];
-
-function convertText(kind, text) {
- if (kind === 'textToHex' || kind === 'base64Encode') {
-  const bytes = new TextEncoder().encode(text);
-  if (kind === 'textToHex') return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
-  let binary = '';
-  for (let start = 0; start < bytes.length; start += 8192) {
-   binary += String.fromCharCode(...bytes.subarray(start, start + 8192));
-  }
-  return btoa(binary);
- }
- const input = text.replace(/\s/g, '');
- let bytes;
- if (kind === 'hexToText') {
-  if (!input || input.length % 2 || /[^\da-f]/i.test(input)) throw Error('Select complete pairs of hexadecimal digits.');
-  bytes = new Uint8Array(input.length / 2);
-  for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(input.slice(i * 2, i * 2 + 2), 16);
- } else {
-  let decoded;
-  try { decoded = atob(input); } catch { throw Error('The selection is not valid Base64.'); }
-  bytes = Uint8Array.from(decoded, char => char.charCodeAt(0));
- }
- try { return new TextDecoder('utf-8', {fatal:true, ignoreBOM:true}).decode(bytes).replace(/\r\n?/g, '\n'); }
- catch { throw Error('The decoded bytes are not valid UTF-8 text.'); }
-}
-
-async function convertSelection(kind) {
- const d = current(), ta = findEl('[data-ed-text]'), view = diskView();
- if (!d || !ta || ta.disabled || d.loading || d.frozen || d.reloading || editorComposing()) return;
- const range = view?.selection() || {start:ta.selectionStart, end:ta.selectionEnd};
- if (!(range.end > range.start)) { setMessage('Select the text you want to convert.'); return; }
- const limit = 1024 * 1024;
- if (range.end - range.start > limit) { setMessage('Select up to 1 million characters to convert at a time.', true); return; }
- const revision = d.disk ? d.diskMeta?.revision : d.editRevision;
- try {
-  const text = view ? await view.selectedText(limit) : d.content.slice(range.start, range.end);
-  const selection = view?.selection() || {start:ta.selectionStart, end:ta.selectionEnd};
-  if (current() !== d || findEl('[data-ed-text]') !== ta || diskView() !== view ||
-      d.loading || d.frozen || d.reloading || editorComposing() ||
-      revision !== (d.disk ? d.diskMeta?.revision : d.editRevision) ||
-      selection.start !== range.start || selection.end !== range.end) return;
-  const converted = convertText(kind, text);
-  if (view) {
-   if (await view.replace(converted, range)) view.select(range.start, range.start + converted.length, 'none', true);
-  } else if (ta.inputElement) {
-   ta.setRangeText(converted, range.start, range.end, 'select');
-   ta.focus();
-  } else if (paneWorkspace()) {
-   ta.setRangeText(converted, range.start, range.end, 'select');
-   ta.dispatchEvent(new Event('input', {bubbles:true}));
-  } else replaceSelection(converted, true);
- } catch (error) { setMessage(error.message, true); }
-}
-
+async function closeTab(key){const d=documents.get(key);if(!d)return false;if(pendingEditorDialog||documentCloseBlocked(d)||editorComposing()){setMessage('Finish text composition, document saving or the window move before closing it.',true);return false;}const stamp=documentStamp(d);if(closeNeedsConfirmation([d])&&await askEditor({title:'Close file',message:(d.saveFailed?'A previous save failed. ':'')+'Discard unsaved changes to '+nameOf(d.path)+'?',accept:'Discard and close'})===null)return false;if(editorComposing()||documentCloseBlocked(d)||documents.get(key)!==d||documentStamp(d)!==stamp){setMessage('The file changed while the dialog was open. Review it before closing.',true);return false;}const wasActive=active===key;if(d.disk)discardDiskView(d);if(wasActive)displayedDocument=null;rememberClosedDocument(d);documents.delete(key);findWindow?.closed(d);paneWorkspace()?.refresh(true);if(wasActive)active=[...documents.keys()].at(-1)||'';if(active){if(wasActive)draw();else drawTabs();}else{showNoDocuments('No open documents.');overlay.hidden=!embedded;}return true;}
+async function closeAll(){if(pendingEditorDialog||editorComposing()||[...documents.values()].some(d=>documentCloseBlocked(d))){setMessage('Finish text composition, pending saves or window moves before closing the editor.',true);return false;}const snapshot=[...documents.values()].map(d=>({d,stamp:documentStamp(d)})),dirty=snapshot.filter(({d})=>d.dirty);if(closeNeedsConfirmation(snapshot.map(x=>x.d))&&await askEditor({title:'Close editor',message:(snapshot.some(x=>x.d.saveFailed)?'A previous save failed. ':'')+'Discard unsaved changes in '+dirty.length+' file(s)?',accept:'Discard and close'})===null)return false;if(editorComposing()||snapshot.length!==documents.size||snapshot.some(({d,stamp})=>documents.get(d.id)!==d||documentStamp(d)!==stamp||documentCloseBlocked(d))){setMessage('An open file changed. Review it before closing.',true);return false;}for(const {d} of snapshot){rememberClosedDocument(d);if(d.disk)discardDiskView(d);findWindow?.closed(d);}if(paneWorkspace())disposePaneWorkspace();splitEnabled=false;documents.clear();root.NetworkToolkitEditorWindows?.notifyChanged?.();active='';displayedDocument=null;if(embedded)detachPage();overlay.hidden=true;paintGeneration++;if(paintTimer!==null){root.clearTimeout(paintTimer);paintTimer=null;}root.NTKEditorLanguageService?.dispose?.();return true;}
 function replaceSelection(value,select=false){const paged=diskView();if(paged){const start=paged.selection().start;return paged.replace(value).then(()=>{if(select)paged.select(start,start+value.length,'none',true);}).catch(error=>setMessage(error.message,true));}const el=findEl('[data-ed-text]'),d=current();if(!el||!d||d.loading)return;const a=el.selectionStart,b=el.selectionEnd,next=d.content.slice(0,a)+value+d.content.slice(b);applyEdit(d,next,select?a:a+value.length,a+value.length);}
-function search(backwards=false,replace=false,all=false,focus=true){const d=current(),ta=findEl('[data-ed-text]'),query=findEl('[data-ed-query]')?.value||'';if(!d||!ta||!query)return;
- if(d.disk){void searchDiskDocument(d,query,backwards,replace,all,focus);return;}
- let pattern;try{const s=useRegex?query:query.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');pattern=new RegExp(wholeWord?'\\b(?:'+s+')\\b':s,matchCase?'g':'gi');}catch(e){setMessage('Invalid search: '+e.message,true);return;}
- if(all){if(!replace)return;let count=0;const next=d.content.replace(pattern,(...args)=>{count++;return findEl('[data-ed-replacement]')?.value||'';});const view=captureView();applyEdit(d,next,view.start,view.end,view);setMessage('Replaced '+count+' occurrence(s).');return;}
- const results=[...d.content.matchAll(pattern)].filter(m=>m[0].length>0);if(!results.length){setMessage('No matches.');return;}
- const at=ta.selectionStart;const match=backwards?([...results].reverse().find(m=>m.index<at)||results.at(-1)):(results.find(m=>m.index>=Math.max(at,ta.selectionEnd>at?ta.selectionEnd:at+1))||results[0]);
- if(replace){const chosen=results.find(m=>m.index===ta.selectionStart&&m.index+m[0].length===ta.selectionEnd);if(chosen){replaceSelection(findEl('[data-ed-replacement]')?.value||'');return;}}
- positionAt(match.index,focus);const view=captureView();restoreView(view,match.index,match.index+match[0].length,focus);status();setMessage(results.length+' match(es).');
-}
 function linesAction(kind){const d=current(),ta=findEl('[data-ed-text]');if(!d||!ta||d.loading)return;if(d.disk){void transformDiskSelection(d,kind);return;}const a=ta.selectionStart,b=ta.selectionEnd,start=a===0?0:d.content.lastIndexOf('\n',a-1)+1,limit=b>a&&d.content[b-1]==='\n'?b-1:b,last=d.content.indexOf('\n',limit),end=last<0?d.content.length:last,part=d.content.slice(start,end),lines=part.split('\n');
  let next=part;if(kind==='comment'){next=languageTools?.toggleComment(part,languageOf(d));if(next===null||next===undefined){setMessage('This language does not define comment syntax.');return;}}if(kind==='duplicate')next=part+'\n'+part;if(kind==='trim')next=lines.map(line=>line.replace(/[ \t]+$/,'')).join('\n');
  applyEdit(d,d.content.slice(0,start)+next+d.content.slice(end),start,start+next.length);}
@@ -992,30 +1084,28 @@ function indentSelection(unindent=false){const d=current(),ta=findEl('[data-ed-t
 }
 function exportCopy(d){if(!d)return;if(d.disk){void exportDiskCopy(d);return;}let encoded;try{encoded=encodeDesktopText({content:outgoing(d),encoding:d.encoding,bom:d.bom});}catch(error){setMessage(error.message,true);return;}const blob=new Blob([encoded],{type:'application/octet-stream'});const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=nameOf(d.path);a.click();setTimeout(()=>URL.revokeObjectURL(url),3000);setMessage('Saved a copy to your browser downloads.');}
 function click(ev){if(ev.target.closest?.('[data-ed-insert-cancel]')){ev.preventDefault();endPick();setMessage('Insert cancelled. Nothing was added.');return;}if(ev.target.closest?.('[data-ed-insert-here]')){ev.preventDefault();const p=pickState,d=p&&documents.get(p.id);if(!d){endPick();setMessage('That document is no longer open. Nothing was added.',true);return;}if(current()!==d){setMessage('Switch back to '+nameOf(d.path)+' to insert the text there, or choose Cancel.',true);return;}void Promise.resolve(insertText(p.id,p.text,'cursor')).then(r=>{if(r.ok)endPick();else setMessage(r.error,true);});return;}const dialogAction=ev.target.closest('[data-ed-dialog-action]');if(dialogAction){ev.preventDefault();answerEditorDialog(dialogAction.dataset.edDialogAction==='accept');return;}if(pendingEditorDialog)return;const compareTarget=ev.target.closest('[data-ed-compare-target]');if(compareTarget){ev.preventDefault();compareTabTarget(compareTarget.dataset.edCompareTarget);return;}if(ev.target.closest('[data-ed-compare-cancel]')){ev.preventDefault();closeTabMenu();return;}const menuAction=ev.target.closest('[data-ed-context-action]');if(menuAction){ev.preventDefault();void runTabMenu(menuAction.dataset.edContextAction);return;}const tab=ev.target.closest('[data-ed-open]');if(tab){activateDocument(tab.dataset.edOpen);return;}const closing=ev.target.closest('[data-ed-close-tab]');if(closing){closeTab(closing.dataset.edCloseTab);return;}
- const el=ev.target.closest('[data-ed]');if(!el)return;ev.preventDefault();if(!current()&&!['new','browse','close','colors','localTools','compare','split','files','openLocalPath','newLocalPath'].includes(el.dataset.ed)){setMessage('Open or create a document first.');return;}switch(el.dataset.ed){
+ const el=ev.target.closest('[data-ed]');if(!el)return;ev.preventDefault();if(!current()&&!['new','browse','close','colors','localTools','compare','split','openLocalPath','newLocalPath'].includes(el.dataset.ed)){setMessage('Open or create a document first.');return;}switch(el.dataset.ed){
  case 'compare':if(comparison)closeComparison();else openComparison();break;
  case 'openLocalPath':case 'newLocalPath':void askLocalPath(el.dataset.ed==='newLocalPath');break;
- case 'split':openSplit();break;case 'files':root.NetworkToolkitEditorFiles?.toggle?.(overlay);break;
+ case 'split':openSplit();break;
  case 'colors':{const panel=findEl('[data-ed-custom-palette]');if(panel)panel.hidden=!panel.hidden;break;}
  case 'sendTerminal':sendToTerminal();break;case 'close':{if(typeof EDITOR_STANDALONE!=='undefined'&&EDITOR_STANDALONE){void root.__networkToolkitClose?.();break;}const docked=embedded;void closeAll().then(closed=>{if(closed&&docked&&typeof navigate==='function')navigate('local');});break;}case 'new':void newDocument();break;case 'browse':void openDesktopFile();break;case 'localTools':if(typeof navigate==='function'){navigate('editor');}break;case 'save':void save();break;case 'saveAs':void save(true);break;case 'reload':void reload();break;
  case 'undo':if(paneWorkspace())paneWorkspace().undo();else doUndo(current());break;case 'redo':if(paneWorkspace())paneWorkspace().undo(true);else doUndo(current(),true);break;
- case 'find':showFind=true;showReplace=false;draw();findEl('[data-ed-query]').focus();break;
- case 'replace':showFind=true;showReplace=true;draw();findEl('[data-ed-query]').focus();break;
- case 'hideFind':showFind=false;showReplace=false;draw();break;
- case 'next':search();break;case 'previous':search(true);break;case 'replaceOne':search(false,true);break;case 'replaceAll':search(false,true,true);break;
- case 'textToHex':case 'hexToText':case 'base64Encode':case 'base64Decode':void convertSelection(el.dataset.ed);break;
- case 'upper':transformSelection('upper');break;case 'lower':transformSelection('lower');break;case 'sortLines':transformSelection('sort');break;case 'format':void formatDocument();break;case 'comment':linesAction('comment');break;case 'duplicate':linesAction('duplicate');break;case 'trim':linesAction('trim');break;
+ case 'find':case 'replace':findWindow?.toggle(el.dataset.ed);break;
+ case 'next':void findWindow?.findNext();break;case 'replaceOne':void findWindow?.replaceOne();break;case 'replaceAll':void findWindow?.replaceAll();break;
+ case 'tools':root.NetworkToolkitEditorContextMenu?.openTools?.(el);break;
+ case 'format':void formatDocument();break;case 'comment':linesAction('comment');break;case 'duplicate':linesAction('duplicate');break;
+ default:if(root.NTKEditorTextTools?.tool(el.dataset.ed))void textTools?.run(el.dataset.ed);
  case 'goto':void goToLine();break;
  case 'download':{exportCopy(current());break;}
  }}
 function beforeInput(ev){pendingLargeInput=null;if(!ev.target.matches?.('[data-ed-text]')||ev.isComposing||!largeDocument(current()))return;const d=current(),ta=ev.target;pendingLargeInput=root.NTKEditorLargeIndex?.plan?.(d.content,d.editRevision,ta.selectionStart,ta.selectionEnd,ev.inputType,ev.data)||null;}
-function input(ev){if(ev.target.matches('[data-ed-text]')&&current()?.disk)return;if(ev.target.matches('[data-ed-text]')){const text=ev.target.value,view=captureView();let d=current();if(!d){void newDocument().catch(error=>setMessage(error.message,true));d=current();}const edit=pendingLargeInput;pendingLargeInput=null;if(d){setContent(d,text,true,edit,view?.start);if(ev.target.value!==d.content)ev.target.value=d.content;restoreView(view,view?.start,view?.end);}}else if(ev.target.matches('[data-ed-query]')&&ev.target.value){search(false,false,false,false);}}
-function change(ev){const t=ev.target;if(t.matches?.('[data-ed-ask-save-close]')){void changeClosePreference(t.checked);return;}if(t.matches?.('[data-ed-restore-session]')){void changeRestorePreference(t.checked);return;}if(t.matches?.('[data-ed-color]')){setEditorColor(t.dataset.edColor,t.value);return;}if(t.matches?.('[data-ed-color-hex]')){if(goodEditorColor(t.value.trim())){t.setCustomValidity('');setEditorColor(t.dataset.edColorHex,t.value.trim());}else{t.setCustomValidity('Use #RRGGBB');t.reportValidity();}return;}if(t.matches('[data-ed-palette]')){editorPalette=editorPalettes.includes(t.value)?t.value:'auto';applyEditorTheme();keepPreferences();if(editorPalette==='custom')findEl('[data-ed-custom-palette]').hidden=false;return;}if(t.matches('[data-ed-wrap]')){wordWrap=t.checked;if(paneWorkspace())paneWorkspace().refresh(true);else if(singleDiskView)singleDiskView.refreshWrap();else draw();keepPreferences();return;}if(t.matches('[data-ed-syntax]')){syntax=t.checked;if(paneWorkspace())paneWorkspace().refresh(true);else if(current())paintText(current());keepPreferences();return;}const d=current();if(!d||d.frozen)return;if(notText(d)){formatControls(d);return;}if(t.matches('[data-ed-eol]')){d.eol=t.value;d.dirty=(d.disk?!!d.diskMeta?.dirty:d.content!==d.saved)||formatDirty(d);drawTabs();status();}if(t.matches('[data-ed-bom]')){d.bom=t.checked;d.dirty=(d.disk?!!d.diskMeta?.dirty:d.content!==d.saved)||formatDirty(d);drawTabs();status();}if(t.matches('[data-ed-encoding]')){d.encoding=t.value;d.bom=t.value==='Windows-1252'?false:t.value!=='UTF-8'?true:d.bom;d.dirty=true;drawTabs();formatControls(d);}if(t.matches('[data-ed-language-select]')){d.language=t.value?languageTools?.valid(t.value)||'text':'';paintText(d);paneWorkspace()?.refresh(true);}if(t.matches('[data-ed-font]'))setEditorFontSize(t.value);if(t.matches('[data-ed-indent]')){tabSpaces=Number(t.value);syncLanguageControls(d);if(paneWorkspace())paneWorkspace().refresh(true);else if(singleDiskView)singleDiskView.refreshWrap();else paintText(d);keepPreferences();}if(t.matches('[data-ed-case]'))matchCase=t.checked;if(t.matches('[data-ed-regex]'))useRegex=t.checked;if(t.matches('[data-ed-word]'))wholeWord=t.checked;}
-function scroll(ev){if(current()?.disk)return;if(paneWorkspace()&&ev.target===paneWorkspace().textarea){status();return;}if(!ev.target.matches?.('[data-ed-text]'))return;const ta=ev.target,pre=findEl('[data-ed-highlight]'),gutter=findEl('[data-ed-gutter-lines]');if(pre)pre.style.transform='translate('+(-ta.scrollLeft)+'px,'+(-ta.scrollTop)+'px)';if(gutter)gutter.style.transform='translateY('+(-ta.scrollTop)+'px)';if(!largeDocument(current())){status();return;}if(typeof root.requestAnimationFrame!=='function'){paintGutter(current(),ta,gutter);status();return;}if(largeScrollFrame!==null)return;const d=current();largeScrollFrame=root.requestAnimationFrame(()=>{largeScrollFrame=null;if(current()!==d||findEl('[data-ed-text]')!==ta||!gutter)return;paintGutter(d,ta,gutter);status();});}
-function keydown(ev){if(ev.target.closest?.('[data-ed-files-sidebar]'))return;if(tabMenu){tabMenuKey(ev);return;}const menuTab=ev.target.closest?.('[data-ed-uid]');if(menuTab&&(ev.key==='ContextMenu'||(ev.shiftKey&&ev.key==='F10'))){ev.preventDefault();const d=[...documents.values()].find(d=>d.uid===menuTab.dataset.edUid),rect=menuTab.getBoundingClientRect();if(d)openTabMenu(d,rect.left,rect.bottom);return;}if(pendingEditorDialog){ev.stopPropagation();if(ev.key==='Escape'){ev.preventDefault();answerEditorDialog(false);}else if(ev.key==='Enter'){ev.preventDefault();answerEditorDialog(ev.target.closest?.('[data-ed-dialog-action]')?.dataset.edDialogAction!=='cancel');}else if(ev.key==='Tab'){const controls=[...pendingEditorDialog.panel.querySelectorAll('input,button')],at=controls.indexOf(document.activeElement);ev.preventDefault();controls[(at+(ev.shiftKey?-1:1)+controls.length)%controls.length]?.focus();}return;}const d=current(),ta=findEl('[data-ed-text]'),ctrl=ev.ctrlKey||ev.metaKey;const tab=ev.target.closest?.('[data-ed-open]');if(tab&&ev.altKey&&ev.shiftKey&&['ArrowLeft','ArrowRight'].includes(ev.key)){ev.preventDefault();ev.stopPropagation();const selectedDoc=documents.get(tab.dataset.edOpen),list=paneWorkspace()?groups.list(groups.sideOf(selectedDoc?.uid)):[...documents.values()],at=list.findIndex(doc=>doc.id===tab.dataset.edOpen);if(at>=0&&((ev.key==='ArrowLeft'&&at>0)||(ev.key==='ArrowRight'&&at<list.length-1)))reorderDocument(list[at].uid,ev.key==='ArrowLeft'?list[at-1].uid:list[at+2]?.uid||null);return;}if((tab&&['ArrowLeft','ArrowRight','Home','End'].includes(ev.key))||(ctrl&&['PageUp','PageDown'].includes(ev.key))){const tabDoc=documents.get(tab?.dataset.edOpen||active),ids=(paneWorkspace()?groups.list(groups.sideOf(tabDoc?.uid)):[...documents.values()]).map(d=>d.id),at=ids.indexOf(tab?.dataset.edOpen||active),next=ev.key==='Home'?0:ev.key==='End'?ids.length-1:(at+(ev.key==='ArrowLeft'||ev.key==='PageUp'?-1:1)+ids.length)%ids.length;ev.preventDefault();activateDocument(ids[next]);[...overlay.querySelectorAll('[data-ed-open]')].find(node=>node.dataset.edOpen===ids[next])?.focus({preventScroll:true});return;}if(comparison&&!(ctrl&&['n','o'].includes(ev.key.toLowerCase()))){if(ctrl&&ev.key.toLowerCase()==='s'){ev.preventDefault();void save(ev.shiftKey);}return;}if(ctrl&&['n','o'].includes(ev.key.toLowerCase())){ev.preventDefault();if(ev.key.toLowerCase()==='n')void newDocument();else void openDesktopFile();return;}if(!d)return;
+function input(ev){if(ev.target.matches('[data-ed-text]')&&current()?.disk)return;if(ev.target.matches('[data-ed-text]')){const text=ev.target.value,view=captureView();let d=current();if(!d){void newDocument().catch(error=>setMessage(error.message,true));d=current();}const edit=pendingLargeInput;pendingLargeInput=null;if(d){setContent(d,text,true,edit,view?.start);if(ev.target.value!==d.content)ev.target.value=d.content;restoreView(view,view?.start,view?.end);}}}
+function change(ev){const t=ev.target;if(t.closest?.('[data-ed-find],[data-ed-find-results]'))return;if(t.matches?.('[data-ed-ask-save-close]')){void changeClosePreference(t.checked);return;}if(t.matches?.('[data-ed-restore-session]')){void changeRestorePreference(t.checked);return;}if(t.matches?.('[data-ed-color]')){setEditorColor(t.dataset.edColor,t.value);return;}if(t.matches?.('[data-ed-color-hex]')){if(goodEditorColor(t.value.trim())){t.setCustomValidity('');setEditorColor(t.dataset.edColorHex,t.value.trim());}else{t.setCustomValidity('Use #RRGGBB');t.reportValidity();}return;}if(t.matches('[data-ed-palette]')){editorPalette=editorPalettes.includes(t.value)?t.value:'auto';applyEditorTheme();keepPreferences();if(editorPalette==='custom')findEl('[data-ed-custom-palette]').hidden=false;return;}if(t.matches('[data-ed-wrap]')){wordWrap=t.checked;if(paneWorkspace())paneWorkspace().refresh(true);else if(singleDiskView)singleDiskView.refreshWrap();else draw();keepPreferences();return;}if(t.matches('[data-ed-syntax]')){syntax=t.checked;if(paneWorkspace())paneWorkspace().refresh(true);else if(current())paintText(current());keepPreferences();return;}const d=current();if(!d||d.frozen)return;if(notText(d)){formatControls(d);return;}if(t.matches('[data-ed-eol]')){d.eol=t.value;d.dirty=(d.disk?!!d.diskMeta?.dirty:d.content!==d.saved)||formatDirty(d);drawTabs();status();}if(t.matches('[data-ed-bom]')){d.bom=t.checked;d.dirty=(d.disk?!!d.diskMeta?.dirty:d.content!==d.saved)||formatDirty(d);drawTabs();status();}if(t.matches('[data-ed-encoding]')){d.encoding=t.value;d.bom=t.value==='Windows-1252'?false:t.value!=='UTF-8'?true:d.bom;d.dirty=true;drawTabs();formatControls(d);}if(t.matches('[data-ed-language-select]')){d.language=t.value?languageTools?.valid(t.value)||'text':'';paintText(d);paneWorkspace()?.refresh(true);}if(t.matches('[data-ed-font]'))setEditorFontSize(t.value);if(t.matches('[data-ed-indent]')){tabSpaces=Number(t.value);syncLanguageControls(d);if(paneWorkspace())paneWorkspace().refresh(true);else if(singleDiskView)singleDiskView.refreshWrap();else paintText(d);keepPreferences();}}
+function scroll(ev){if(current()?.disk)return;if(paneWorkspace()&&ev.target===paneWorkspace().textarea){status();return;}if(!ev.target.matches?.('[data-ed-text]'))return;const ta=ev.target,pre=findEl('[data-ed-highlight]'),gutter=findEl('[data-ed-gutter-lines]');if(pre)pre.style.transform='translate('+(-ta.scrollLeft)+'px,'+(-ta.scrollTop)+'px)';placeMarks(current(),ta);if(gutter)gutter.style.transform='translateY('+(-ta.scrollTop)+'px)';if(!largeDocument(current())){status();return;}if(typeof root.requestAnimationFrame!=='function'){paintGutter(current(),ta,gutter);status();return;}if(largeScrollFrame!==null)return;const d=current();largeScrollFrame=root.requestAnimationFrame(()=>{largeScrollFrame=null;if(current()!==d||findEl('[data-ed-text]')!==ta||!gutter)return;paintGutter(d,ta,gutter);paintMarks(d);status();});}
+function keydown(ev){if(ev.target.closest?.('[data-ed-files-sidebar]'))return;if(tabMenu){tabMenuKey(ev);return;}const menuTab=ev.target.closest?.('[data-ed-uid]');if(menuTab&&(ev.key==='ContextMenu'||(ev.shiftKey&&ev.key==='F10'))){ev.preventDefault();const d=[...documents.values()].find(d=>d.uid===menuTab.dataset.edUid),rect=menuTab.getBoundingClientRect();if(d)openTabMenu(d,rect.left,rect.bottom);return;}if(pendingEditorDialog){ev.stopPropagation();if(ev.key==='Escape'){ev.preventDefault();answerEditorDialog(false);}else if(ev.key==='Enter'){ev.preventDefault();answerEditorDialog(ev.target.closest?.('[data-ed-dialog-action]')?.dataset.edDialogAction!=='cancel');}else if(ev.key==='Tab'){const controls=[...pendingEditorDialog.panel.querySelectorAll('input,button')],at=controls.indexOf(document.activeElement);ev.preventDefault();controls[(at+(ev.shiftKey?-1:1)+controls.length)%controls.length]?.focus();}return;}if(findWindow?.key(ev))return;const d=current(),ta=findEl('[data-ed-text]'),ctrl=ev.ctrlKey||ev.metaKey;const tab=ev.target.closest?.('[data-ed-open]');if(tab&&ev.altKey&&ev.shiftKey&&['ArrowLeft','ArrowRight'].includes(ev.key)){ev.preventDefault();ev.stopPropagation();const selectedDoc=documents.get(tab.dataset.edOpen),list=paneWorkspace()?groups.list(groups.sideOf(selectedDoc?.uid)):[...documents.values()],at=list.findIndex(doc=>doc.id===tab.dataset.edOpen);if(at>=0&&((ev.key==='ArrowLeft'&&at>0)||(ev.key==='ArrowRight'&&at<list.length-1)))reorderDocument(list[at].uid,ev.key==='ArrowLeft'?list[at-1].uid:list[at+2]?.uid||null);return;}if((tab&&['ArrowLeft','ArrowRight','Home','End'].includes(ev.key))||(ctrl&&['PageUp','PageDown'].includes(ev.key))){const tabDoc=documents.get(tab?.dataset.edOpen||active),ids=(paneWorkspace()?groups.list(groups.sideOf(tabDoc?.uid)):[...documents.values()]).map(d=>d.id),at=ids.indexOf(tab?.dataset.edOpen||active),next=ev.key==='Home'?0:ev.key==='End'?ids.length-1:(at+(ev.key==='ArrowLeft'||ev.key==='PageUp'?-1:1)+ids.length)%ids.length;ev.preventDefault();activateDocument(ids[next]);[...overlay.querySelectorAll('[data-ed-open]')].find(node=>node.dataset.edOpen===ids[next])?.focus({preventScroll:true});return;}if(comparison&&!(ctrl&&['n','o'].includes(ev.key.toLowerCase()))){if(ctrl&&ev.key.toLowerCase()==='s'){ev.preventDefault();void save(ev.shiftKey);}return;}if(ctrl&&['n','o'].includes(ev.key.toLowerCase())){ev.preventDefault();if(ev.key.toLowerCase()==='n')void newDocument();else void openDesktopFile();return;}if(!d)return;
  if(ctrl&&ev.shiftKey&&ev.key==='Enter'&&!ev.isComposing){ev.preventDefault();sendToTerminal();return;}
- if(ctrl){const key=ev.key.toLowerCase();if(key==='f'&&ev.shiftKey){ev.preventDefault();void formatDocument();return;}if(key==='g'){ev.preventDefault();void goToLine();return;}if(key==='o'){ev.preventDefault();void openDesktopFile();return;}if(key==='n'){ev.preventDefault();void newDocument();return;}if(key==='s'){ev.preventDefault();void save(ev.shiftKey);return;}if(key==='f'){ev.preventDefault();showFind=true;showReplace=false;draw();findEl('[data-ed-query]').focus();return;}if(key==='h'){ev.preventDefault();showFind=true;showReplace=true;draw();findEl('[data-ed-query]').focus();return;}if(key==='z'){ev.preventDefault();doUndo(d,ev.shiftKey);return;}if(key==='y'){ev.preventDefault();doUndo(d,true);return;}if(key==='d'){ev.preventDefault();linesAction('duplicate');return;}if(key==='/'){ev.preventDefault();linesAction('comment');return;}}
- if(ev.key==='Escape'&&ev.target!==ta){showFind=false;showReplace=false;draw();ta.focus();return;}
+ if(ctrl){const key=ev.key.toLowerCase(),toolKey=ev.altKey?'':ev.shiftKey?{u:'upper',l:'split',b:'base64-decode'}[key]:{u:'lower',j:'join'}[key];if(toolKey&&textTools?.full()){ev.preventDefault();void textTools.run(toolKey);return;}if(key==='f'&&ev.shiftKey){ev.preventDefault();void formatDocument();return;}if(key==='g'){ev.preventDefault();void goToLine();return;}if(key==='o'){ev.preventDefault();void openDesktopFile();return;}if(key==='n'){ev.preventDefault();void newDocument();return;}if(key==='s'){ev.preventDefault();void save(ev.shiftKey);return;}if(key==='z'){ev.preventDefault();doUndo(d,ev.shiftKey);return;}if(key==='y'){ev.preventDefault();doUndo(d,true);return;}if(key==='d'){ev.preventDefault();linesAction('duplicate');return;}if(key==='/'){ev.preventDefault();linesAction('comment');return;}}
  if(ev.target!==ta)return;
  if(d.disk&&ev.key==='Enter')return;
  if(ev.key==='Tab'){ev.preventDefault();indentSelection(ev.shiftKey);return;}
@@ -1054,15 +1144,12 @@ async function reload(){
  }catch(error){failure=error;}
  finally{
   d.reloading=false;
-  if(current()===d){diskView()?.setReadOnly(!!comparison);draw();if(failure)setMessage(failure.message,true);else if(d.disk)setMessage(notText(d)?openedNote(d):'Reloaded '+nameOf(d.path)+'.');}
+  if(current()===d){diskView()?.setReadOnly(notText(d));draw();if(failure)setMessage(failure.message,true);else if(d.disk)setMessage(notText(d)?openedNote(d):'Reloaded '+nameOf(d.path)+'.');}
  }
 }
 function applyEditorTheme(){if(!overlay)return;overlay.dataset.palette=editorPalette;overlay.style.setProperty('--nt-editor-font',editorFontSize+'px');for(const [key,hex] of Object.entries({...editorColorDefaults,...editorCustomColors})){if(editorPalette==='custom'&&goodEditorColor(hex))overlay.style.setProperty('--nt-code-'+key,hex);else overlay.style.removeProperty('--nt-code-'+key);} }
 function setEditorColor(key,value){if(!Object.hasOwn(editorColorLabels,key)||!goodEditorColor(value))return;editorCustomColors[key]=value.toLowerCase();editorPalette='custom';const selector=findEl('[data-ed-palette]');if(selector)selector.value='custom';for(const element of overlay.querySelectorAll('[data-ed-color="'+key+'"],[data-ed-color-hex="'+key+'"]'))element.value=editorCustomColors[key];applyEditorTheme();keepPreferences();}
 
-function transformSelection(kind){const d=current(),ta=findEl('[data-ed-text]');if(!d||!ta)return;if(d.disk){void transformDiskSelection(d,kind);return;}const a=ta.selectionStart,b=ta.selectionEnd;if(kind==='upper'||kind==='lower'){const text=d.content.slice(a,b);if(!text){setMessage('Select text to change its case.');return;}replaceSelection(kind==='upper'?text.toLocaleUpperCase():text.toLocaleLowerCase(),true);return;}
- const start=a===0?0:d.content.lastIndexOf('\n',a-1)+1,endIndex=d.content.indexOf('\n',b>a&&d.content[b-1]==='\n'?b-1:b),end=endIndex<0?d.content.length:endIndex;
- const original=d.content.slice(start,end),lines=original.split('\n'),sorted=lines.sort((x,y)=>x.localeCompare(y,undefined,{numeric:true,sensitivity:'base'}));applyEdit(d,d.content.slice(0,start)+sorted.join('\n')+d.content.slice(end),start,start+original.length);}
 async function formatDocument(){const d=current(),ta=findEl('[data-ed-text]');if(!d||!ta||d.loading||d.reloading||d.formatting||d.frozen||d.disk)return;const language=languageOf(d),kind=languageTools?.formatKind(language);if(!kind){setMessage('Automatic formatting is unavailable for this language.');return;}
  const snapshot=d.content,revision=d.editRevision,selection={start:ta.selectionStart,end:ta.selectionEnd,top:ta.scrollTop,left:ta.scrollLeft};d.formatting=true;syncLanguageControls(d);setMessage(kind==='indent'?'Indenting code...':'Formatting document...');
  try{const result=await root.NTKEditorLanguageService.format(snapshot,language,{indent:tabSpaces});
@@ -1083,9 +1170,23 @@ function encodeDesktopText(data){const e=data.encoding||'UTF-8',text=String(data
  const little=e==='UTF-16LE';if(!little&&e!=='UTF-16BE')throw Error('Unsupported encoding');const size=text.length*2+(data.bom?2:0);if(size>EDITOR_FILE_BYTES)limit();const bytes=new Uint8Array(size),view=new DataView(bytes.buffer);let i=0;if(data.bom){bytes[0]=little?255:254;bytes[1]=little?254:255;i=2;}for(const ch of text){const n=ch.codePointAt(0);if(n<65536){view.setUint16(i,n,little);i+=2;}else{const a=n-65536;view.setUint16(i,0xd800+(a>>10),little);i+=2;view.setUint16(i,0xdc00+(a&1023),little);i+=2;}}
  return bytes;
 }
+// Whether a small file has more than `limit` lines (line feeds, or carriage
+// returns in a file that ends its lines with those). Counted in the bytes:
+// UTF-16 can only count too many, which errs on the engine's side.
+async function moreLinesThan(file,limit){
+ if(file.size<=limit)return false;
+ const bytes=new Uint8Array(await file.arrayBuffer());let feeds=0,returns=0;
+ for(let i=0;i<bytes.length;i++){const b=bytes[i];if(b===10){if(++feeds>limit)return true;}else if(b===13&&++returns>limit&&!feeds)return true;}
+ return Math.max(feeds,feeds?0:returns)>limit;
+}
 async function importFiles(files,handles=[]){for(let i=0;i<Math.min(files.length,12);i++){const file=files[i],handle=handles[i]||null;try{
  const key='desktop:'+Date.now()+':'+i+':'+file.name;
- if(file.size>memoryEditorUnits&&diskAvailable()){
+ // The same rule as a file opened by its path: over 512 KiB or 4,000 lines the
+ // engine holds the document and the page shows it in sections. A page-held
+ // document draws line numbers and colours for every line at once, and a
+ // 350 KB configuration of 12,000 lines stalled on every scroll step (owner
+ // report on v1.21.62).
+ if(diskAvailable()&&(file.size>memoryEditorUnits||await moreLinesThan(file,memoryEditorLines))){
   await open({id:key,path:file.name,source:handle?'Desktop':'Desktop import',binding:{kind:'localDraft'},create:true,diskMode:'upload',diskFile:file,desktopHandle:handle,read:async()=>{throw Error('Use the imported document to save a local copy.');},write:async()=>{throw Error('Use Save As for this imported file.');}});
   setMessage(handle?'Opened writable desktop file.':'Opened '+file.name+'. Use Save As to choose a destination.');
   continue;
@@ -1099,7 +1200,7 @@ async function importFiles(files,handles=[]){for(let i=0;i<Math.min(files.length
  }catch(e){if(typeof toast==='function')toast(file.name+': '+e.message,'error');else setMessage(e.message,true);}}}
 async function openDesktopFile(){if(typeof root.showOpenFilePicker==='function'){try{const handles=await root.showOpenFilePicker({multiple:true,excludeAcceptAllOption:false});await importFiles(await Promise.all(handles.map(h=>h.getFile())),handles);return;}catch(e){if(e.name==='AbortError')return;setMessage('File picker: '+e.message,true);}}
  const input=document.createElement('input');input.type='file';input.multiple=true;input.addEventListener('change',()=>void importFiles([...input.files]),{once:true});input.click();}
-async function newDocument(){const key='untitled:'+Date.now()+':'+Math.random().toString(36).slice(2,7);const doc=await open({id:key,source:'Untitled',binding:{kind:'localDraft'},path:'Untitled.txt',create:true,initialContent:'',read:async()=>({content:''}),write:data=>api('/file-editor/local','POST',{action:'write-text',...data})});setMessage('New file. Save asks for an absolute local path.');return doc;}
+async function newDocument(options){const key='untitled:'+Date.now()+':'+Math.random().toString(36).slice(2,7),named=typeof options?.name==='string'&&options.name.trim()?options.name.trim():'';const doc=await open({id:key,source:'Untitled',binding:{kind:'localDraft'},path:named||'Untitled.txt',create:true,initialContent:'',read:async()=>({content:''}),write:data=>api('/file-editor/local','POST',{action:'write-text',...data})});setMessage('New file. Save asks for an absolute local path.');return doc;}
 async function openLocalPath(path,create=false,exact=false){const input=String(path||''),text=exact?input:input.trim();if(!text)throw Error('Enter a full path to a local text file.');return open({id:'local:'+text,source:'Local computer',binding:{kind:'local'},path:text,create,initialContent:'',read:p=>api('/file-editor/local','POST',{action:'read-text',path:p}),write:data=>api('/file-editor/local','POST',{action:'write-text',...data})});}
 async function askLocalPath(create=false){try{const path=await askEditor({title:create?'New local file at path':'Open local file by path',message:'Enter the full local file path. Nothing is written until you explicitly save.',value:localPathDraft,accept:create?'New document':'Open',validate:value=>value.trim()?'':'Enter a full local file path.'});if(path===null)return;localPathDraft=path;await openLocalPath(path,create);}catch(error){setMessage(error.message,true);if(typeof toast==='function')toast(error.message,'error');}}
 function detachPage(){if(!overlay||!embedded)return;root.NetworkToolkitEditorWindows?.dismissMenu?.(false);if(displayedDocument&&!paneWorkspace())displayedDocument.view=captureView();displayedDocument=null;embedded=false;overlay.classList.remove('nt-editor-embedded');overlay.removeAttribute('role');document.body.appendChild(overlay);overlay.hidden=true;}
@@ -1255,7 +1356,7 @@ document.addEventListener('keydown',event=>{const input=event.target.closest?.('
 function renderPage(mount){skin();embedded=true;const target=mount||document.getElementById('pageContent');if(!target)return;
  target.innerHTML='<div id="ntEditorPageMount"></div>';
  overlay.classList.add('nt-editor-embedded');target.querySelector('#ntEditorPageMount').append(overlay);overlay.hidden=false;root.NetworkToolkitEditorFiles?.initialize?.(overlay);
- if(active)draw();else{drawTabs();findEl('[data-ed-title]').textContent='Open a desktop file, an active remote connection, or create a document.';findEl('[data-ed-text]').value='';findEl('[data-ed-text]').disabled=false;findEl('[data-ed-language-select]').value='';findEl('[data-ed-highlight]').textContent='';findEl('[data-ed-gutter-lines]').textContent='1';setMessage('Ready to open a document.');}
+ if(active)draw();else{showNoDocuments('Ready to open a document.');findEl('[data-ed-gutter-lines]').textContent='1';}
  root.NetworkToolkitEditorWindows?.mount?.();void refreshConnectedSources();startSession();
 }
 
@@ -1273,25 +1374,154 @@ function canTransfer(ids){try{if(pendingEditorDialog||editorComposing())throw Er
 function assertTransferSize(value){let remaining=EDITOR_STATE_BYTES;const sizes=new Map(),charge=n=>{remaining-=n;if(remaining<0)throw Error('Document state exceeds the 256 MiB window limit. No state was discarded.');};const string=value=>{let bytes=sizes.get(value);if(bytes===undefined){bytes=2;for(let i=0;i<value.length;i++){const c=value.charCodeAt(i);if(c===34||c===92)bytes+=2;else if(c<32)bytes+=[8,9,10,12,13].includes(c)?2:6;else if(c<128)bytes++;else if(c<2048)bytes+=2;else if(c>=0xd800&&c<=0xdbff){const next=value.charCodeAt(i+1);if(next>=0xdc00&&next<=0xdfff){bytes+=4;i++;}else bytes+=6;}else bytes+=c>=0xdc00&&c<=0xdfff?6:3;if(bytes>EDITOR_STATE_BYTES)throw Error('Document state exceeds the 256 MiB window limit. No state was discarded.');}sizes.set(value,bytes);}charge(bytes);};const walk=value=>{if(typeof value==='string')string(value);else if(Array.isArray(value)){charge(2);value.forEach((item,i)=>{if(i)charge(1);walk(item===undefined?null:item);});}else if(value&&typeof value==='object'){charge(2);let first=true;for(const [key,item] of Object.entries(value)){if(item===undefined)continue;if(!first)charge(1);first=false;string(key);charge(1);walk(item);}}else charge(typeof value==='number'&&!Number.isFinite(value)?4:String(value===undefined?null:value).length);};walk(value);}
 function documentTransferValue(d){const value=Object.fromEntries(transferFields.map(key=>[key,d[key]])),kind=d.binding?.kind;value.saveFailed=d.saveFailed===true;value.undo=[...d.undo];value.redo=[...d.redo];value.binding=kind==='terminal'?{kind,sessionId:d.binding.sessionId,revision:d.binding.revision}:kind==='sshConnection'?{kind,connectionId:d.binding.connectionId}:{kind};for(const field of ['view','compareView'])if(value[field])value[field]=Object.fromEntries(['start','end','direction','top','left'].map(key=>[key,value[field][key]]));return value;}
 function snapshotDocument(d){if(!d||documents.get(d.id)!==d)throw Error('The document is no longer open.');if(d.loading||d.reloading||d.formatting||d.frozen)throw Error('Wait for document loading, formatting or another move to finish.');if(!['local','localDraft','terminal','sshConnection'].includes(d.binding?.kind))throw Error('This document cannot move without losing its existing file access.');if([d.content,d.saved,d.original,...d.undo,...d.redo].some(text=>typeof text!=='string'||text.length>EDITOR_DOCUMENT_BYTES)||d.undo.length>80||d.redo.length>80)throw Error('This document exceeds the window state limit. No state was discarded.');const value=documentTransferValue(d);assertTransferSize(value);return value;}
-function transferCheckpoint(ids=[...documents.values()].map(d=>d.uid)){const error=ids.length?canTransfer(ids):pendingEditorDialog?'Finish the open editor dialog first.':'';if(error)throw Error(error);if(displayedDocument&&!paneWorkspace())displayedDocument.view=captureView();paneWorkspace()?.snapshot();const selected=ids.length?transferDocuments(ids):[],payload={documents:selected.map(documentTransferValue),active:selected.some(d=>d===current())?current().uid:selected[0]?.uid||'',compare:comparison?.snapshot()||null,layout:{...groups.snapshot(ids),split:splitEnabled},preferences:{compareMapZoom,compareHorizontalSync,compareUnderline,compareIntralineHighlight,compareWrapNavigation,compareMoveCaret,compareShowSummary,wordWrap,syntax,indent:tabSpaces,fontSize:editorFontSize,palette:editorPalette,colors:{...editorCustomColors},appTheme:(typeof state!=='undefined'?state.theme:document.documentElement?.dataset?.theme)==='light'?'light':'dark'}};if(payload.compare&&(!selected.some(d=>d.id===payload.compare.left)||!selected.some(d=>d.id===payload.compare.right)))payload.compare=null;assertTransferSize(payload);return payload;}
+function transferCheckpoint(ids=[...documents.values()].map(d=>d.uid)){const error=ids.length?canTransfer(ids):pendingEditorDialog?'Finish the open editor dialog first.':'';if(error)throw Error(error);if(displayedDocument&&!paneWorkspace())displayedDocument.view=captureView();paneWorkspace()?.snapshot();const selected=ids.length?transferDocuments(ids):[],payload={documents:selected.map(documentTransferValue),active:selected.some(d=>d===current())?current().uid:selected[0]?.uid||'',compare:comparison?.snapshot()||null,layout:{...groups.snapshot(ids),split:splitEnabled},preferences:{compareMapZoom,compareHorizontalSync,compareUnderline,compareIntralineHighlight,compareWrapNavigation,compareMoveCaret,compareShowSummary,documentMap:documentMapOn,documentMapWidth:documentMapWidth||undefined,sidebarPanels:{...sidebarPanels},toolbarLabels,wordWrap,syntax,indent:tabSpaces,fontSize:editorFontSize,palette:editorPalette,colors:{...editorCustomColors},appTheme:(typeof state!=='undefined'?state.theme:document.documentElement?.dataset?.theme)==='light'?'light':'dark',...(findWindow?{findTransparency:findWindow.preferences()}:{})}};if(payload.compare&&(!selected.some(d=>d.id===payload.compare.left)||!selected.some(d=>d.id===payload.compare.right)))payload.compare=null;assertTransferSize(payload);return payload;}
 let lastCheckpointIdentity=null,lastCheckpointVersion=0;
-function checkpointVersion(ids){if(displayedDocument&&!paneWorkspace())displayedDocument.view=captureView();paneWorkspace()?.snapshot();const chosen=transferDocuments(ids),identity={meta:JSON.stringify({documents:chosen.map(d=>Object.fromEntries(transferFields.filter(k=>!['content','original','saved','undo','redo'].includes(k)&&(!largeDocument(d)||!['view','compareView'].includes(k))).map(k=>[k,d[k]]))),active:current()?.uid,compare:comparison?.snapshot()||null,layout:{...groups.snapshot(ids),split:splitEnabled},preferences:{compareMapZoom,compareHorizontalSync,compareUnderline,compareIntralineHighlight,compareWrapNavigation,compareMoveCaret,compareShowSummary,wordWrap,syntax,tabSpaces,editorFontSize,editorPalette,editorCustomColors,theme:typeof state!=='undefined'?state.theme:''}}),strings:chosen.flatMap(d=>[d.content,d.original,d.saved,...d.undo,...d.redo])};if(!lastCheckpointIdentity||lastCheckpointIdentity.meta!==identity.meta||lastCheckpointIdentity.strings.length!==identity.strings.length||identity.strings.some((text,index)=>text!==lastCheckpointIdentity.strings[index])){lastCheckpointIdentity=identity;lastCheckpointVersion++;}return lastCheckpointVersion;}
+function checkpointVersion(ids){if(displayedDocument&&!paneWorkspace())displayedDocument.view=captureView();paneWorkspace()?.snapshot();const chosen=transferDocuments(ids),identity={meta:JSON.stringify({documents:chosen.map(d=>Object.fromEntries(transferFields.filter(k=>!['content','original','saved','undo','redo'].includes(k)&&(!largeDocument(d)||!['view','compareView'].includes(k))).map(k=>[k,d[k]]))),active:current()?.uid,compare:comparison?.snapshot()||null,layout:{...groups.snapshot(ids),split:splitEnabled},preferences:{compareMapZoom,compareHorizontalSync,compareUnderline,compareIntralineHighlight,compareWrapNavigation,compareMoveCaret,compareShowSummary,documentMapOn,documentMapWidth,sidebarPanels,toolbarLabels,wordWrap,syntax,tabSpaces,editorFontSize,editorPalette,editorCustomColors,theme:typeof state!=='undefined'?state.theme:''}}),strings:chosen.flatMap(d=>[d.content,d.original,d.saved,...d.undo,...d.redo])};if(!lastCheckpointIdentity||lastCheckpointIdentity.meta!==identity.meta||lastCheckpointIdentity.strings.length!==identity.strings.length||identity.strings.some((text,index)=>text!==lastCheckpointIdentity.strings[index])){lastCheckpointIdentity=identity;lastCheckpointVersion++;}return lastCheckpointVersion;}
 
 function transferSnapshot(ids){const snapshot=transferCheckpoint(ids);for(const d of transferDocuments(ids))d.frozen=true;draw();paneWorkspace()?.refresh();return snapshot;}
 async function transferStage(batch,resolveBinding){if(windowCloseState)throw Error('The receiving editor is closing.');if(!batch||!Array.isArray(batch.documents)||!batch.documents.length||batch.documents.length+documents.size>12||typeof resolveBinding!=='function')throw Error('The receiving editor cannot accept these documents.');assertTransferSize(batch);const staged=[],uids=new Set(),ids=new Set();for(const value of batch.documents){if(!value||typeof value.uid!=='string'||typeof value.id!=='string'||typeof value.content!=='string'||uids.has(value.uid)||ids.has(value.id)||documents.has(value.id)||[...documents.values()].some(d=>d.uid===value.uid)||!Array.isArray(value.undo)||!Array.isArray(value.redo)||value.undo.some(x=>typeof x!=='string')||value.redo.some(x=>typeof x!=='string'))throw Error('The receiving editor already owns this document or the state is invalid.');uids.add(value.uid);ids.add(value.id);const binding=await resolveBinding(value.binding,value);if(typeof binding?.read!=='function'||typeof binding?.write!=='function')throw Error('The document file access could not be restored.');staged.push({...documentTransferValue(value),...binding,frozen:true,staged:true,transferActive:value.uid===batch.active,loading:false,saving:false,showStart:false});}if(windowCloseState||staged.length+documents.size>12||staged.some(d=>documents.has(d.id)||[...documents.values()].some(old=>old.uid===d.uid)))throw Error('The receiving editor changed while preparing the move.');skin();for(const d of staged)documents.set(d.id,d);if(!active)active=(staged.find(d=>d.uid===batch.active)||staged[0]).id;overlay.hidden=false;root.NetworkToolkitEditorFiles?.initialize?.(overlay);draw();return staged.map(d=>d.uid);}
 function transferActivate(ids){const list=transferDocuments(ids);for(const d of list){d.frozen=false;d.staged=false;}active=(list.find(d=>d.transferActive)||list[0]).id;disposeSingleDiskView();displayedDocument=null;updatePaneFactory();draw();paneWorkspace()?.refresh();}
-function transferRelease(ids){const selected=transferDocuments(ids);if(selected.some(d=>!d.frozen||d.staged))throw Error('Only frozen source documents may be released.');for(const d of selected){if(d.disk)discardDiskView(d,false);documents.delete(d.id);}active=documents.has(active)?active:[...documents.keys()][0]||'';displayedDocument=null;if(active)draw();else{if(paneWorkspace())disposePaneWorkspace();splitEnabled=false;groups.single();findEl('[data-ed-text]').value='';findEl('[data-ed-text]').disabled=false;findEl('[data-ed-highlight]').textContent='';findEl('[data-ed-gutter-lines]').textContent='';drawTabs();setMessage('Documents moved to another editor window.');}}
+function transferRelease(ids){const selected=transferDocuments(ids);if(selected.some(d=>!d.frozen||d.staged))throw Error('Only frozen source documents may be released.');for(const d of selected){if(d.disk)discardDiskView(d,false);documents.delete(d.id);}active=documents.has(active)?active:[...documents.keys()][0]||'';displayedDocument=null;if(active)draw();else showNoDocuments('Documents moved to another editor window.');}
 function transferRollback(ids,{staged=false}={}){for(const d of transferDocuments(ids)){if(staged){if(!d.staged)throw Error('Cannot remove an active document as a staged move.');documents.delete(d.id);}else{if(d.staged)throw Error('This document belongs to a pending destination.');d.frozen=false;}}if(!documents.has(active))active=[...documents.keys()][0]||'';disposeSingleDiskView();displayedDocument=null;if(active)draw();else{if(paneWorkspace())disposePaneWorkspace();splitEnabled=false;groups.single();findEl('[data-ed-text]').value='';findEl('[data-ed-text]').disabled=false;findEl('[data-ed-highlight]').textContent='';findEl('[data-ed-gutter-lines]').textContent='';drawTabs();}paneWorkspace()?.refresh();}
 async function prepareWindowClose(){if(windowCloseState)return true;if(pendingEditorDialog||editorComposing()||[...documents.values()].some(d=>d.loading||d.reloading||d.saving||d.formatting||d.frozen||d.promoting)){setMessage('Finish pending editor operations before closing this window.',true);return false;}const kept=sessionKeeping()?await keepSessionForClose():new Set();if(windowCloseState)return true;const snapshot=[...documents.values()].map(d=>({d,stamp:documentStamp(d)})),unkept=snapshot.filter(({d})=>!kept.has(d)),dirty=unkept.filter(({d})=>d.dirty);if(closeNeedsConfirmation(unkept.map(x=>x.d))&&await askEditor({title:'Close editor window',message:(snapshot.some(x=>x.d.saveFailed)?'A previous save failed. ':'')+'Discard unsaved changes in '+dirty.length+' file(s) when this window closes?',accept:'Discard and close'})===null)return false;if(editorComposing()||snapshot.length!==documents.size||snapshot.some(({d,stamp})=>documents.get(d.id)!==d||documentStamp(d)!==stamp||d.loading||d.reloading||d.saving||d.formatting||d.frozen||d.promoting||d.diskEditing)){setMessage('An open document changed. Review it before closing this window.',true);return false;}windowCloseState=snapshot;for(const {d} of snapshot)d.frozen=true;if(current())draw();else if(findEl('[data-ed-text]'))findEl('[data-ed-text]').disabled=true;paneWorkspace()?.refresh();return true;}
 function cancelWindowClose(){if(!windowCloseState)return;const snapshot=windowCloseState;windowCloseState=null;for(const {d} of snapshot)if(documents.get(d.id)===d)d.frozen=false;if(current())draw();else if(findEl('[data-ed-text]'))findEl('[data-ed-text]').disabled=false;paneWorkspace()?.refresh();}
 function commitWindowClose(){if(!windowCloseState)throw Error('Window close was not prepared.');session?.stop();if(windowCloseState.length!==documents.size||windowCloseState.some(({d,stamp})=>documents.get(d.id)!==d||documentStamp(d)!==stamp||!d.frozen))throw Error('The editor changed before window close completed.');if(paneWorkspace())disposePaneWorkspace();for(const d of documents.values())if(d.disk)discardDiskView(d,false);splitEnabled=false;documents.clear();active='';displayedDocument=null;windowCloseState=null;if(overlay){if(embedded)detachPage();overlay.hidden=true;findEl('[data-ed-text]').value='';findEl('[data-ed-text]').disabled=false;drawTabs();}paintGeneration++;if(paintTimer!==null){root.clearTimeout(paintTimer);paintTimer=null;}root.NTKEditorLanguageService?.dispose?.();}
-function applyTransferredPreferences(value){if(!value||typeof value!=='object')return;if(mapZooms.includes(value.compareMapZoom))compareMapZoom=value.compareMapZoom;compareHorizontalSync=value.compareHorizontalSync===true;compareUnderline=value.compareUnderline!==false;compareIntralineHighlight=value.compareIntralineHighlight!==false;compareWrapNavigation=value.compareWrapNavigation!==false;compareMoveCaret=value.compareMoveCaret!==false;compareShowSummary=value.compareShowSummary!==false;if(['light','dark'].includes(value.appTheme)&&typeof root.setTheme==='function')root.setTheme(value.appTheme);wordWrap=value.wordWrap===true;syntax=value.syntax!==false;tabSpaces=[0,2,4,8].includes(value.indent)?value.indent:4;editorFontSize=Number.isInteger(value.fontSize)&&value.fontSize>=10&&value.fontSize<=24?value.fontSize:13;editorPalette=editorPalettes.includes(value.palette)?value.palette:'auto';editorCustomColors=Object.fromEntries(Object.entries(value.colors||{}).filter(([key,color])=>Object.hasOwn(editorColorLabels,key)&&goodEditorColor(color)));applyEditorTheme();if(current())draw();paneWorkspace()?.refresh(true);}
+function applyTransferredPreferences(value){if(!value||typeof value!=='object')return;if(mapZooms.includes(value.compareMapZoom))compareMapZoom=value.compareMapZoom;compareHorizontalSync=value.compareHorizontalSync===true;compareUnderline=value.compareUnderline!==false;compareIntralineHighlight=value.compareIntralineHighlight!==false;compareWrapNavigation=value.compareWrapNavigation!==false;compareMoveCaret=value.compareMoveCaret!==false;compareShowSummary=value.compareShowSummary!==false;documentMapOn=value.documentMap===true;documentMapWidth=documentMapWidthOf(value.documentMapWidth);syncDocumentMapControl();sidebarPanels=sidebarPanelsOf(value.sidebarPanels);syncSidebarPanelControls();toolbarLabels=toolbarLabelsOf(value.toolbarLabels);syncToolbarLabels();if(['light','dark'].includes(value.appTheme)&&typeof root.setTheme==='function')root.setTheme(value.appTheme);wordWrap=value.wordWrap===true;syntax=value.syntax!==false;tabSpaces=[0,2,4,8].includes(value.indent)?value.indent:4;editorFontSize=Number.isInteger(value.fontSize)&&value.fontSize>=10&&value.fontSize<=24?value.fontSize:13;editorPalette=editorPalettes.includes(value.palette)?value.palette:'auto';editorCustomColors=Object.fromEntries(Object.entries(value.colors||{}).filter(([key,color])=>Object.hasOwn(editorColorLabels,key)&&goodEditorColor(color)));findWindow?.setPreferences(value.findTransparency);applyEditorTheme();if(current())draw();paneWorkspace()?.refresh(true);}
 // Session restore (editor-session.js). Each record reopens in tab order:
 // saved local files by path, unsaved local files from their kept copy with the
 // last session's save baseline, and unsaved drafts or copies of remote text as
 // new unsaved documents. The engine imports large kept copies itself.
 const sessionBackupPath=id=>'/editor-session/backup?id='+encodeURIComponent(id);
 const localRead=p=>api('/file-editor/local','POST',{action:'read-text',path:p}),localWrite=data=>api('/file-editor/local','POST',{action:'write-text',...data});
+// Text tools (editor-text-tools.js). The tools run in the engine; this is
+// what the module needs of the editor.
+const textTools=root.NTKEditorTextTools?.create({
+ current,overlay:()=>overlay,textarea:()=>findEl('[data-ed-text]'),diskView,setMessage,
+ scope:()=>root.NetworkToolkitStandalone?.mode?.()==='terminal'?'terminal':'all',
+ session:d=>ensureDiskSession(d),diskCall:(d,action,body)=>diskCall(d,action,body),
+ focus:()=>findEl('[data-ed-text]')?.focus({preventScroll:true}),indent:()=>tabSpaces,
+ engine:()=>typeof api==='function'&&!(typeof OFFLINE!=='undefined'&&OFFLINE),request:(path,method,body)=>api(path,method,body),ask:askEditor,
+ blocked:d=>notText(d)?nameOf(d.path)+' is not a text file. Text tools cannot change it.':d.loading?'The document is still loading.':d.frozen?'The document is being moved between windows.':d.reloading||d.promoting||d.diskEditing||d.formatting?'Wait for the current document operation to finish.':pendingEditorDialog?'Close the open dialog first.':editorComposing()?'Finish text composition first.':comparison&&d.disk?'Close the document comparison first.':'',
+ readOnly:()=>!!comparison,changed:()=>{drawTabs();status();},
+ // A pane of a split or comparison view applies the result through its own
+ // input path (as Convert text did); one undo step either way.
+ applyRange:(d,start,end,text)=>{const ta=findEl('[data-ed-text]');if(ta?.inputElement){ta.setRangeText(text,start,end,'select');ta.focus();}else if(paneWorkspace()){ta.setRangeText(text,start,end,'select');ta.dispatchEvent(new Event('input',{bubbles:true}));}else applyEdit(d,d.content.slice(0,start)+text+d.content.slice(end),start,start+text.length);},
+ pageAction:id=>{if(id==='format')void formatDocument();else linesAction(id);return true;},
+});
+// The Find window (editor-find.js): Find, Replace and Mark, the Search
+// results panel, marks and bookmarks. Every search runs in the engine; this
+// is what the window needs of the editor.
+const paneShows=d=>!!paneWorkspace()&&Object.values(groups.selection()).includes(d?.id);
+const diskViewFor=d=>current()===d?diskView():paneWorkspace()?.diskViewOf?.(d)||null;
+function currentRange(){const d=current(),ta=findEl('[data-ed-text]');if(!d)return {start:0,end:0};if(d.disk){const r=diskView()?.selection();return r?{start:r.start,end:r.end}:{start:0,end:0};}const a=ta?.selectionStart||0,b=ta?.selectionEnd||0;return {start:Math.min(a,b),end:Math.max(a,b)};}
+// Marks on page-held text: a layer behind the text with its wrapping,
+// scrolled with it. A large document marks the lines in view.
+function paintMarks(d){
+ const layer=findEl('[data-ed-marks]'),ta=overlay?.querySelector('.nt-editor-code textarea[data-ed-text]');
+ if(!layer)return;
+ if(!d||d.disk||paneWorkspace()||current()!==d||!ta||!findWindow?.hasMarks(d)){if(!layer.hidden||layer._ntMarks){layer.hidden=true;layer.textContent='';layer._ntMarks=null;}return;}
+ const text=d.content,large=largeDocument(d),wrap=effectiveWrap(d);
+ let from=0,to=text.length,top=0,height=0;
+ if(large){const starts=lineIndex(d),style=getComputedStyle(ta),padding=parseFloat(style.paddingTop)||10,bottom=parseFloat(style.paddingBottom)||20,computed=parseFloat(style.lineHeight)||20;height=starts.length>1&&ta.scrollHeight>ta.clientHeight?Math.max(1,(ta.scrollHeight-padding-bottom)/starts.length):computed;const first=Math.max(0,Math.floor((ta.scrollTop-padding)/height)-3),last=Math.min(starts.length,first+Math.ceil((ta.clientHeight||600)/height)+8);from=starts[first]||0;to=last<starts.length?starts[last]:text.length;top=first*height;}
+ const ranges=findWindow.marksIn(d,from,to);
+ if(!ranges){placeMarks(d,ta);return;}
+ const key=[d.editRevision,from,to,wrap,ta.clientWidth].join(':');
+ layer.classList.toggle('is-wrapped',wrap);layer.style.width=wrap?ta.clientWidth+'px':'';layer.style.lineHeight=large?height+'px':'';
+ if(layer._ntMarks!==ranges||layer._ntKey!==key){
+  layer._ntMarks=ranges;layer._ntKey=key;
+  let html='',at=from;
+  for(const [a,b,kind] of ranges){const start=Math.max(a,at),end=Math.min(b,to);if(end<=start)continue;html+=escaped(text.slice(at,start))+'<mark'+(kind?' class="is-current"':'')+'>'+escaped(text.slice(start,end))+'</mark>';at=end;}
+  layer.innerHTML=html+escaped(text.slice(at,to))+'\n';
+ }
+ layer._ntTop=top;layer.hidden=!ranges.length;placeMarks(d,ta);
+}
+function placeMarks(d,ta){const layer=findEl('[data-ed-marks]');if(!layer||!layer._ntMarks||!ta||d?.disk)return;layer.style.transform='translate('+(-ta.scrollLeft)+'px,'+((layer._ntTop||0)-ta.scrollTop)+'px)';}
+// An edit of page-held text moves the bookmarks after it by the lines it
+// added or removed.
+function noteEdit(d,before,after){
+ if(!findWindow?.follows(d)||before===after)return;
+ const n=Math.min(before.length,after.length);let p=0,q=0;
+ while(p<n&&before.charCodeAt(p)===after.charCodeAt(p))p++;
+ while(q<n-p&&before.charCodeAt(before.length-1-q)===after.charCodeAt(after.length-1-q))q++;
+ const lines=(text,from,to)=>{let c=0;for(let at=text.indexOf('\n',from);at>=0&&at<to;at=text.indexOf('\n',at+1))c++;return c;};
+ findWindow.edited(d,{line:lines(before,0,p),removed:lines(before,p,before.length-q),inserted:lines(after,p,after.length-q),from:p,to:before.length-q,length:after.length-q-p});
+}
+function repaintFind(d){
+ // A comparison or split view paints the marks of every pane that shows d.
+ if(d&&paneWorkspace()?.repaintMarks){paneWorkspace().repaintMarks(d);return;}
+ if(!d||current()!==d)return;
+ if(d.disk){diskView()?.refreshMarks?.();return;}
+ if(paneWorkspace())return;
+ const ta=findEl('[data-ed-text]'),gutter=findEl('[data-ed-gutter-lines]');
+ if(ta&&gutter){gutter._ntLargeRange=null;paintGutter(d,ta,gutter);gutter.style.transform='translateY('+(-ta.scrollTop)+'px)';}
+ paintMarks(d);
+}
+const findAdapter={
+ windowEl:()=>{skin();return overlay?.querySelector('.nt-editor-window');},
+ current,documents:()=>[...documents.values()],byUid:uid=>[...documents.values()].find(d=>d.uid===uid),
+ nameOf:d=>nameOf(d.path),title:d=>(d.source?d.source+' · ':'')+d.path,
+ disk:d=>!!d.disk,text:d=>d.content,
+ revision:d=>d.disk?(d.diskMeta?.revision??d.editRevision??0):(d.editRevision||0),
+ selection:currentRange,
+ selectionText:async d=>{const r=currentRange();if(d.disk)return await diskView()?.selectedText(1024)??'';return d.content.slice(r.start,r.end);},
+ async select(d,from,to,focus){
+  if(current()!==d&&!activateDocument(d.id))return;
+  // In a comparison the other side follows the pane the match was shown in,
+  // as it follows the user's own scroll (owner report on v1.21.71: after
+  // Find Next the lines no longer lined up).
+  if(d.disk){const view=diskView();if(view){await view.ready;await view.position(from,to,focus);}comparison?.follow?.();status();return;}
+  positionAt(from,focus);const view=captureView();restoreView(view,from,to,focus);comparison?.follow?.();status();
+ },
+ activate:d=>current()===d||activateDocument(d.id),
+ // In a comparison only its two documents can be shown without closing it.
+ shown:d=>!comparison||paneShows(d),
+ diskCall:(d,action,body,signal)=>diskCall(d,action,body,signal),
+ flush:d=>ensureDiskSession(d).flush(),
+ request:(body,signal)=>api('/editor-views/find','POST',body,false,signal),
+ engine:()=>typeof api==='function'&&!(typeof OFFLINE!=='undefined'&&OFFLINE),
+ readBlocked:d=>d.loading||d.diskOpening?'The document is still opening.':d.frozen?'The document is being moved between windows.':d.reloading||d.promoting?'Wait for the current document operation to finish.':'',
+ writeBlocked:d=>notText(d)?nameOf(d.path)+' is not a text file. Nothing in it can be replaced.':d.loading||d.diskOpening?'The document is still opening.':d.frozen?'The document is being moved between windows.':d.saving?'Wait for the save to finish.':d.reloading||d.promoting||d.diskEditing||d.formatting?'Wait for the current document operation to finish.':pendingEditorDialog?'Close the open dialog first.':editorComposing()?'Finish text composition first.':'',
+ skipReason:d=>notText(d)?'not a text file':d.frozen?'being moved to another window':d.saving?'being saved':d.loading||d.diskOpening?'still opening':'busy',
+ async replaceSelection(d,text){if(current()!==d)throw Error('Switch back to '+nameOf(d.path)+' first.');await Promise.resolve(replaceSelection(text));status();},
+ // One edit, the whole result. A result too large for a page-held document
+ // moves it to a disk-backed one in the background: the outcome is that
+ // move's (the edit is applied once, by it).
+ async setText(d,text,start,end){
+  if(current()===d&&!paneWorkspace()){const view=captureView(),s=start??Math.min(view?.start??0,text.length),e=end??s;if(!setContent(d,text))return false;const ta=findEl('[data-ed-text]');if(!d.promotionResult&&ta&&ta.value!==d.content)ta.value=d.content;if(!d.promotionResult)restoreView(view,s,Math.min(e,d.content.length),false);status();}
+  else{if(!setContent(d,text))return false;paneWorkspace()?.refresh(true);}
+  if(d.promotionResult){const outcome=await d.promotionResult;if(!outcome?.ok)throw Error('The result of Replace All could not be applied to '+nameOf(d.path)+'. '+(outcome?.error||''));return true;}
+  return d.content===text;
+ },
+ async diskReplaced(d,metadata){
+  const session=ensureDiskSession(d);session.initialize(metadata);
+  findWindow.edited(d,{bulk:true,lines:metadata.lines});
+  // The view that shows d: the active one, or the other pane of a comparison
+  // or split view (Replace All in All Opened Documents), so its page is the
+  // new text before anyone types there.
+  const view=diskViewFor(d);
+  // A compared document's comparison is worked out again for its new text,
+  // first: a page read for the old comparison is refused once the text changed.
+  const compared=paneShows(d);if(compared)paneWorkspace().refresh(true);
+  // The replacement is committed whatever happens here: a reload another
+  // part of the editor cancels (a comparison realigning on the new revision)
+  // is tried again, and never reported as a failed Replace All.
+  if(view){
+   const reload=async()=>{const at=Math.min(view.selection().start,metadata.units);await view.position(at,at,false);await view.load({start:session.state().page.start});};
+   for(let attempt=0;;attempt++){try{await reload();break;}catch(error){if(error?.name!=='AbortError'||attempt>=2)break;}}
+  }
+  drawTabs();status();
+ },
+ diskBusy(d,on){d.diskEditing=!!on;const view=diskViewFor(d);if(view)view.setReadOnly(on?true:notText(d));},
+ refresh:()=>{paneWorkspace()?.refresh(true);drawTabs();},
+ setMessage,focusText:()=>findEl('[data-ed-text]')?.focus({preventScroll:true}),
+ copyText:text=>typeof root.copyText==='function'?root.copyText(text):root.navigator.clipboard.writeText(text),
+ eol:d=>d.eol==='CRLF'?'\r\n':d.eol==='CR'?'\r':'\n',
+ caretLine(d){if(d.disk)return diskView()?.cursor?.line??-1;const ta=findEl('[data-ed-text]');return sourceLineAt(lineIndex(d),Math.min(ta?.selectionStart||0,d.content.length));},
+ async goLine(d,line){if(d.disk){const view=diskView();if(view){await view.goLine(line,true);const cursor=view.cursor;void cursor;}status();return;}positionAt(lineIndex(d)[Math.min(line,lineIndex(d).length-1)]||0,true);status();},
+ repaint:repaintFind,comparing:()=>!!comparison,layoutChanged:()=>{const d=current();if(d&&!d.disk&&!paneWorkspace())paintText(d);},
+ savePreferences:()=>keepPreferences()
+};
+findWindow=root.NTKEditorFind?.create(findAdapter)||null;
 const sessionCarry=error=>!(error?.status===400||error?.status===404||/damaged|no longer available/i.test(error?.message||''));
 function sessionFormat(d,format,file=false){if(!format)return;d.encoding=format.encoding;d.bom=format.bom===true;
  // Only the engine knows whether the reopened text still has lines that end
@@ -1300,7 +1530,7 @@ function sessionFormat(d,format,file=false){if(!format)return;d.encoding=format.
 function sessionLanguage(d,record){if(record.language)d.language=languageTools?.valid?languageTools.valid(record.language):record.language;}
 function keepRestoredCopy(d,record){d.sessionBackup={key:(d.disk?'disk:':'memory:')+d.uid,revision:d.editRevision,ref:record.backup,next:0};}
 function showRestored(d){if(current()===d)draw();else drawTabs();paneWorkspace()?.refresh();}
-function dropSessionDocument(d){if(documents.get(d.id)!==d||d.dirty)return;if(d.disk)discardDiskView(d);if(displayedDocument===d)displayedDocument=null;documents.delete(d.id);if(active===d.id)active=[...documents.keys()].at(-1)||'';if(active)draw();else if(overlay)drawTabs();}
+function dropSessionDocument(d){if(documents.get(d.id)!==d||d.dirty)return;if(d.disk)discardDiskView(d);if(displayedDocument===d)displayedDocument=null;documents.delete(d.id);if(active===d.id)active=[...documents.keys()].at(-1)||'';if(active)draw();else showNoDocuments('No open documents.');}
 async function sessionText(d,record){const value=await api(sessionBackupPath(record.backup.id));if(documents.get(d.id)!==d)throw Error('The tab was closed while it reopened.');return normalize(value?.text??'');}
 function restoreSessionDraft(record,{name=record.name,origin='',note=''}={}){
  const format=record.format||{encoding:'UTF-8',bom:false,eol:'LF'},paged=!!diskAvailable();
@@ -1322,7 +1552,7 @@ function restoreSessionDraft(record,{name=record.name,origin='',note=''}={}){
 // document with its title. Nothing here saves a file. A tab that cannot be
 // carried exactly is removed again, untouched, and the main window keeps it.
 const sameFormat=(d,f)=>!!f&&d.encoding===f.encoding&&d.bom===(f.bom===true)&&d.eol===f.eol;
-function removeAdopted(d){if(documents.get(d.id)!==d)return false;if(d.disk)discardDiskView(d);if(displayedDocument===d)displayedDocument=null;documents.delete(d.id);if(active===d.id)active=[...documents.keys()].at(-1)||'';if(active)draw();else if(overlay)drawTabs();return true;}
+function removeAdopted(d){if(documents.get(d.id)!==d)return false;if(d.disk)discardDiskView(d);if(displayedDocument===d)displayedDocument=null;documents.delete(d.id);if(active===d.id)active=[...documents.keys()].at(-1)||'';if(active)draw();else showNoDocuments('No open documents.');return true;}
 // Only a tab this hand-over created, and only while nobody has edited it.
 function discardAdopted(d){if(!d?.handoverAdopted||d.editRevision!==d.handoverRevision||d.frozen||d.saving||d.loading)return false;return removeAdopted(d);}
 // The engine's canonical form of a local path (absolute, links resolved, the
@@ -1482,8 +1712,10 @@ const windowAdapter=Object.freeze({async flushDocuments(ids){for(const d of tran
 // disk-backed typing is sent first and can then be kept for the next launch.
 async beforeMainClose(){if(!sessionKeeping())return;for(const d of documents.values())if(d.diskSession?.pending)await d.diskSession.flush().catch(()=>{});},activityDocuments,setClosePolicy,createBlankDocument:newDocument,hasPendingWindowClose:()=>windowCloseState!==null,prepareWindowClose,cancelWindowClose,commitWindowClose,applyPreferences:applyTransferredPreferences,canTransfer,checkpointVersion,checkpoint:transferCheckpoint,snapshotDocument,snapshot:transferSnapshot,stage:transferStage,activate:transferActivate,release:transferRelease,rollback:transferRollback,documents:()=>[...documents.values()],active:()=>current()?.uid||'',compare:()=>comparison?.snapshot()||null,restoreLayout(value,{merge=false}={}){if(!value)return;groups.restore(value,{merge});if(merge&&current())groups.activate(current().uid);if(!merge){splitEnabled=value.split===true;if(paneWorkspace())disposePaneWorkspace();if(splitEnabled)createPaneWorkspace(false);}else if(value.split&&!paneWorkspace()){splitEnabled=true;createPaneWorkspace(false);}drawTabs();paneWorkspace()?.refresh(true);},restoreCompare(value){if(value){openComparison();comparison?.restore(value);}}});
 
-function closeTabMenu(focus=true){if(!tabMenu)return;const uid=tabMenu.dataset.documentUID;tabMenu.remove();tabMenu=null;if(focus)overlay.querySelector('[data-ed-uid="'+uid+'"] [data-ed-open]')?.focus({preventScroll:true});}
-function openTabMenu(d,x,y){closeTabMenu(false);activateDocument(d.id);const blocked=!!canReorderDocuments(),other=groups.sideOf(d.uid)==='left'?'right':'left';const actions=[['save','Save'],['saveAs','Save as…'],['reload','Reload'],['compareTo','Compare to…'],null,['move','Move to '+other+' view'],['first','Move to start of view'],['last','Move to end of view'],['stepLeft','Move one tab left (Alt+Shift+Left)'],['stepRight','Move one tab right (Alt+Shift+Right)'],['detach','Move to separate window'],null,['copyName','Copy file name'],['copyPath','Copy path'],null,['close','Close'],['others','Close other tabs in this view'],['following','Close tabs to the right']];const menu=document.createElement('div');menu.className='nt-editor-tab-menu';menu.setAttribute('role','menu');menu.setAttribute('aria-label','Document tab actions');menu.dataset.documentUID=d.uid;menu.innerHTML=actions.map(a=>a?'<button type="button" role="menuitem" tabindex="-1" data-ed-context-action="'+a[0]+'" '+((blocked&&!['copyName','copyPath'].includes(a[0]))||(a[0]==='detach'&&!root.NetworkToolkitEditorWindows?.state?.enabled)||(a[0]==='compareTo'&&(documents.size<2||!root.NTKEditorCompare))?'disabled':'')+'>'+a[1]+'</button>':'<div role="separator"></div>').join('');overlay.querySelector('.nt-editor-window').append(menu);tabMenu=menu;const rect=menu.getBoundingClientRect();menu.style.left=Math.max(6,Math.min(x,innerWidth-rect.width-6))+'px';menu.style.top=Math.max(6,Math.min(y,innerHeight-rect.height-6))+'px';menu.querySelector('button:not(:disabled)')?.focus({preventScroll:true});}
+function closeTabMenu(focus=true){if(!tabMenu)return;const uid=tabMenu.dataset.documentUID,back=tabMenu.returnFocus;tabMenu.remove();tabMenu=null;if(!focus)return;const origin=typeof back==='function'?back():null;(origin?.isConnected?origin:overlay.querySelector('[data-ed-uid="'+uid+'"] [data-ed-open]'))?.focus({preventScroll:true});}
+// The tab strip's menu. The Document List opens it too: `back` finds the row
+// that keeps the focus when the menu closes.
+function openTabMenu(d,x,y,back=null){closeTabMenu(false);activateDocument(d.id);const blocked=!!canReorderDocuments(),other=groups.sideOf(d.uid)==='left'?'right':'left';const actions=[['save','Save'],['saveAs','Save as…'],['reload','Reload'],['compareTo','Compare to…'],null,['move','Move to '+other+' view'],['first','Move to start of view'],['last','Move to end of view'],['stepLeft','Move one tab left (Alt+Shift+Left)'],['stepRight','Move one tab right (Alt+Shift+Right)'],['detach','Move to separate window'],null,['copyName','Copy file name'],['copyPath','Copy path'],null,['close','Close'],['others','Close other tabs in this view'],['following','Close tabs to the right']];const menu=document.createElement('div');menu.className='nt-editor-tab-menu';menu.setAttribute('role','menu');menu.setAttribute('aria-label','Document tab actions');menu.dataset.documentUID=d.uid;menu.innerHTML=actions.map(a=>a?'<button type="button" role="menuitem" tabindex="-1" data-ed-context-action="'+a[0]+'" '+((blocked&&!['copyName','copyPath'].includes(a[0]))||(a[0]==='detach'&&!root.NetworkToolkitEditorWindows?.state?.enabled)||(a[0]==='compareTo'&&(documents.size<2||!root.NTKEditorCompare))?'disabled':'')+'>'+a[1]+'</button>':'<div role="separator"></div>').join('');overlay.querySelector('.nt-editor-window').append(menu);tabMenu=menu;menu.returnFocus=back;const rect=menu.getBoundingClientRect();menu.style.left=Math.max(6,Math.min(x,innerWidth-rect.width-6))+'px';menu.style.top=Math.max(6,Math.min(y,innerHeight-rect.height-6))+'px';menu.querySelector('button:not(:disabled)')?.focus({preventScroll:true});}
 function openCompareTabMenu(d){
  const error=canReorderDocuments();if(error){setMessage(error,true);closeTabMenu();return;}
  const others=[...documents.values()].filter(other=>other!==d);if(!others.length||!root.NTKEditorCompare){setMessage('Open another document in this window to compare.');closeTabMenu();return;}
@@ -1520,11 +1752,24 @@ const compareMenuControls=[
  ['compareChangedSpaces','Ignore changed spaces','[data-compare-spaces]','changed'],
  ['compareAllSpaces','Ignore all spaces','[data-compare-spaces]','all']
 ];
+// The Tools menu and the right-click menu list the text tools in groups;
+// each item says whether it can run on the active document now.
+function toolMenuGroups(){
+ const tools=root.NTKEditorTextTools;if(!tools||!textTools)return [];
+ const d=current(),open=!!d&&!d.loading,editable=open&&!d.frozen&&!comparison&&!notText(d),convertible=open&&!d.frozen&&!d.reloading&&!notText(d)&&!(comparison&&d.disk),empty=!d||!(d.disk?d.diskMeta?.units:d.content.length),language=d?languageOf(d):'',kind=languageTools?.formatKind(language)||'';
+ const enabled=tool=>{
+  if(tool.id==='format')return editable&&!d.disk&&!!kind&&d.content.length<=250000&&!d.formatting;
+  if(tool.id==='comment'||tool.id==='duplicate')return editable;
+  return convertible&&!empty;
+ };
+ return tools.GROUPS.map(group=>({...group,tools:tools.TOOLS.filter(tool=>tool.group===group.id&&textTools.allows(tool.id)).map(tool=>({...tool,label:tool.id==='format'&&kind==='indent'?'Indent document':tool.label,enabled:enabled(tool)}))})).filter(group=>group.tools.length);
+}
 const textMenu=Object.freeze({
  // The text area the right-click menu applies to (single view or the focused split pane).
  target(el){const ta=findEl('[data-ed-text]'), input=el?.closest?.('[data-compare-text]')||el;return !!input&&!!overlay&&!overlay.hidden&&overlay.contains(input)&&(input===(ta?.inputElement||ta)||input.matches('[data-compare-text]'));},
  focusTarget(el){el?.closest?.('[data-compare-text]')?.focus({preventScroll:true});},
- conversions:conversionActions,
+ toolGroups:toolMenuGroups,
+ runTool:id=>textTools?textTools.run(id):Promise.resolve(false),
  compareActions(){
   if(!comparison)return [];
   return [['compareOptions','Compare options...',true],['compareRun','Recalculate comparison',!comparison.composing],...compareMenuControls.flatMap(([action,label,selector,value])=>{
@@ -1534,7 +1779,7 @@ const textMenu=Object.freeze({
    return [[action,label,!control.disabled,checked]];
   })];
  },
- state(){const d=current(),ta=findEl('[data-ed-text]'),range=d?.disk?diskView()?.selection():null,a=range?.start??ta?.selectionStart??0,b=range?.end??ta?.selectionEnd??0;return {open:!!d,editable:!!d&&!d.loading&&!d.frozen&&!comparison,convertible:!!d&&!d.loading&&!d.frozen&&!d.reloading&&!ta?.disabled,selection:!!d&&b>a,empty:!d||!(d.disk?d.diskMeta?.units:d.content.length),canUndo:!!(d?.disk?d.diskMeta?.canUndo:d?.undo?.length),canRedo:!!(d?.disk?d.diskMeta?.canRedo:d?.redo?.length)};},
+ state(){const d=current(),ta=findEl('[data-ed-text]'),range=d?.disk?diskView()?.selection():null,a=range?.start??ta?.selectionStart??0,b=range?.end??ta?.selectionEnd??0;return {open:!!d,binary:notText(d),editable:!!d&&!d.loading&&!d.frozen&&!comparison,convertible:!!d&&!d.loading&&!d.frozen&&!d.reloading&&!ta?.disabled,selection:!!d&&b>a,empty:!d||!(d.disk?d.diskMeta?.units:d.content.length),canUndo:!!(d?.disk?d.diskMeta?.canUndo:d?.undo?.length),canRedo:!!(d?.disk?d.diskMeta?.canRedo:d?.redo?.length)};},
  selection(){const d=current(),ta=findEl('[data-ed-text]');if(!d||!ta)return '';return d.content.slice(Math.min(ta.selectionStart,ta.selectionEnd),Math.max(ta.selectionStart,ta.selectionEnd));},
  copy(cut){return current()?.disk?diskView()?.copy(cut):undefined;},
  replace(text){const d=current();if(!d||d.loading||d.frozen||comparison)return false;if(d.disk)return diskView()?.replace(String(text??'')).then(()=>true);replaceSelection(String(text??''));status();return true;},
@@ -1560,7 +1805,13 @@ const textMenu=Object.freeze({
    else if(control.value!==value){control.value=value;control.dispatchEvent(new Event('change',{bubbles:true}));}
    return true;
   }
+  if(root.NTKEditorTextTools?.tool(action)){void textTools?.run(action);return true;}
   const button=overlay?.querySelector('[data-ed="'+action+'"]');if(!button||button.disabled)return false;button.click();return true;}
 });
-root.NetworkToolkitFileEditor={session:Object.freeze({get phase(){return session?.phase||'unavailable';},save:()=>session?session.save():Promise.resolve(new Set()),tick:()=>!!session?.tick(),isKept:d=>!!session?.isKept(d)}),textMenu,listDocuments,insertText,pickInsert,cancelInsertPick:endPick,insertPickActive:()=>!!pickState,openTabActions(uid){const d=[...documents.values()].find(item=>item.uid===uid);if(!d||!overlay||overlay.hidden)return false;const button=[...overlay.querySelectorAll('[data-ed-tab-actions]')].find(el=>el.dataset.edTabActions===uid);if(!button)return false;const rect=button.getBoundingClientRect();openTabMenu(d,rect.left,rect.bottom);return true;},beginSidebarPointerDrag,finishSidebarPointerDrop,cancelSidebarPointerDrag,requestName:(title,message,value)=>{skin();return askEditor({title,message,value,accept:'Create',validate:value=>value.trim()?'':'Enter a name.'});},moveDocumentToView,openSplit,get viewGroups(){return groups.snapshot();},windowAdapter,canReorderDocuments,reorderDocument,open,openDesktopFile,importFiles,openLocalPath,newDocument,adoptHandover,discardAdopted,renderPage,detachPage,closeAll,preferConnection,refreshConnectedSources,openRemotePath,showRemoteFilePicker,get documents(){return documents;},activateDocument,openComparison,closeComparison,get comparison(){return comparison;},get active(){return current();}};
+root.NetworkToolkitFileEditor={session:Object.freeze({get phase(){return session?.phase||'unavailable';},get keeping(){return sessionKeeping();},save:()=>session?session.save():Promise.resolve(new Set()),tick:()=>!!session?.tick(),isKept:d=>!!session?.isKept(d)}),textMenu,
+ // The Find window (editor-find.js): the command palette opens it; a range
+ // of the active document can be selected for its In selection.
+ find:findWindow,selectRange(start,end){const d=current();return d?findAdapter.select(d,start,end,true):Promise.resolve();},listDocuments,insertText,pickInsert,cancelInsertPick:endPick,insertPickActive:()=>!!pickState,openTabActions(uid){const d=[...documents.values()].find(item=>item.uid===uid);if(!d||!overlay||overlay.hidden)return false;const button=[...overlay.querySelectorAll('[data-ed-tab-actions]')].find(el=>el.dataset.edTabActions===uid);if(!button)return false;const rect=button.getBoundingClientRect();openTabMenu(d,rect.left,rect.bottom);return true;},beginSidebarPointerDrag,finishSidebarPointerDrop,cancelSidebarPointerDrag,requestName:(title,message,value)=>{skin();return askEditor({title,message,value,accept:'Create',validate:value=>value.trim()?'':'Enter a name.'});},moveDocumentToView,openSplit,get viewGroups(){return groups.snapshot();},windowAdapter,canReorderDocuments,reorderDocument,tabFileSource,tabFileName,open,openDesktopFile,importFiles,openLocalPath,newDocument,adoptHandover,discardAdopted,renderPage,detachPage,closeAll,preferConnection,refreshConnectedSources,openRemotePath,showRemoteFilePicker,get documents(){return documents;},activateDocument,openComparison,closeComparison,get comparison(){return comparison;},get active(){return current();}};
+// The Document Map and the Document List (editor-document-map.js, editor-document-list.js).
+Object.defineProperties(root.NetworkToolkitFileEditor,{documentModel:{value:documentModel},openTabMenuAt:{value:openTabMenuAt},focusText:{value:focusText},setDocumentMap:{value:setDocumentMap},toggleDocumentMap:{value(){skin();setDocumentMap(!documentMapOn);return documentMapOn;}},documentMapOn:{get:()=>documentMapOn},documentMap:{get:()=>documentMap},sidebarPanels:{get:()=>({...sidebarPanels})},setSidebarPanel:{value(name,on,options){skin();return setSidebarPanel(name,on,options);}},toggleSidebarPanel:{value(name,options){skin();if(!sidebarPanelNames.includes(name))return false;setSidebarPanel(name,!sidebarPanels[name],options);return sidebarPanels[name];}},toolbarLabels:{get:()=>toolbarLabels},setToolbarLabels:{value(value){skin();setToolbarLabels(value);return toolbarLabels;}}});
 })(globalThis);

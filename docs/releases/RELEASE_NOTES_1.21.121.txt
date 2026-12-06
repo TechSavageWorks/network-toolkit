@@ -1,0 +1,13 @@
+Network Toolkit 1.21.121
+
+## What's New
+
+- The new interface now looks and works like the classic one: text has the same fonts, weights and widths, and pages line up the same way.
+- Tables in Reports and other lists have the classic column widths again. Drag a column edge to resize it, double-click it to fit, or choose Reset widths.
+- Text boxes show the classic Clear button while they hold text.
+
+## Additional Details
+
+- Packet capture setup, File Transfer's server panel, Speed test, Local network, Overview, the Terminal sidebar and the Text Editor's blank page now match the classic layout, spacing and buttons.
+- Typing on the Text Editor's blank page starts a new document, as in the classic interface.
+- Saved targets, connection profiles, credential vault, macros, unsaved documents, sessions and settings are kept.

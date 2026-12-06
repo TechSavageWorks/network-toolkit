@@ -17,7 +17,7 @@ function adminCandidate(entry){return !!entry&&['cmd','powershell'].includes(ent
 // always, and "Browse SFTP files" unless this session offers the SFTP sidebar.
 // "Send output to Text Editor" reaches the standalone Text Editor app.
 function standaloneTerminal(){try{return typeof TERMINAL_WINDOW!=='undefined'&&TERMINAL_WINDOW===true;}catch{return false;}}
-function visible(action,t){if(standaloneTerminal()){if(action==='editor')return false;if(action==='browse')return !!root.NetworkToolkitTerminalSFTP?.available?.(t?.entry);}
+function visible(action,t){if(standaloneTerminal()){if(action==='editor')return false;if(action==='browse')return !!root.NetworkToolkitTerminalSFTP?.available?.(t?.entry)&&root.NetworkToolkitTerminalSFTP?.offered?.(t?.entry)!==false;}
  return !['run-as-admin','convert-admin'].includes(action)||adminCandidate(t?.entry);}
 function adminConfig(entry){return safeTerminalConfig({...safeTerminalConfig(entry.config||{type:entry.info.type}),type:entry.info.type,runAsAdministrator:true});}
 function enabled(action,t){if(!valid(t))return false;const entry=t.entry,owned=entry&&terminalOwnerCanMutate(entry)&&!entry.transferBusy;
@@ -216,7 +216,7 @@ async function run(action,t){if(!enabled(action,t))return;const entry=t.entry;cl
  case'send-editor':await root.NetworkToolkitTerminalSendEditor?.open(entry);break;
  case'scroll-top':activate(entry);NetworkToolkitTerminalExtras.scrollTop(entry);break;case'scroll-bottom':activate(entry);NetworkToolkitTerminalExtras.scrollBottom(entry);break;
  case'search':activate(entry);showTerminalSearch();break;
- case'clear':NetworkToolkitTerminalExtras.clear(entry);entry.xterm.clear();entry.outputRevision=(entry.outputRevision||0)+1;break;
+ case'clear':NetworkToolkitTerminalExtras.clearScrollback(entry);break;
  case'export':exportTerminalTranscript(entry);break;
  case'save-connection':root.NetworkToolkitSessionSidebar?.save(entry);break;
  case'rename':pendingRename=t;openModal('Rename terminal tab','<form id="terminalTabRenameForm" data-terminal-id="'+esc(t.id)+'"><div class="field"><label for="terminalTabName">Tab name</label><input id="terminalTabName" maxlength="100" value="'+esc(entry?.info.label||t.draft?.label||'Terminal')+'" required autocomplete="off"></div></form>','<button class="btn ghost" data-action="close-modal">Cancel</button><button class="btn primary" type="submit" form="terminalTabRenameForm">Rename</button>'+(['ssh','telnet'].includes(entry?.info.type)?'<button class="btn ghost" type="button" data-terminal-clear-name>Use device name / IP</button>':''),true);break;

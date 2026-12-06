@@ -10,6 +10,7 @@ import json
 import os
 import re
 import runpy
+import shlex
 import struct
 import subprocess
 import sys
@@ -21,6 +22,10 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 VERSION_PATTERN = r'(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)'
 STABLE_EXE = 'Network_Toolkit.exe'
+# The main repository, under its current owner and the organization it moves
+# to (GitHub keeps the name and redirects the old owner). Any other owner or
+# fork is refused.
+MAIN_REPOSITORIES = ('TechSavage1989/network-toolkit', 'TechSavageWorks/network-toolkit')
 FIRST_WINDOWS_SETUP = (1, 21, 35)
 # The separate Text Editor and Terminal programs (docs/SEPARATE_EXECUTABLES.md)
 # ship inside the portable ZIP, the Update ZIP and Setup, never as assets of
@@ -201,8 +206,8 @@ def prepare_request(path, default_branch):
     require(os.environ.get('GITHUB_EVENT_NAME') == 'push' and
             os.environ.get('GITHUB_REF') == 'refs/heads/release-revision-v1.17.63',
             'One-time revision request is restricted to its exact branch')
-    require(os.environ.get('GITHUB_REPOSITORY') == 'TechSavage1989/network-toolkit',
-            'One-time revision is restricted to the main repository')
+    repository = os.environ.get('GITHUB_REPOSITORY')
+    require(repository in MAIN_REPOSITORIES, 'One-time revision is restricted to the main repository')
     request_commit = git('rev-parse', 'HEAD')
     require(request_commit == os.environ.get('GITHUB_SHA'), 'Request checkout differs from triggering commit')
     request = json.loads(Path(path).read_text())
@@ -212,7 +217,7 @@ def prepare_request(path, default_branch):
             request['old_manifest'] == '513dbd928837fe23785cf89a0bcbdb3d94613d7b759efcd0884459fc4116225f',
             'One-time revision differs from the authorized original release')
     require(re.fullmatch(r'[0-9a-f]{40}', request['new_commit']), 'Invalid new source commit')
-    head = gh_json('repos/TechSavage1989/network-toolkit/git/ref/heads/main')['object']['sha']
+    head = gh_json(f'repos/{repository}/git/ref/heads/main')['object']['sha']
     require(head == request['new_commit'], 'Revision source is no longer main')
     subprocess.run(['git', 'merge-base', '--is-ancestor', head, 'HEAD'], cwd=ROOT, check=True)
     require(git('diff', '--name-only', head, 'HEAD') == '.github/revision-request.json',
@@ -259,7 +264,40 @@ def windows_version_words(current):
     return major << 16 | minor, patch << 16
 
 
-def package_windows_setup(exe, current, output, programs=None):
+def signer_from_command(command):
+    """Turn a --sign command into a callable that signs a file in place.
+
+    The command is run as `<command> <path>`; a non-zero exit stops the release.
+    Signing (Authenticode) appends an attribute-certificate overlay to the PE,
+    so it never changes the MZ/PE headers or version resource the checks read.
+    """
+    if not command:
+        return None
+    argv = shlex.split(command)
+
+    def sign(path):
+        subprocess.run([*argv, str(Path(path).resolve())], check=True, cwd=ROOT)
+
+    return sign
+
+
+# Microsoft's WebView2 online installer (the Evergreen Bootstrapper) that Setup
+# carries and runs silently where the runtime is missing (Windows Server never
+# has it; windows.nsi, WEBVIEW2_BOOTSTRAPPER). The release workflow downloads
+# it from Microsoft's fixed link and checks its Microsoft signature first;
+# `package --sign` refuses to build Setup without it.
+WEBVIEW2_BOOTSTRAPPER = None
+WEBVIEW2_BOOTSTRAPPER_LIMIT = 16 * 1024 * 1024
+
+
+def check_webview2_bootstrapper(path):
+    data = Path(path).read_bytes()
+    require(data[:2] == b'MZ' and 0 < len(data) <= WEBVIEW2_BOOTSTRAPPER_LIMIT,
+            'The WebView2 bootstrapper must be a Windows program of at most 16 MiB')
+    return Path(path).resolve()
+
+
+def package_windows_setup(exe, current, output, programs=None, sign=None):
     setup = output / windows_setup_name(current)
     temporary = setup.with_name(setup.name + '.building')
     option = '/' if os.name == 'nt' else '-'
@@ -269,7 +307,10 @@ def package_windows_setup(exe, current, output, programs=None):
         subprocess.run(['makensis', option + 'WX', f'{option}DAPP_VERSION={current}', f'{option}DAPP_EXE={exe.resolve()}',
                         f'{option}DEDITOR_EXE={programs[EDITOR_EXE].resolve()}', f'{option}DTERMINAL_EXE={programs[TERMINAL_EXE].resolve()}',
                         f'{option}DSETUP_EXE={temporary.resolve()}', f'{option}DAPP_ICON={ROOT / "assets/Network_Toolkit_Icon.ico"}',
+                        *([f'{option}DWEBVIEW2_BOOTSTRAPPER={check_webview2_bootstrapper(WEBVIEW2_BOOTSTRAPPER)}'] if WEBVIEW2_BOOTSTRAPPER else []),
                         str(ROOT / 'scripts/installer/windows.nsi')], check=True, cwd=ROOT)
+        if sign:
+            sign(temporary)
         check_windows_setup(temporary.read_bytes(), current)
         os.replace(temporary, setup)
     finally:
@@ -310,7 +351,7 @@ def sums(items):
     return ''.join(f'{sha(data)}  {name}\n' for name, data in sorted(items.items())).encode()
 
 
-def package(exe, output, tag, allow_untracked, linux=None, programs=None):
+def package(exe, output, tag, allow_untracked, linux=None, programs=None, sign=None):
     current = validate(tag)
     linux = linux or {}
     require(set(linux) == {arch for arch, _ in LINUX_ARCHES}, 'Provide the Linux x86_64 and aarch64 executables')
@@ -319,6 +360,14 @@ def package(exe, output, tag, allow_untracked, linux=None, programs=None):
     require(set(programs) == (set(SEPARATE_PROGRAMS) if separate else set()),
             'Provide the separate Text Editor and Terminal programs')
     output.mkdir(parents=True, exist_ok=True)
+    # Sign the Windows programs in place first, so every artifact built below
+    # (the standalone exe, Portable ZIP, Update ZIP and Setup payload) carries
+    # the signed bytes and the final SHA256SUMS covers them. The Linux programs
+    # are not Authenticode-signed. Setup is signed after NSIS builds it, below.
+    if sign:
+        sign(exe)
+        for path in programs.values():
+            sign(path)
     binary = exe.read_bytes()
     check_exe(binary, current)
     program_bytes = {name: path.read_bytes() for name, path in programs.items()}
@@ -355,7 +404,7 @@ def package(exe, output, tag, allow_untracked, linux=None, programs=None):
     update_archive = package_public_update.package(exe, output, write_manifest=False, programs=programs or None)
     packages = [output / STABLE_EXE, archive, update_archive]
     if has_windows_setup(current):
-        packages.append(package_windows_setup(exe, current, output, programs) if separate else package_windows_setup_legacy(exe, current, output))
+        packages.append(package_windows_setup(exe, current, output, programs, sign) if separate else package_windows_setup_legacy(exe, current, output))
     packages.extend(package_linux(linux[arch].read_bytes(), current, arch, machine, output) for arch, machine in LINUX_ARCHES)
     atomic_write(output / 'SHA256SUMS', sums({path.name: path.read_bytes() for path in packages}))
     verify(output, tag)
@@ -519,6 +568,8 @@ def main():
                 command.add_argument('--linux-' + arch.replace('_', '-'), type=Path, required=True, dest='linux_' + arch,
                                      help=f'Linux {arch} executable')
             command.add_argument('--allow-untracked-source', action='store_true', help='Explicit local setup/testing only')
+            command.add_argument('--sign', default='', help='Command that signs a Windows PE file in place: run as "<command> <path>" on each program and on Setup')
+            command.add_argument('--webview2-bootstrapper', type=Path, help="Microsoft's signed WebView2 online installer for Setup to carry (required with --sign)")
         if name == 'publish':
             command.add_argument('--repo', required=True)
     args = parser.parse_args()
@@ -531,8 +582,12 @@ def main():
             prepare(args.tag, args.default_branch, args.revision, args.expected_old_commit, args.expected_old_manifest, args.expected_new_commit)
     elif args.command == 'package':
         programs = {name: path for name, path in ((EDITOR_EXE, args.editor_exe), (TERMINAL_EXE, args.terminal_exe)) if path}
+        global WEBVIEW2_BOOTSTRAPPER
+        require(bool(args.webview2_bootstrapper) or not args.sign, 'A signed release Setup must carry the WebView2 bootstrapper: pass --webview2-bootstrapper')
+        WEBVIEW2_BOOTSTRAPPER = check_webview2_bootstrapper(args.webview2_bootstrapper) if args.webview2_bootstrapper else None
         package(args.exe, args.output_dir.resolve(), args.tag, args.allow_untracked_source,
-                {arch: getattr(args, 'linux_' + arch) for arch, _ in LINUX_ARCHES}, programs)
+                {arch: getattr(args, 'linux_' + arch) for arch, _ in LINUX_ARCHES}, programs,
+                signer_from_command(args.sign))
     elif args.command == 'verify':
         print('Verified ' + verify(args.output_dir.resolve(), args.tag))
     else:

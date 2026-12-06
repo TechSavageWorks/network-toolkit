@@ -689,3 +689,67 @@ func TestEngineOwnsPagerUntilTargetFinishes(t *testing.T) {
 		t.Fatal("finished target retained pager ownership")
 	}
 }
+
+// Owner report on v1.21.114: a ProCurve 8212 macro capture read
+// "-- MORE --, next page: Space, next line: Enter, quit: Control-Cip
+// directed-broadcast". The pager prompt and the text after it must be lines
+// of their own, the next line keeping its leading spaces, and nothing adds
+// blank lines where the device was already at the start of a line.
+func TestAnsiDecoderKeepsLineStartsOfPagerErasure(t *testing.T) {
+	procurve := "-- MORE --, next page: Space, next line: Enter, quit: Control-C"
+	cases := []struct{ name, in, want string }{
+		{"procurve position", "ip default-gateway 172.16.1.1\r\n\x1b[37;1H" + procurve + "\x1b[37;1H\x1b[2Kip directed-broadcast\r\n",
+			"ip default-gateway 172.16.1.1\r\n" + procurve + "\rip directed-broadcast\r\n"},
+		{"procurve indented", procurve + "\x1b[37;1H\x1b[2K   exit\r\n", procurve + "\r   exit\r\n"},
+		{"procurve prompt", procurve + "\x1b[37;1H\x1b[2KBarnstable-Core-8212# ", procurve + "\rBarnstable-Core-8212# "},
+		{"row then column", procurve + "\x1b[40d\x1b[1G\x1b[2K  B7       100/1000T\r\n", procurve + "\r  B7       100/1000T\r\n"},
+		{"bare home", "abc\x1b[Hdef", "abc\rdef"},
+		{"no blank lines", "line one\r\n\x1b[37;1H\x1b[2Kline two\r\n\x1b[37;1H", "line one\r\nline two\r\n"},
+		{"other column dropped", "switch# \x1b[37;23Hsh run", "switch# sh run"},
+		{"private ignored", "text\x1b[?25htext", "texttext"},
+		{"cisco backspaces", " --More-- \b\b\b\b\b\b\b\b\b\b          \b\b\b\b\b\b\b\b\b\binterface Gi0/2\r\n",
+			" --More-- \r          \rinterface Gi0/2\r\n"},
+		{"backspace mid line", "sh rn\b\bun", "sh rnun"},
+		{"unicode columns", "红色\b\bnext", "红色\rnext"},
+		{"prompt then home", "Barnstable-Core-8212# \x1b[24;1H", "Barnstable-Core-8212# "},
+		{"prompt then home then column", "switch# \x1b[24;1H\x1b[24;9H", "switch# "},
+		{"home then column then text", "abc\x1b[5;1H\x1b[5;4Hdef", "abcdef"},
+		{"backspaced to the start, nothing after", "abc\b\b\b", "abc"},
+	}
+	for _, c := range cases {
+		var d ansiDecoder
+		got := ""
+		for i := 0; i < len(c.in); i++ { // byte by byte: sequences split anywhere
+			got += d.decode([]byte{c.in[i]})
+		}
+		if got != c.want {
+			t.Errorf("%s: decode %q, want %q", c.name, got, c.want)
+		}
+		var whole ansiDecoder
+		if got := whole.decode([]byte(c.in)); got != c.want {
+			t.Errorf("%s (one read): decode %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// TestEngineProCurvePromptBeforeAHomePositionCompletesEachStep: ProCurve
+// draws its prompt and then moves the cursor to column 1 of the prompt row;
+// the run must see the prompt and go on to the next command (owner report on
+// v1.21.117: only the first command ran, then the step timed out).
+func TestEngineProCurvePromptBeforeAHomePositionCompletesEachStep(t *testing.T) {
+	e, b := engineFixture(t, "a")
+	def := definition("show clock", "show users")
+	def.TimeoutMs = 3000
+	b.onWrite = func(w written) {
+		go b.emit(w.id, "\r\n10:00\r\n\x1b[24;1H\x1b[2KBarnstable-Core-8212# \x1b[24;1H\x1b[24;23H")
+	}
+	run, err := e.Start(StartRequest{Macro: def, Targets: refs("a")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	awaitWrite(t, b, "a", "show clock\r")
+	awaitWrite(t, b, "a", "show users\r")
+	if result := awaitRun(t, e, run.ID, finished); result.State != "completed" {
+		t.Fatal(result)
+	}
+}

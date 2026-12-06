@@ -14,7 +14,7 @@ function harness(options={}){
   calls.push([path,method,body&&{...body}]);
   if(path.startsWith('/explorer-transfer'))return options.nativeResponse?options.nativeResponse(path,method,body):{id:'a'.repeat(32),state:'ready'};
   if(path==='/remote-browser'){
-   if(body.action==='probe'){if(options.unsupported)throw new Error('SFTP subsystem disabled');return {supported:true,readOnly:options.readOnly};}
+   if(body.action==='probe'){if(options.unsupported)throw new Error('SFTP subsystem disabled');if(options.noSftp)return {supported:false};return {supported:true,readOnly:options.readOnly};}
    if(body.action==='list')return {path:body.path,entries:[{name:'startup.cfg',path:'./startup.cfg',directory:false,size:37},{name:'configs',path:'./configs',directory:true,size:0}]};
    if(body.action==='preview')return {content:'hostname switch-1\n'};
    return {summary:'ok'};
@@ -36,25 +36,48 @@ function harness(options={}){
  return {api:root.NetworkToolkitTerminalSFTP,root,document,entry,calls,notes,state,timers,pointer,emit,selected:e=>{selected=e;},revision:()=>{revision++;}};
 }
 async function ready(options={}){const h=harness(options);h.panel=h.document.getElementById('terminalSidebarSFTP');h.api.sync(h.entry);await settle();h.api.render(h.panel,h.entry);await settle();h.row=h.panel.querySelector('[data-tsftp-item="./startup.cfg"]');h.folder=h.panel.querySelector('[data-tsftp-item="./configs"]');for(const row of [h.row,h.folder]){row.draggable=true;row.setPointerCapture=()=>{};row.hasPointerCapture=()=>true;row.releasePointerCapture=()=>{};}return h;}
-test('dynamic SFTP tab probes only the authenticated current SSH session, without asking for credentials or listing files',async()=>{
+test('SFTP is checked only when the Files tab is opened, on the authenticated current SSH session, without asking for credentials',async()=>{
  const h=harness(),p=h.document.getElementById('terminalSidebarSFTP');
- assert.equal(h.api.sync(h.entry),false);
+ assert.equal(h.api.sync(h.entry),true);
  await settle();assert.equal(h.api.available(h.entry),true);
- assert.equal(h.calls.length,1);assert.deepEqual(h.calls[0],[ '/remote-browser','POST',{protocol:'ssh',action:'probe',sessionId:'ssh-one'} ]);
- h.api.render(p,h.entry);await settle();
+ // Connecting opens no second channel: some switches drop the connection.
+ assert.equal(h.calls.length,0);
+ h.api.render(p,h.entry);
+ assert.deepEqual(h.calls[0],[ '/remote-browser','POST',{protocol:'ssh',action:'probe',sessionId:'ssh-one'} ]);
+ assert(p.textContent.includes('Checking'));
+ await settle();
+ assert.equal(h.calls.filter(x=>x[2]?.action==='probe').length,1);
  assert.equal(h.calls.filter(x=>x[2]?.action==='list').length,1);
  assert.equal(p.dataset.tsftpSession,'ssh-one');
  assert(p.textContent.includes('startup.cfg'));assert(p.textContent.includes('configs'));
  const originalRow=p.querySelector('[data-tsftp-item="./startup.cfg"]');h.api.render(p,h.entry);assert.equal(p.querySelector('[data-tsftp-item="./startup.cfg"]'),originalRow,'refreshing the panel must retain focused file row elements');
+ assert.equal(h.calls.filter(x=>x[2]?.action==='probe').length,1,'the check runs once per session');
  assert.equal(h.calls.every(x=>!('password' in x[2]||'username' in x[2]||'privateKey' in x[2])),true);
 });
 test('unsupported SSH or non-SSH sessions never expose SFTP browser tools',async()=>{
  const h=harness({unsupported:true}),panel=h.document.getElementById('terminalSidebarSFTP');
- assert.equal(h.api.sync(h.entry),false);await settle();
- assert.equal(h.api.available(h.entry),false);h.api.render(panel,h.entry);
- assert.equal(panel.textContent,'');assert.equal(h.calls.length,1);
- h.entry.info.type='telnet';assert.equal(h.api.sync(h.entry),false);
+ assert.equal(h.api.sync(h.entry),true);await settle();assert.equal(h.calls.length,0);
+ h.api.render(panel,h.entry);await settle();
+ assert(panel.textContent.includes('does not offer SFTP'));assert.equal(panel.querySelector('[data-tsftp]'),null);assert.equal(panel.querySelector('[data-tsftp-list]'),null);
+ h.api.render(panel,h.entry);await settle();assert.equal(h.calls.length,1,'a failed check is not repeated');
+ await assert.rejects(h.api.request('ssh-one','list',{path:'.'}));
+ h.entry.info.type='telnet';assert.equal(h.api.sync(h.entry),false);assert.equal(h.api.available(h.entry),false);
  h.entry.info.type='ssh';h.entry.info.state='closed';assert.equal(h.api.available(h.entry),false);
+});
+test('a device that answers it has no SFTP loses its SFTP tab and is not asked again',async()=>{
+ const h=harness({noSftp:true}),panel=h.document.getElementById('terminalSidebarSFTP');
+ h.api.sync(h.entry);assert.equal(h.api.offered(h.entry),true,'not checked yet: the tab is offered');
+ h.api.render(panel,h.entry);await settle();
+ assert(panel.textContent.includes('does not offer SFTP'));
+ assert.equal(h.api.available(h.entry),true);assert.equal(h.api.offered(h.entry),false);
+ // Another session to the same device starts without SFTP and opens no channel.
+ const again={info:{...h.entry.info,id:'ssh-two'}};h.selected(again);
+ assert.equal(h.api.sync(again),true);assert.equal(h.api.offered(again),false);
+ h.api.render(panel,again);await settle();
+ assert.equal(h.calls.filter(x=>x[2]?.action==='probe').length,1);
+ // Another device is still asked; a failed check (not an answer) is not remembered.
+ const other={info:{...h.entry.info,id:'ssh-three',host:'192.0.2.22'}};h.selected(other);
+ h.api.sync(other);assert.equal(h.api.offered(other),true);
 });
 test('SFTP file operations use a separate subsystem channel and keep the terminal connected',async()=>{
  const h=harness(),panel=h.document.getElementById('terminalSidebarSFTP');
@@ -73,7 +96,7 @@ test('SFTP sidebar follows the selected SSH session and invalidates disconnected
  const h=harness(),panel=h.document.getElementById('terminalSidebarSFTP');
  h.api.sync(h.entry);await settle();h.api.render(panel,h.entry);await settle();
  const other={info:{id:'ssh-two',type:'ssh',state:'connected',host:'192.0.2.32',port:2222,username:'operator'}};
- h.selected(other);assert.equal(h.api.sync(other),false);await settle();
+ h.selected(other);assert.equal(h.api.sync(other),true);await settle();
  assert.equal(h.api.available(other),true);h.api.render(panel,other);await settle();assert.equal(panel.dataset.tsftpSession,'ssh-two');
  other.info.state='closed';assert.equal(h.api.available(other),false);h.api.render(panel,other);
  assert.equal(panel.textContent,'');
@@ -84,6 +107,32 @@ test('SFTP sidebar follows the selected SSH session and invalidates disconnected
 test('sidebar editor carries only its captured terminal ownership binding',async()=>{
  const h=harness(),opened=[];h.root.NetworkToolkitFileEditor={open:async value=>opened.push(value)};const panel=h.document.getElementById('terminalSidebarSFTP');h.api.sync(h.entry);await settle();h.api.render(panel,h.entry);await settle();h.document.emit('click',panel.querySelector('[data-tsftp-item="./startup.cfg"]'));await h.api.editor();assert.equal(opened.length,1);
  assert.deepEqual(JSON.parse(JSON.stringify(opened[0].binding)),{kind:'terminal',sessionId:'ssh-one',revision:1});h.revision();assert.equal(opened[0].binding.revision,1,'A later ownership epoch must not silently retarget the captured descriptor');assert.equal(Object.hasOwn(opened[0].binding,'host'),false);assert.equal(Object.hasOwn(opened[0].binding,'password'),false);
+});
+
+test('new terminal text files wait for the app dialog and reject changed session ownership or folders',async()=>{
+ for(const change of ['cancel','revision','connection','folder','accept']){
+  const h=await ready(),opened=[],questions=[];
+  h.root.NetworkToolkitDialogs={prompt:options=>new Promise(resolve=>questions.push({options,resolve}))};
+  h.root.prompt=()=>{throw Error('Native prompt must not be used');};h.root.NetworkToolkitFileEditor={open:async value=>opened.push(value)};
+  const pending=h.api.editor(true);assert.equal(questions.length,1);assert.equal(opened.length,0);
+  if(change==='revision')h.revision();if(change==='connection')h.selected(null);if(change==='folder')await h.api.load(h.entry.info.id,'/different');
+  questions[0].resolve(change==='cancel'?null:'new.cfg');await pending;
+  assert.equal(opened.length,change==='accept'?1:0,change);
+  if(change==='accept')assert.deepEqual(JSON.parse(JSON.stringify({path:opened[0].path,create:opened[0].create,binding:opened[0].binding})),{path:'./new.cfg',create:true,binding:{kind:'terminal',sessionId:'ssh-one',revision:1}});
+ }
+});
+
+test('terminal permission dialogs cannot change a different session or selection after approval',async()=>{
+ for(const change of ['cancel','revision','connection','folder','selection','invalid','accept']){
+  const h=await ready(),questions=[];h.root.NetworkToolkitDialogs={prompt:options=>new Promise(resolve=>questions.push({options,resolve}))};h.root.prompt=()=>{throw Error('Native prompt must not be used');};
+  h.document.emit('contextmenu',h.row,{clientX:40,clientY:60});h.document.emit('click',h.document.querySelector('[data-tsftp-menu="permissions"]'));
+  assert.equal(questions.length,1);assert.equal(h.calls.some(call=>call[2]?.action==='chmod'),false);
+  if(change==='revision')h.revision();if(change==='connection')h.selected(null);if(change==='folder')await h.api.load(h.entry.info.id,'/different');
+  if(change==='selection')h.document.emit('click',h.panel.querySelector('[data-tsftp-item="./configs"]'));
+  questions[0].resolve(change==='cancel'?null:change==='invalid'?'9999':'0600');await settle();
+  const calls=h.calls.filter(call=>call[2]?.action==='chmod');assert.equal(calls.length,change==='accept'?1:0,change);
+  if(change==='accept')assert.deepEqual(calls[0],['/remote-browser','POST',{protocol:'ssh',sessionId:'ssh-one',action:'chmod',path:'./startup.cfg',permissions:'0600'}]);
+ }
 });
 
 test('terminal file and folder native snapshots carry only the exact owned session revision and path',async()=>{

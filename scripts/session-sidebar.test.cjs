@@ -6,7 +6,7 @@ const source=fs.readFileSync(require.resolve('../web/assets/session-sidebar.js')
 function harness(options={}){
  const document=makeDocument('<div id="terminalWorkspace"><div id="terminalWindowRequests"></div><section class="terminal-panel"><div id="terminalCommandBar"></div><div id="existingConsole">Retained transcript</div></section></div><div id="testModal"></div>');document.body=document;
  const calls=[],rootListeners=new Map(),state={terminalProfiles:[],terminalRecent:[],terminalSessionConfirmDelete:true};let serial=0;
- const c={document,state,console,Date,Math,Set,Map,JSON,Number,String,innerWidth:1400,innerHeight:900,CSS:{escape:String},addEventListener(){},esc:value=>String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;'),icon:()=>'<svg></svg>',terminalProtocolLabel:item=>item.type.toUpperCase(),terminalProfileID:'',terminalConnectBusy:false,terminalWorkspaceTransferBusy:false,terminalDetachedReady:true,terminalDetachedReturning:false,DETACHED_TERMINAL:false,DETACHED_WORKSPACE:false,online:true,OFFLINE:false,terminalAssetsReady:()=>true,terminalSessions:new Map(),terminalDestination:()=>({pane:0,panes:['','','','']}),terminalOwnerCanMutate:entry=>!entry.unowned,terminalReconnectAllowed:entry=>['connected','closed','error'].includes(entry.info.state),saveState:()=>calls.push(['save-state']),renderTerminalProfiles(){},renderTerminalChrome(){},renderTerminalViewControls(){},scheduleTerminalFit(){},startTerminalFeed(){},receiveTerminalViewState(){},placeConnectedTerminal:entry=>{calls.push(['place',entry.info.id]);return 0;},navigate:page=>calls.push(['navigate',page]),selectTerminal:id=>calls.push(['select',id]),reconnectTerminal:async entry=>{calls.push(['reconnect',entry.info.id]);entry.info.state='connected';},toast:(...args)=>calls.push(['toast',...args]),openTerminalConnect:(...args)=>calls.push(['edit',...args]),NetworkToolkitTerminalInteraction:{copyValue:async value=>calls.push(['copy',value])},NetworkToolkitCredentials:{prepare:async config=>{calls.push(['credential',config.credentialId]);return {credentialId:config.credentialId,username:config.username,authMethod:'password'};}},openModal:(title,body,footer)=>{calls.push(['modal',title]);document.getElementById('testModal').innerHTML=body+footer;},closeModal:()=>{document.getElementById('testModal').innerHTML='';},api:async (path,method,body)=>{calls.push(['request',path,method,JSON.parse(JSON.stringify(body))]);return {session:{id:'created-'+(++serial),state:'connecting',type:body.type,host:body.host,port:body.port,username:body.username}};},upsertTerminalSession:info=>{const entry={info,config:{}};c.terminalSessions.set(info.id,entry);return entry;}};
+ const c={document,state,console,Date,Math,Set,Map,JSON,Number,String,innerWidth:1400,innerHeight:900,CSS:{escape:String},addEventListener(){},esc:value=>String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;'),icon:()=>'<svg></svg>',terminalProtocolLabel:item=>item.type.toUpperCase(),terminalProfileID:'',terminalConnectBusy:false,terminalWorkspaceTransferBusy:false,terminalDetachedReady:true,terminalDetachedReturning:false,DETACHED_TERMINAL:false,DETACHED_WORKSPACE:false,online:true,OFFLINE:false,terminalAssetsReady:()=>true,terminalSessions:new Map(),terminalDestination:()=>({pane:0,panes:['','','','']}),terminalConnectDimensions:()=>null,terminalOwnerCanMutate:entry=>!entry.unowned,terminalReconnectAllowed:entry=>['connected','closed','error'].includes(entry.info.state),saveState:()=>calls.push(['save-state']),renderTerminalProfiles(){},renderTerminalChrome(){},renderTerminalViewControls(){},scheduleTerminalFit(){},startTerminalFeed(){},receiveTerminalViewState(){},placeConnectedTerminal:entry=>{calls.push(['place',entry.info.id]);return 0;},navigate:page=>calls.push(['navigate',page]),selectTerminal:id=>calls.push(['select',id]),reconnectTerminal:async entry=>{calls.push(['reconnect',entry.info.id]);entry.info.state='connected';},toast:(...args)=>calls.push(['toast',...args]),openTerminalConnect:(...args)=>calls.push(['edit',...args]),NetworkToolkitTerminalInteraction:{copyValue:async value=>calls.push(['copy',value])},NetworkToolkitCredentials:{prepare:async config=>{calls.push(['credential',config.credentialId]);return {credentialId:config.credentialId,username:config.username,authMethod:'password'};}},openModal:(title,body,footer)=>{calls.push(['modal',title]);document.getElementById('testModal').innerHTML=body+footer;},closeModal:()=>{document.getElementById('testModal').innerHTML='';},api:async (path,method,body)=>{calls.push(['request',path,method,JSON.parse(JSON.stringify(body))]);return {session:{id:'created-'+(++serial),state:'connecting',type:body.type,host:body.host,port:body.port,username:body.username}};},upsertTerminalSession:info=>{const entry={info,config:{}};c.terminalSessions.set(info.id,entry);return entry;}};
  c.addEventListener=(type,fn)=>{const listeners=rootListeners.get(type)||new Set();listeners.add(fn);rootListeners.set(type,listeners);};c.removeEventListener=(type,fn)=>rootListeners.get(type)?.delete(fn);
  document.dispatchEvent=event=>{calls.push(['sidebar-change',event.detail]);document.emit(event.type,document,{detail:event.detail});return true;};
  c.CustomEvent=class{constructor(type,options){this.type=type;this.detail=options.detail;}};
@@ -47,6 +47,20 @@ test('a stale folder dialog cannot overwrite an edited or deleted saved connecti
  h.document.emit('click',h.document.querySelector('[data-session-folder]'));h.document.getElementById('sessionLibraryMoveFolder').value='Branch';h.state.terminalProfiles[0].host='changed.test';h.document.emit('submit',h.document.getElementById('sessionLibraryFolderForm'));
  assert.equal(h.state.terminalProfiles[0].folder,'MDF');assert(h.calls.some(call=>call[0]==='toast'&&call[1].includes('session changed')));
  h.api.render();h.document.emit('click',h.document.querySelector('[data-session-folder]'));h.state.terminalProfiles=[];h.document.emit('submit',h.document.getElementById('sessionLibraryFolderForm'));assert.equal(h.state.terminalProfiles.length,0);
+});
+
+test('FTP sidebar removal waits for app confirmation and preserves the captured record identity',async()=>{
+ for(const kind of ['saved','recent'])for(const change of ['cancel','changed','removed','retargeted']){
+  const h=harness(),questions=[],group=kind==='saved'?'ftpProfiles':'ftpRecent';h.state[group]=[{id:'one',name:'One',host:'one.test',port:21,username:'operator'},{id:'two',name:'Two',host:'two.test',port:21,username:'operator'}];
+  h.c.NetworkToolkitDialogs={confirm:options=>new Promise(resolve=>questions.push({options,resolve}))};h.c.confirm=()=>{throw Error('Native confirm must not be used');};h.api.render();
+  const row=h.document.querySelector('[data-transfer-session-kind="'+kind+'"][data-transfer-session-id="one"]');assert(row);
+  h.document.emit('click',row.querySelector('[data-transfer-session-remove]'));assert.equal(questions.length,1);assert.equal(h.calls.some(call=>call[0]==='save-state'),false);
+  if(change==='changed')h.state[group][0].host='changed.test';if(change==='removed')h.state[group]=h.state[group].filter(item=>item.id!=='one');
+  if(change==='retargeted'){row.dataset.transferSessionId='two';row.dataset.transferSessionKind=kind==='saved'?'recent':'saved';}
+  questions[0].resolve(change!=='cancel');await settle();
+  assert.equal(h.calls.filter(call=>call[0]==='save-state').length,change==='retargeted'?1:0,kind+' '+change);
+  assert.equal(h.state[group].some(item=>item.id==='two'),true);if(change==='retargeted')assert.equal(h.state[group].some(item=>item.id==='one'),false);
+ }
 });
 test('duplicate inherits its folder and saving a recent connection can create a folder',async()=>{
  const h=harness();h.state.terminalProfiles=[stored('a',{folder:'MDF'})];h.api.render();await h.api.run('duplicate',h.api.token('saved','a'));
@@ -162,8 +176,9 @@ test('a restricted detached pane keeps Macros available while session tabs stay 
 });
 test('double click opens a saved SSH session with its protected credential without a connection form',async()=>{
  const h=harness();h.state.terminalProfiles=[stored()];h.api.render();
+ h.c.terminalConnectDimensions=(config,destination)=>{assert.equal(config.host,'192.0.2.10');assert.equal(destination.pane,0);return {cols:114,rows:31};};
  const button=h.document.querySelector('[data-session-entry]');h.document.emit('dblclick',button);await settle();
- const request=h.calls.find(call=>call[0]==='request');assert(request);assert.equal(request[1],'/terminals');assert.equal(request[3].host,'192.0.2.10');assert.equal(request[3].port,2222);assert.equal(request[3].credentialId,'vault-reference');assert.equal(Object.hasOwn(request[3],'password'),false);assert.equal(request[3].profileId,'saved-one');assert.equal([...h.c.terminalSessions.values()][0].macroStartupPending.reconnected,false);
+ const request=h.calls.find(call=>call[0]==='request');assert(request);assert.equal(request[1],'/terminals');assert.equal(request[3].host,'192.0.2.10');assert.equal(request[3].port,2222);assert.equal(request[3].credentialId,'vault-reference');assert.equal(Object.hasOwn(request[3],'password'),false);assert.equal(request[3].profileId,'saved-one');assert.equal(request[3].cols,114);assert.equal(request[3].rows,31);assert.equal([...h.c.terminalSessions.values()][0].macroStartupPending.reconnected,false);
  assert(!h.calls.some(call=>call[0]==='edit'||call[0]==='modal'));assert.equal(h.state.terminalRecent.length,1);assert.equal(h.state.terminalRecent[0].credentialId,'vault-reference');assert(!JSON.stringify(h.state).includes('vault-secret'));assert.equal(h.c.terminalConnectBusy,false);
 });
 test('opening recent sessions selects a live tab or reconnects the same disconnected tab',async()=>{
@@ -230,6 +245,18 @@ test('SFTP file browser sidebar tab appears dynamically for supported active SSH
  entry.info.state='closed';h.api.render();
  assert.equal(tab.hidden,true);assert(panel.hidden);assert.equal(h.api.activeTab(),'saved');
  entry.info.state='connected';entry.info.type='telnet';h.api.render();assert(tab.hidden);
+});
+
+test('a device that offers no SFTP keeps its note while the tab is open, then loses the SFTP tab',()=>{
+ const entry={info:{id:'ssh-one',type:'ssh',state:'connected',host:'192.0.2.10',port:22}};
+ let offered=true;
+ const sftp={sync:()=>true,available:()=>true,offered:()=>offered,render:panel=>{panel.textContent=offered?'files':'This device does not offer SFTP file browsing on this connection.';}};
+ const h=harness({flags:{currentTerminal:()=>entry,NetworkToolkitTerminalSFTP:sftp}}),tab=h.document.getElementById('terminalSidebarTabSFTP'),panel=h.document.getElementById('terminalSidebarSFTP');
+ assert.equal(h.api.activateTab('files'),true);
+ offered=false;h.api.render();
+ assert.equal(tab.hidden,false,'the open tab keeps its note');assert(panel.textContent.includes('does not offer SFTP'));
+ assert.equal(h.api.activateTab('saved'),true);
+ assert.equal(tab.hidden,true);assert.equal(h.api.activateTab('files'),false);
 });
 
 test('removed Setup preferences fall back to Saved without reopening connection settings',()=>{

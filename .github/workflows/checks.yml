@@ -4,17 +4,61 @@ on:
   push:
     branches: ['**']
   pull_request:
+  # Nightly full suite at 07:00 UTC (owner request, 2026-12-06: "quicker
+  # releases with less tests overall").
+  schedule:
+    - cron: '0 7 * * *'
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# A newer commit on a branch or pull request cancels that branch's older
+# Checks run, whether it is queued or running (owner request, 2026-12-05).
+# Push and pull_request runs have separate groups, so the two runs of one
+# commit never cancel each other. Runs on main get a group of their own
+# (the run id) and are never cancelled; tags do not start Checks.
 concurrency:
-  group: checks-${{ github.ref }}
-  cancel-in-progress: true
+  group: checks-${{ github.event_name }}-${{ (github.ref == 'refs/heads/main' && github.run_id) || github.head_ref || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
+# Native windows keep 100% interface size on the hosted 1024x768 screen, where
+# Automatic would zoom out: layout checks compare with older builds at fixed
+# sizes. The automatic size is covered by internal/desktop/ui_scale_test.go.
+env:
+  NETWORK_TOOLKIT_UI_SCALE: '1'
+  # The main window opens the native interface by default (internal/nativeui);
+  # the checks that drive the web interface through WebView2 keep testing it
+  # as the Classic interface. TestNativeMainWindow starts the default.
+  NETWORK_TOOLKIT_WINDOW: webview2
+  # The owner's self-hosted runner can run a job as a different Windows account
+  # from the one that owns its checkout, and Git then refuses the repository
+  # ("dubious ownership"), which fails every `go build` that stamps VCS data.
+  # Trust the checkout for this run only (environment, never a saved setting
+  # on the runner).
+  GIT_CONFIG_COUNT: '1'
+  GIT_CONFIG_KEY_0: safe.directory
+  GIT_CONFIG_VALUE_0: '*'
+
+# Windows jobs run on GitHub's windows-latest unless the repository variable
+# NTK_SERVER2025_JOBS (a JSON list of job names, for example
+# ["windows-terminal"]) names them: then push and workflow_dispatch runs of
+# this repository use the owner's self-hosted runner labelled self-hosted,
+# windows, server2025 (owner request, 2026-12-05). pull_request runs, and so
+# every fork pull request, always stay on GitHub's runners. With the variable
+# unset or empty nothing changes; clear it when that runner is offline, or
+# the listed jobs wait for it.
+#
+# Quick gate (every push and pull request, so every merge and release): check
+# (vet, unit tests, the build and a packaging rehearsal), dependency-security,
+# and windows-browser-window (the real app started on Windows: the native main
+# window and the browser-window fallback). Everything else is the full suite,
+# which runs nightly on main and on any branch through workflow_dispatch
+# (owner request, 2026-12-06: quicker releases with fewer tests per release).
 jobs:
   browser-reliability145:
+    # Full suite: nightly and manual runs only.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -55,7 +99,9 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   native-terminal130:
-    runs-on: windows-latest
+    # Full suite: nightly and manual runs only.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.repository == 'TechSavage1989/network-toolkit' || github.repository == 'TechSavageWorks/network-toolkit') && contains(fromJSON(vars.NTK_SERVER2025_JOBS || '[]'), 'native-terminal130') && fromJSON('["self-hosted","windows","server2025"]') || 'windows-latest' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
@@ -82,6 +128,8 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   browser-terminal130:
+    # Full suite: nightly and manual runs only.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -119,8 +167,39 @@ jobs:
           path: ${{ runner.temp }}/ntk-types130-results
           if-no-files-found: error
           retention-days: 14
+  windows-browser-window:
+    # Quick gate: start the real app on Windows. The native main window opens
+    # (TestNativeMainWindow), and Windows without the WebView2 Runtime (Windows
+    # Server) opens the interface in an Edge or Chrome app window, checked
+    # with a stand-in browser.
+    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.repository == 'TechSavage1989/network-toolkit' || github.repository == 'TechSavageWorks/network-toolkit') && contains(fromJSON(vars.NTK_SERVER2025_JOBS || '[]'), 'windows-browser-window') && fromJSON('["self-hosted","windows","server2025"]') || 'windows-latest' }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Open the interface in a browser window without WebView2
+        env:
+          GOTOOLCHAIN: local
+          NETWORK_TOOLKIT_BROWSER_WINDOW_TEST: '1'
+        run: go test -mod=vendor ./cmd/network-toolkit -run '^TestWindowsBrowserWindow$' -count=1 -timeout=8m -v
+      - name: Start the native main window
+        env:
+          GOTOOLCHAIN: local
+          NETWORK_TOOLKIT_NATIVE_MAIN_TEST: '1'
+        run: go test -mod=vendor ./cmd/network-toolkit -run '^TestNativeMainWindow(Closes)?$|^TestNativeStandaloneEditorCloses$' -count=1 -timeout=8m -v
+      - name: Draw and measure native text (fonts and widths as the Classic page)
+        env:
+          GOTOOLCHAIN: local
+        run: go test -mod=vendor ./internal/nativeui/win32 -count=1 -v
   native-editor128-diagnostic:
-    runs-on: windows-latest
+    # Full suite: nightly and manual runs only.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.repository == 'TechSavage1989/network-toolkit' || github.repository == 'TechSavageWorks/network-toolkit') && contains(fromJSON(vars.NTK_SERVER2025_JOBS || '[]'), 'native-editor128-diagnostic') && fromJSON('["self-hosted","windows","server2025"]') || 'windows-latest' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
@@ -145,7 +224,9 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   native-terminal129:
-    runs-on: windows-latest
+    # Full suite: nightly and manual runs only.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.repository == 'TechSavage1989/network-toolkit' || github.repository == 'TechSavageWorks/network-toolkit') && contains(fromJSON(vars.NTK_SERVER2025_JOBS || '[]'), 'native-terminal129') && fromJSON('["self-hosted","windows","server2025"]') || 'windows-latest' }}
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v7
@@ -174,6 +255,8 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   browser-terminal129:
+    # Full suite: nightly and manual runs only.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -202,7 +285,9 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   native-terminal127:
-    runs-on: windows-latest
+    # Full suite: nightly and manual runs only.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.repository == 'TechSavage1989/network-toolkit' || github.repository == 'TechSavageWorks/network-toolkit') && contains(fromJSON(vars.NTK_SERVER2025_JOBS || '[]'), 'native-terminal127') && fromJSON('["self-hosted","windows","server2025"]') || 'windows-latest' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
@@ -230,6 +315,8 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   browser-terminal127:
+    # Full suite: nightly and manual runs only.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -271,7 +358,23 @@ jobs:
           path: ${{ runner.temp }}/ntk-paced-paste127-results
           if-no-files-found: error
           retention-days: 14
+      - name: Check SSH sign-in notices and saved continuation preferences
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-browser-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-ssh-notices-results
+        run: node scripts/terminal-ssh-notices.browser.cjs
+      - name: Retain SSH notice browser evidence
+        uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: terminal-ssh-notices-checks
+          path: ${{ runner.temp }}/ntk-ssh-notices-results
+          if-no-files-found: error
+          retention-days: 14
   browser-editor112:
+    # Full suite: nightly and manual runs only.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -310,6 +413,9 @@ jobs:
           PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-editor112/node_modules/playwright
           TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-editor112-results/large-editor
         run: go test -mod=vendor ./cmd/network-toolkit -run '^TestEditor(LargeFileBrowser|BrowserStorage)$' -count=1 -v -timeout=8m
+      # ^TestEditorSessionBrowser also runs the other real-engine editor page checks:
+      # any file, Find window, Document Map and List, text tools and the toolbar's
+      # icon and text buttons (scripts/editor-toolbar-icons.browser.cjs).
       - name: Keep and restore Text Editor sessions through the real editor handlers
         if: success() || failure()
         env:
@@ -608,22 +714,36 @@ jobs:
         run: python3 scripts/github_release.py validate
       - name: Test release publication guards
         run: python3 -m unittest discover -s scripts -p '*_test.py' -v
+      # composites and unsafeptr are off: tests use unkeyed Format literals and
+      # the Windows API calls convert uintptr results on purpose.
+      - name: Vet Linux and Windows sources
+        run: |
+          go vet -mod=vendor -composites=false -unsafeptr=false ./cmd/... ./internal/...
+          GOOS=windows go vet -mod=vendor -composites=false -unsafeptr=false ./cmd/... ./internal/...
       - name: Test application and terminal lifecycle
-        run: go test -mod=vendor ./cmd/network-toolkit ./internal/editorbuffer ./internal/terminal ./internal/macros ./internal/desktop ./internal/vaultcrypto ./internal/diag ./internal/deviceinfo ./internal/sharedfile ./internal/platform ./internal/capture
+        run: go test -mod=vendor ./cmd/network-toolkit ./internal/editorbuffer ./internal/terminal ./internal/nativeui/term ./internal/nativeui/terminal ./internal/macros ./internal/desktop ./internal/vaultcrypto ./internal/diag ./internal/deviceinfo ./internal/sharedfile ./internal/platform ./internal/capture
       - name: Check concurrent editor buffers and file ownership
         run: go test -race -mod=vendor ./internal/editorbuffer ./cmd/network-toolkit -run 'TestDiskEditor|TestSnapshot|TestStreamingSearch' -count=1
       - name: Test JavaScript behavior
         run: node --test scripts/*.test.cjs
       - name: Embed Windows icon and version resources
         run: python3 scripts/build_windows_resources.py
+      # A stand-in for Microsoft's WebView2 online installer, so the programs
+      # and Setup carry it as in a release (webview_bootstrapper_embed_windows.go,
+      # windows.nsi). It is not a runnable program: should a runner ever lack the
+      # runtime, both install paths fail to start it and say so.
+      - name: Make a stand-in for the WebView2 online installer
+        run: mkdir -p build && { printf 'MZ'; head -c 4094 /dev/zero; } > build/webview2-bootstrapper-standin.exe
       - name: Build Windows x64 GUI application and Linux x86_64/aarch64 programs
+        env:
+          NTK_WEBVIEW2_BOOTSTRAPPER: build/webview2-bootstrapper-standin.exe
         run: sh ./build.sh
       - name: Install the Windows setup compiler
         run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends nsis
       - name: Rehearse release packaging (Windows assets and Linux archives)
         run: |
           REVIEW_VERSION=$(node -p "require('./package.json').version")
-          python3 scripts/github_release.py package --tag "v${REVIEW_VERSION}" --exe build/Network_Toolkit.exe --editor-exe build/Network_Toolkit_TextEditor.exe --terminal-exe build/Network_Toolkit_Terminal.exe --linux-x86-64 build/linux-amd64/network-toolkit --linux-aarch64 build/linux-arm64/network-toolkit
+          python3 scripts/github_release.py package --tag "v${REVIEW_VERSION}" --exe build/Network_Toolkit.exe --editor-exe build/Network_Toolkit_TextEditor.exe --terminal-exe build/Network_Toolkit_Terminal.exe --linux-x86-64 build/linux-amd64/network-toolkit --linux-aarch64 build/linux-arm64/network-toolkit --webview2-bootstrapper build/webview2-bootstrapper-standin.exe
           python3 scripts/github_release.py verify --tag "v${REVIEW_VERSION}"
       - uses: actions/upload-artifact@v7
         with:
@@ -643,8 +763,10 @@ jobs:
           retention-days: 30
 
   windows-setup:
+    # Full suite: nightly and manual runs only.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     needs: check
-    runs-on: windows-latest
+    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.repository == 'TechSavage1989/network-toolkit' || github.repository == 'TechSavageWorks/network-toolkit') && contains(fromJSON(vars.NTK_SERVER2025_JOBS || '[]'), 'windows-setup') && fromJSON('["self-hosted","windows","server2025"]') || 'windows-latest' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
@@ -731,8 +853,13 @@ jobs:
           retention-days: 7
 
   windows-terminal:
+    # Full suite: nightly and manual runs only.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    # Always a GitHub runner, whatever NTK_SERVER2025_JOBS lists: this job records
+    # real packets with netsh trace (TestPacketNetshTraceCapture), which needs a
+    # clean machine, and it failed on the Server 2025 runner (main run 47546465994).
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
         with:
@@ -745,6 +872,17 @@ jobs:
         env:
           GOTOOLCHAIN: local
         run: go test -mod=vendor ./cmd/network-toolkit -run '^Test(EditorLaunch(CLI|ReusesRegisteredWorkspace)|StandaloneEditorActivationAndPreferenceIsolation|MainEditorCloseApprovalOptIn)$' -count=1 -v
+      - name: Verify the native interface on Windows (controls, drawing, main window)
+        env:
+          GOTOOLCHAIN: local
+          NETWORK_TOOLKIT_NATIVE_MAIN_TEST: '1'
+        run: |
+          go test -mod=vendor ./internal/nativeui/... -count=1
+          go test -mod=vendor ./cmd/network-toolkit -run '^TestNative(MainWindow|MainWindowCloses|StandaloneEditorWindow|StandaloneEditorCloses|StandaloneTerminal)$' -count=1 -timeout=12m -v
+      - name: Verify the WebView2 installer signature check against Windows' own answers
+        env:
+          GOTOOLCHAIN: local
+        run: go test -mod=vendor ./cmd/network-toolkit -run '^TestWebView' -count=1 -v
       - name: Verify the DPAPI-protected Terminal instance record and peer send between the standalone apps
         env:
           GOTOOLCHAIN: local
@@ -753,6 +891,10 @@ jobs:
         env:
           GOTOOLCHAIN: local
         run: go test -mod=vendor ./internal/diag -run TestSharedSFTPCancellationUnblocksReadAndRetainsShell -count=1 -timeout=45s -v
+      - name: Test SSH password challenges and notice continuation on Windows
+        env:
+          GOTOOLCHAIN: local
+        run: go test -mod=vendor ./internal/terminal -run '^Test(SSHPassword|SSHNotice|SSHKeyboardInteractiveChallenges|FileConnectionUsesSharedInteractiveAuthentication|SavedSSHHostFingerprintMismatchRejectsBeforeAuthentication|ReleaseSSHAuthenticationClearsSharedBackingArray|SSHRekeyAndLiveTrafficDoNotRequireRetainedAuthentication)' -count=1 -timeout=2m -v
       - name: Test paced paste literal commands and generation cancellation on Windows
         env:
           GOTOOLCHAIN: local
@@ -772,14 +914,14 @@ jobs:
         env:
           GOTOOLCHAIN: local
         run: go test -mod=vendor ./internal/terminal -run 'TestWindowsLocalShell|TestLocalShell' -count=1 -v
-      - name: Verify explicit local-shell approval and native helper boundaries
+      - name: Verify administrator shells, the explicit-approval helper and the restart handshake
         env:
           GOTOOLCHAIN: local
-        run: go test -mod=vendor ./cmd/network-toolkit -run '^TestTerminalShell(ExplicitApprovalAndLateCancellation|NativeHelper)$' -count=1 -v
+        run: go test -mod=vendor ./cmd/network-toolkit -run '^(TestAdmin|TestTerminalShell(ExplicitApprovalAndLateCancellation|NativeHelper)$)' -count=1 -v
       - name: Test native credential protection and capability isolation
         env:
           GOTOOLCHAIN: local
-        run: go test -mod=vendor ./cmd/network-toolkit -run 'TestWindowsCredential|TestCredential|TestVaultV2|TestPublicBootstrap|TestTerminalActivationRecord|TestEmbeddedUI|TestTerminalWindow|TestTerminalView' -count=1 -v
+        run: go test -mod=vendor ./cmd/network-toolkit -run 'TestWindowsCredential|TestCredential|TestSSHNotice|TestVaultV2|TestPublicBootstrap|TestTerminalActivationRecord|TestEmbeddedUI|TestTerminalWindow|TestTerminalView' -count=1 -v
       - name: Test the portable copy's Windows registration, the held, verified full-version Setup and the Start menu shortcuts of the separate programs on Windows
         env:
           GOTOOLCHAIN: local
@@ -813,7 +955,11 @@ jobs:
           GOTOOLCHAIN: local
           NETWORK_TOOLKIT_NATIVE_SECURITY_TEST: '1'
           TOOLKIT_NATIVE_TEST_OUTPUT: ${{ runner.temp }}/network-toolkit-native-dialogs
-        run: go test -mod=vendor ./internal/desktop -run 'TestNativeBootstrap|TestCredentialConfirmation|TestVaultDialog' -count=1 -v
+        run: |
+          New-Item -ItemType Directory -Force -Path $env:TOOLKIT_NATIVE_TEST_OUTPUT | Out-Null
+          go test -mod=vendor ./internal/desktop -run 'TestNativeBootstrap|TestCredentialConfirmation|TestVaultDialog' -count=1 -v 2>&1 | Tee-Object -FilePath (Join-Path $env:TOOLKIT_NATIVE_TEST_OUTPUT 'native-bootstrap.log')
+          $nativeExitCode = $LASTEXITCODE
+          exit $nativeExitCode
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -825,6 +971,11 @@ jobs:
         env:
           GOTOOLCHAIN: local
         run: go test -mod=vendor ./cmd/network-toolkit -run 'TestPacketCapturePrivilegeBoundaryNavigationAndExplicitCancel|TestPacketNative|TestColorPickerPreferencesSurviveStateAndNarrowTerminalDisplays' -count=1 -v
+      - name: Record real packets with Windows network tracing (no Packet Monitor path)
+        env:
+          GOTOOLCHAIN: local
+          TOOLKIT_NETSH_CAPTURE_TEST: "1"
+        run: go test -mod=vendor ./cmd/network-toolkit -run '^Test(PacketNetsh|ETWLayouts|NDISCapture)' -count=1 -v -timeout=6m
       - name: Test confined local and SFTP staged publication on Windows
         env:
           GOTOOLCHAIN: local
@@ -854,6 +1005,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if ((git rev-parse FETCH_HEAD).Trim() -ne '60b02cae25c1bfaf14d0c15a038706d193c99a37') { throw 'Published122 baseline changed' }
           $baseline = Join-Path $env:RUNNER_TEMP 'network-toolkit-terminal-sftp122-baseline'
+          # A self-hosted runner keeps the checkout's .git between runs but empties
+          # RUNNER_TEMP, so forget worktrees whose folder is gone before adding it.
+          git worktree prune
           git worktree add --detach $baseline 60b02cae25c1bfaf14d0c15a038706d193c99a37
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           foreach ($file in @('cmd/network-toolkit/terminal_sftp123_windows_test.go', 'scripts/native-terminal-sftp123.ps1', 'scripts/terminal-sftp123-native-driver.js')) {
@@ -863,7 +1017,10 @@ jobs:
           try {
             go test -mod=vendor ./cmd/network-toolkit -run '^TestNativeTerminalSFTP123InstalledWebView2$' -count=1 -timeout=8m -v
             $testExit = $LASTEXITCODE
-          } finally { Pop-Location }
+          } finally {
+            Pop-Location
+            git worktree remove --force $baseline
+          }
           exit $testExit
       - name: Verify Terminal own-session copy boundaries and real main/workspace file drags
         if: success() || failure()
@@ -984,6 +1141,8 @@ jobs:
         run: go test -mod=vendor ./cmd/network-toolkit ./internal/platform ./internal/capture -run 'TestSnapshotRows|TestStatistics|TestLocalSnapshotTimes|TestUnavailableLocalSnapshots' -count=1 -v
 
   browser:
+    # Full suite: nightly and manual runs only.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     # Keep the real five-minute updater timer and all existing acceptance checks.
     # Allow cleanup headroom beyond the observed 20-minute job boundary.
@@ -1006,6 +1165,22 @@ jobs:
           if ! PLAYWRIGHT_MODULE="$RUNNER_TEMP/ntk-browser-tests/node_modules/playwright" node -e 'require(process.env.PLAYWRIGHT_MODULE).chromium.launch({headless:true}).then(browser=>browser.close()).catch(error=>{console.error(error.message);process.exitCode=1})'; then
             node "$RUNNER_TEMP/ntk-browser-tests/node_modules/playwright/cli.js" install --with-deps chromium
           fi
+      - name: Check app selection, context menus and owned dialogs
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-browser-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-browser-results
+        run: node scripts/app-interaction.browser.cjs
+      - name: Retain app interaction evidence immediately
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-interaction-checks
+          path: |
+            ${{ runner.temp }}/ntk-browser-results/app-interaction-results.json
+            ${{ runner.temp }}/ntk-browser-results/app-interaction-*.png
+          if-no-files-found: error
+          retention-days: 14
       - name: Check stable Local Network layout and automatic snapshots
         if: success() || failure()
         env:
@@ -1139,6 +1314,13 @@ jobs:
           NTK_APP_EXECUTABLE: ${{ runner.temp }}/Network_Toolkit_UI_Test
           NTK_BROWSER_OUTPUT_DIR: ${{ runner.temp }}/ntk-browser-results
         run: node scripts/terminal-selection-live.cjs
+      - name: Check the Terminal sidebar rail toggle, divider, macro tabs and saved layout through a real reload
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-browser-tests/node_modules/playwright
+          NTK_APP_EXECUTABLE: ${{ runner.temp }}/Network_Toolkit_UI_Test
+          NTK_BROWSER_OUTPUT_DIR: ${{ runner.temp }}/ntk-browser-results/terminal-sidebar-layout
+        run: node scripts/terminal-sidebar-layout-live.cjs
       - name: Check Hosts editor interactions and responsive layouts
         if: success() || failure()
         env:
@@ -1224,6 +1406,8 @@ jobs:
           retention-days: 7
 
   browser-security:
+    # Full suite: nightly and manual runs only.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -1323,6 +1507,8 @@ jobs:
 
 
   browser-workflows107:
+    # Full suite: nightly and manual runs only.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -1473,6 +1659,12 @@ jobs:
           TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-workflow107-results
           NTK_BROWSER_OUTPUT_DIR: ${{ runner.temp }}/ntk-workflow107-results
         run: node scripts/standalone-apps.browser.cjs
+      - name: Check the initial terminal screen and bottom-row prompt after reconnect
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-workflow107-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-workflow107-results/terminal-initial-size
+        run: node scripts/terminal-initial-size.browser.cjs
       - name: Check highlighting on the Appearance tab with the pinned preview
         if: success() || failure()
         env:
