@@ -498,6 +498,13 @@ type DataList struct {
 	// scroll holds the rows of a Graph list.
 	scroll *ui.Scroll
 	reset  *ui.Button
+	// stick is the results area the list scrolls in (#toolResultsScroll):
+	// its tools row and table heading stay at the area's top while the rows
+	// scroll under them (position:sticky).
+	stick   *ui.Scroll
+	tools   ui.Widget
+	natural []ui.Widget
+	pinned  bool
 }
 
 func (e *env) dataList(cfg *ListConfig) *DataList {
@@ -630,7 +637,8 @@ func (e *env) dataList(cfg *ListConfig) *DataList {
 		if cfg.Graph {
 			d.Children = append(d.Children, tools)
 		} else {
-			d.Children = append(d.Children, &listToolsRow{Box: tools, query: q})
+			d.tools = &listToolsRow{Box: tools, query: q}
+			d.Children = append(d.Children, d.tools)
 		}
 	}
 	if d.scroll != nil {
@@ -638,8 +646,70 @@ func (e *env) dataList(cfg *ListConfig) *DataList {
 	} else {
 		d.Children = append(d.Children, d.content, d.foot)
 	}
+	d.natural = d.Children
 	d.Refresh()
 	return d
+}
+
+// Layout lays the list out in order, then keeps a tools row that scrolled
+// above the results area at the area's top, within the list, and puts it
+// last so it paints and takes the pointer over the rows under it.
+func (d *DataList) Layout(x *ui.Ctx, r ui.Rect) {
+	if d.natural != nil {
+		d.Children = d.natural
+	}
+	d.Box.Layout(x, r)
+	d.pinned = false
+	if d.stick == nil || d.tools == nil || !ui.Visible(d.tools) {
+		return
+	}
+	tb := d.tools.Base().Bounds
+	if y := math.Min(d.stick.Bounds.Y, r.Bottom()-tb.H); y > tb.Y {
+		d.tools.Layout(x, ui.Rect{X: tb.X, Y: y, W: tb.W, H: tb.H})
+		d.pinned = true
+	}
+	kids := make([]ui.Widget, 0, len(d.natural))
+	for _, c := range d.natural {
+		if c != d.tools {
+			kids = append(kids, c)
+		}
+	}
+	d.Children = append(kids, d.tools)
+}
+
+func (d *DataList) Paint(x *ui.Ctx, c ui.Canvas) {
+	if !d.pinned {
+		d.Box.Paint(x, c)
+		return
+	}
+	// .data-list-tools{background:var(--panel);border-bottom:1px solid var(--line)}
+	st := d.Style
+	st.Paint(c, d.Bounds)
+	c.PushClip(d.Bounds)
+	for _, k := range d.Children {
+		if k == d.tools || !ui.Visible(k) {
+			continue
+		}
+		k.Paint(x, c)
+	}
+	tb := d.tools.Base().Bounds
+	c.FillRect(ui.Rect{X: d.Bounds.X, Y: tb.Y, W: d.Bounds.W, H: tb.H}, x.Theme.Panel)
+	c.FillRect(ui.Rect{X: d.Bounds.X, Y: tb.Bottom() - 1, W: d.Bounds.W, H: 1}, x.Theme.Line)
+	d.tools.Paint(x, c)
+	c.PopClip()
+}
+
+// stickTo makes every results list in ws keep its tools row and heading at
+// the top of s while its rows scroll.
+func stickTo(s *ui.Scroll, ws []ui.Widget) {
+	for _, w := range ws {
+		ui.Walk(w, func(v ui.Widget) bool {
+			if d, ok := v.(*DataList); ok && d.scroll == nil {
+				d.stick = s
+			}
+			return true
+		})
+	}
 }
 
 // Refresh draws the rows again (after the data or a preference changed).
@@ -826,6 +896,15 @@ func (t *listTable) headV() float64 {
 func (t *listTable) headY() float64 {
 	if s := t.list.scroll; s != nil {
 		return t.Bounds.Y + s.Offset
+	}
+	if s := t.list.stick; s != nil {
+		// thead th{position:sticky;top:<toolbar height>}: below a tools row
+		// pinned at the area's top, never past the table's last row.
+		top := s.Bounds.Y
+		if tl := t.list.tools; tl != nil && ui.Visible(tl) {
+			top = math.Max(top, tl.Base().Bounds.Bottom())
+		}
+		return math.Max(t.Bounds.Y, math.Min(top, t.Bounds.Bottom()-t.thH()))
 	}
 	return t.Bounds.Y
 }
