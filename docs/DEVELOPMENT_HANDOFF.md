@@ -1,3 +1,11 @@
+# v1.21.133 Beta 1 - The window remembers its size and position
+
+The native window reopens at its last size and position (maximized when it was) after a restart or update, sharing Classic's `Network_Toolkit.window.json`. See CHANGELOG.md.
+
+Release channel: `beta` (unchanged).
+
+Known limits: checked with a real Win32 window in hosted CI, not yet on the owner's machine.
+
 # v1.21.132 Beta 1 - Name documents sent from the Terminal
 
 Send to Text Editor names a new document after the terminal and its command or content (`core-sw1 show running-config.txt`). See CHANGELOG.md.

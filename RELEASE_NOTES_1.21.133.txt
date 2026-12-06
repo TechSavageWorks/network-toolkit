@@ -1,0 +1,10 @@
+Network Toolkit 1.21.133
+
+## What's New
+
+- The app now remembers its window size and position. It reopens where you left it after a restart or an update, maximized if it was maximized.
+
+## Additional Details
+
+- The new interface keeps its window in the same file as Classic. The file is saved when you finish moving or resizing the window, when you maximize or restore it, when it closes and when Windows shuts down. A window saved on a monitor that is no longer connected opens on the nearest screen.
+- Saved targets, connection profiles, credential vault, macros, unsaved documents, sessions and settings are kept.
