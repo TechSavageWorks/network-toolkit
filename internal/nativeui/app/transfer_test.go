@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -286,4 +288,47 @@ func TestTransferNamesAndPaths(t *testing.T) {
 	if rbBytes(float64(9830)) != "9.6 KB" || rbBytes(float64(512)) != "512 B" || rbBytes(nil) != "-" {
 		t.Errorf("bytes %q %q", rbBytes(float64(9830)), rbBytes(float64(512)))
 	}
+}
+
+func TestTransferExplorerDropUpload(t *testing.T) {
+	h := newTransferHarness(t, ui.Dark)
+	h.page.setMode("client")
+	v := h.page.views["ssh"]
+	c := v.c
+	c.cfg.Host, c.cfg.Username, c.cfg.Fingerprint = "192.0.2.12", "operator", "SHA256:exampleexampleexample"
+	c.cfg.password = "example"
+	c.connect()
+	h.settle("connection", func() bool { return c.connected && c.remote.loaded && c.local.loaded })
+	path := filepath.Join(t.TempDir(), "test fixture.cfg")
+	if err := os.WriteFile(path, []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	list := c.remote.lists[0]
+	bounds := list.Bounds
+	h.ui.Dispatch(&ui.Event{Kind: ui.FileDrop, Pos: ui.Point{X: bounds.X + 12, Y: bounds.Y + 42}, Files: []string{path}})
+	h.settle("upload confirmation", func() bool { return len(h.ui.Overlays()) > 0 })
+	var upload *ui.Button
+	overlay := h.ui.Overlays()[len(h.ui.Overlays())-1]
+	ui.Walk(overlay.Widget, func(e ui.Widget) bool {
+		if b, ok := e.(*ui.Button); ok && b.Text == "Upload" {
+			upload = b
+		}
+		return true
+	})
+	for _, r := range h.posts() {
+		if r["action"] == "upload" {
+			t.Fatal("drop uploaded without confirmation")
+		}
+	}
+	if upload == nil {
+		t.Fatal("missing upload button")
+	}
+	upload.OnClick()
+	h.settle("upload", func() bool { return !c.busy })
+	for _, r := range h.posts() {
+		if r["action"] == "upload" && r["localPath"] == path && r["path"] == "/backups/test fixture.cfg" && r["connectionId"] == "conn1" && r["overwrite"] == false {
+			return
+		}
+	}
+	t.Fatalf("missing exact upload request: %v", h.posts())
 }

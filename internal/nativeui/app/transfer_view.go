@@ -1294,16 +1294,53 @@ func (v *rbView) copyFiles() {
 // uploadOS picks files on this computer and uploads them (Upload files).
 func (v *rbView) uploadOS() {
 	c := v.c
-	if !c.connected {
+	if !c.connected || c.busy || c.remote.loading || !c.remote.loaded {
 		c.page.shell.Toast("Connect before uploading files.", "info")
 		return
 	}
+	epoch, target, request := c.epoch, c.remote.path, c.remote.request
 	OpenFile(c.page.shell, "Upload files", []FileFilter{{"All files (*.*)", "*.*"}}, func(path string) {
 		if path == "" {
 			return
 		}
-		name := path[strings.LastIndexAny(path, "\\/")+1:]
-		c.confirmTransfer("upload", []rbEntry{{Name: name, Path: path}})
+		if c.epoch != epoch || c.remote.path != target || c.remote.request != request {
+			c.page.shell.Toast("The remote folder or connection changed. Select the files again.", "error")
+			return
+		}
+		v.uploadPaths([]string{path})
+	})
+}
+
+// uploadPaths handles the file picker and Explorer drops on the remote pane.
+func (v *rbView) uploadPaths(paths []string) {
+	c := v.c
+	if !c.connected || c.busy || c.remote.loading || !c.remote.loaded {
+		c.page.shell.Toast("Open a remote folder before uploading files.", "info")
+		return
+	}
+	epoch, dest, revision := c.epoch, c.remote.path, c.remote.request
+	Go(c.page.shell, func() ([]rbEntry, error) {
+		items := make([]rbEntry, 0, len(paths))
+		for _, path := range paths {
+			name, folder, err := LocalTransferEntry(path)
+			if err != nil {
+				return nil, err
+			}
+			items = append(items, rbEntry{Name: name, Path: path, Directory: folder})
+		}
+		return items, nil
+	}, func(items []rbEntry, err error) {
+		if err != nil {
+			c.page.shell.Toast(err.Error(), "error")
+			return
+		}
+		if !c.connected || c.busy || c.epoch != epoch || c.remote.path != dest || c.remote.request != revision {
+			c.page.shell.Toast("The remote folder or connection changed. Select the files again.", "error")
+			return
+		}
+		if len(items) > 0 {
+			c.confirmTransfer("upload", items)
+		}
 	})
 }
 
@@ -1336,6 +1373,7 @@ func (c *rbClient) confirmTransfer(action string, items []rbEntry) {
 	if action == "download" {
 		text, dest = "Download", c.local.path
 	}
+	epoch, local, remote, lr, rr := c.epoch, c.local.path, c.remote.path, c.local.request, c.remote.request
 	body := ui.VBox(8,
 		para(fmt.Sprintf("Copy %d item(s), including selected folders and their contents?", len(items)), 12, ui.ToneText),
 		para("Target folder: "+dest, 11, ui.ToneMuted))
@@ -1343,6 +1381,10 @@ func (c *rbClient) confirmTransfer(action string, items []rbEntry) {
 	cancel := ui.NewButton("Cancel", "", ui.BtnGhost, func() { d.Close() })
 	ok := ui.NewButton(text, "", ui.BtnPrimary, func() {
 		d.Close()
+		if !c.connected || c.epoch != epoch || c.local.path != local || c.remote.path != remote || c.local.request != lr || c.remote.request != rr {
+			c.page.shell.Toast("The transfer folder or connection changed. Confirm the transfer again.", "error")
+			return
+		}
 		c.perform(rbOp{action: action, entries: items})
 	})
 	d = ui.NewDialog(text, body, cancel, ok)

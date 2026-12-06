@@ -25,6 +25,7 @@ type fileList struct {
 	OnMenu   func(at ui.Rect)
 	OnKey    func(k ui.Key, ctrl bool) bool
 	OnSelect func()
+	OnDrop   func([]string)
 	empty    string
 	// bare paints only the empty message, without the table header, while
 	// the list has not loaded (the page's <p class="muted"> placeholder).
@@ -306,6 +307,12 @@ func (l *fileList) selectRow(i int, ctrl, shift bool) {
 func (l *fileList) Event(x *ui.Ctx, e *ui.Event) bool {
 	rows := l.rows()
 	switch e.Kind {
+	case ui.FileDrop:
+		if l.OnDrop == nil {
+			return false
+		}
+		l.OnDrop(e.Files)
+		return true
 	case ui.MouseWheel:
 		if e.Ctrl() {
 			return false // Ctrl+wheel is the Interface size

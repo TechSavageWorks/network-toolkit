@@ -3,6 +3,7 @@ package terminal
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"net/url"
 	"regexp"
@@ -78,8 +79,8 @@ type sftpClip struct {
 }
 
 type sftpUI struct {
-	w        *Workspace
-	models   map[string]*sftpModel
+	w      *Workspace
+	models map[string]*sftpModel
 	// noSFTP holds the devices (host and port) that answered that they offer
 	// no SFTP, for as long as this window runs: their SFTP tab stays hidden
 	// and they are never asked again (a second channel can close a switch's
@@ -620,6 +621,10 @@ type sftpList struct {
 }
 
 func (l *sftpList) Event(x *ui.Ctx, e *ui.Event) bool {
+	if e.Kind == ui.FileDrop {
+		l.f.confirmLocalUpload(l.f.current(), e.Files)
+		return true
+	}
 	if e.Kind == ui.MouseDown && e.Button == ui.ButtonRight {
 		if m := l.f.current(); m != nil {
 			l.f.menu(x, m, nil, ui.Rect{X: e.Pos.X, Y: e.Pos.Y})
@@ -1102,30 +1107,85 @@ func (f *sftpUI) uploadFromWindows(m *sftpModel) {
 	if m.busy {
 		return
 	}
-	folder := m.folder
+	folder, gen, revision := m.folder, m.gen, f.w.revision(m.id)
 	app.OpenFile(f.w.shell, "Upload to "+folder, []app.FileFilter{{Label: "All files", Pattern: "*.*"}}, func(local string) {
-		if local == "" || !f.live(m) || m.busy || m.folder != folder {
-			return
+		if local != "" && f.uploadTarget(m, folder, gen) && f.w.revision(m.id) == revision {
+			f.uploadLocalFiles(m, folder, []string{local})
 		}
-		name := local[strings.LastIndexAny(local, `\/`)+1:]
-		if !safeSFTPName(name) {
-			f.message("0 uploaded, 1 failed", true)
-			return
-		}
-		m.busy = true
-		f.paint()
-		app.Go(f.w.shell, func() (map[string]any, error) {
-			return f.request(m, "upload", map[string]any{"path": sftpJoin(folder, name), "localPath": local, "overwrite": false})
-		}, func(_ map[string]any, err error) {
-			m.busy = false
-			if err != nil {
-				m.err = errMsg(err)
-				f.message("0 uploaded, 1 failed", true)
-			} else {
-				f.message("1 uploaded", false)
+	})
+}
+
+func (f *sftpUI) uploadTarget(m *sftpModel, folder string, gen int) bool {
+	return f.live(m) && f.current() == m && m.folder == folder && m.gen == gen && m.status == "supported" && !m.busy && !m.loading && f.w.shell.View() == nil
+}
+
+func (f *sftpUI) confirmLocalUpload(m *sftpModel, files []string) {
+	if m == nil || !f.uploadTarget(m, m.folder, m.gen) {
+		f.w.shell.Toast("Open a writable SFTP folder before dropping files.", "info")
+		return
+	}
+	if len(files) == 0 {
+		return
+	}
+	folder, gen, revision := m.folder, m.gen, f.w.revision(m.id)
+	var d *ui.Dialog
+	d = ui.NewDialog("Upload files", muted12(fmt.Sprintf("Upload %d file(s) to %s? Existing files are not overwritten.", len(files), folder)),
+		ui.NewButton("Cancel", "", ui.BtnGhost, func() { d.Close() }),
+		ui.NewButton("Upload", "", ui.BtnPrimary, func() {
+			d.Close()
+			if !f.uploadTarget(m, folder, gen) || f.w.revision(m.id) != revision {
+				f.w.shell.Toast("SFTP destination changed. Select the files again.", "error")
+				return
 			}
+			f.uploadLocalFiles(m, folder, files)
+		}))
+	d.Show(f.w.x)
+}
+
+func (f *sftpUI) uploadLocalFiles(m *sftpModel, folder string, files []string) {
+	m.busy = true
+	f.paint()
+	id := m.id
+	ctx := ownedCtx(context.Background(), f.w.revision, id)
+	type counts struct{ ok, failed int }
+	app.Go(f.w.shell, func() (counts, error) {
+		var total counts
+		var last error
+		for _, local := range files {
+			name, directory, err := app.LocalTransferEntry(local)
+			if err == nil && directory {
+				err = errors.New("Use the full File Transfer tool to upload folders")
+			}
+			if err == nil && !safeSFTPName(name) {
+				err = errors.New("Invalid local file name")
+			}
+			if err == nil {
+				err = f.w.api.E.Post(ctx, "/api/remote-browser", map[string]any{"sessionId": id, "action": "upload", "path": sftpJoin(folder, name), "localPath": local, "overwrite": false}, nil)
+			}
+			if err != nil {
+				total.failed++
+				last = err
+			} else {
+				total.ok++
+			}
+		}
+		return total, last
+	}, func(total counts, err error) {
+		m.busy = false
+		if !f.live(m) {
+			return
+		}
+		if err != nil {
+			m.err = errMsg(err)
+		}
+		message := fmt.Sprintf("%d uploaded", total.ok)
+		if total.failed > 0 {
+			message += fmt.Sprintf(", %d failed", total.failed)
+		}
+		if f.current() == m {
+			f.message(message, total.failed > 0)
 			f.load(m, m.folder)
-		})
+		}
 	})
 }
 

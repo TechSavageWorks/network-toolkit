@@ -325,6 +325,10 @@ func (u *UI) Dispatch(e *Event) {
 			u.bubble(cap, e)
 		}
 		x.Invalidate()
+	case FileDrop:
+		if t := u.hit(e.Pos); t != nil && len(e.Files) > 0 && u.bubble(t, e) {
+			x.Invalidate()
+		}
 	case MouseWheel:
 		taken := false
 		if t := u.hit(e.Pos); t != nil {

@@ -454,6 +454,9 @@ func newRBPaneView(v *rbView, p *rbPane) *rbPaneView {
 	pv.filter.Label = "Filter " + title + " files"
 	pv.filter.FontSize, pv.filter.Height = 12, 30
 	pv.list = &fileList{pane: p}
+	if p.side == "remote" {
+		pv.list.OnDrop = v.uploadPaths
+	}
 	pv.list.Focusable, pv.list.Grow = true, 1
 	pv.list.Label = title + " file list"
 	pv.list.OnOpen = func(e rbEntry) {

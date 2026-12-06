@@ -3,6 +3,8 @@ package terminal
 import (
 	"encoding/json"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -284,5 +286,53 @@ func TestSFTPSidebarUnsupportedAndClosedTerminal(t *testing.T) {
 	w.sync()
 	if !w.sidebar.railBtn["files"].Hidden || w.sidebar.tab != "saved" {
 		t.Fatalf("tab %q hidden %v", w.sidebar.tab, w.sidebar.railBtn["files"].Hidden)
+	}
+}
+
+func TestSFTPExplorerDropConfirmsAndPinsFolder(t *testing.T) {
+	fake := newFakeSFTP()
+	w, u, settle := engineWorkspace(t, http.HandlerFunc(fake.serve))
+	w.sidebar.show("files")
+	settle()
+	f := w.files
+	file := filepath.Join(t.TempDir(), "new fixture.cfg")
+	if err := os.WriteFile(file, []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	accept := func() {
+		d := topDialog(u)
+		if d == nil {
+			t.Fatal("drop did not offer confirmation")
+		}
+		var accept *ui.Button
+		ui.Walk(d, func(el ui.Widget) bool {
+			if b, ok := el.(*ui.Button); ok && b.Text == "Upload" {
+				accept = b
+			}
+			return true
+		})
+		if accept == nil {
+			t.Fatal("missing upload action")
+		}
+		accept.OnClick()
+	}
+	in := f.scroll.Base().Bounds
+	at := ui.Point{X: in.X + 10, Y: in.Y + 10}
+	drop := func() { u.Dispatch(&ui.Event{Kind: ui.FileDrop, Pos: at, Files: []string{file}}) }
+	drop()
+	if strings.Contains(strings.Join(fake.actions(), "\n"), "upload ") {
+		t.Fatal("uploaded before consent")
+	}
+	f.current().gen++
+	accept()
+	settle()
+	if strings.Contains(strings.Join(fake.actions(), "\n"), "upload ") {
+		t.Fatal("stale confirmed drop reached the engine")
+	}
+	drop()
+	accept()
+	settle()
+	if !strings.Contains(strings.Join(fake.actions(), "\n"), "upload /home/admin/new fixture.cfg") {
+		t.Fatal(fake.actions())
 	}
 }
