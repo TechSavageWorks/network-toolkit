@@ -4,6 +4,10 @@ on:
   push:
     branches: ['**']
   pull_request:
+  # Nightly full suite at 07:00 UTC (owner request, 2026-12-06: "quicker
+  # releases with less tests overall").
+  schedule:
+    - cron: '0 7 * * *'
   workflow_dispatch:
 
 permissions:
@@ -44,8 +48,17 @@ env:
 # every fork pull request, always stay on GitHub's runners. With the variable
 # unset or empty nothing changes; clear it when that runner is offline, or
 # the listed jobs wait for it.
+#
+# Quick gate (every push and pull request, so every merge and release): check
+# (vet, unit tests, the build and a packaging rehearsal), dependency-security,
+# and windows-browser-window (the real app started on Windows: the native main
+# window and the browser-window fallback). Everything else is the full suite,
+# which runs nightly on main and on any branch through workflow_dispatch
+# (owner request, 2026-12-06: quicker releases with fewer tests per release).
 jobs:
   browser-reliability145:
+    # Full suite: nightly and manual runs only.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -86,6 +99,8 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   native-terminal130:
+    # Full suite: nightly and manual runs only.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.repository == 'TechSavage1989/network-toolkit' || github.repository == 'TechSavageWorks/network-toolkit') && contains(fromJSON(vars.NTK_SERVER2025_JOBS || '[]'), 'native-terminal130') && fromJSON('["self-hosted","windows","server2025"]') || 'windows-latest' }}
     timeout-minutes: 10
     steps:
@@ -113,6 +128,8 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   browser-terminal130:
+    # Full suite: nightly and manual runs only.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -151,8 +168,10 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   windows-browser-window:
-    # Windows without the WebView2 Runtime (Windows Server) opens the interface
-    # in an Edge or Chrome app window; a stand-in browser checks the launch.
+    # Quick gate: start the real app on Windows. The native main window opens
+    # (TestNativeMainWindow), and Windows without the WebView2 Runtime (Windows
+    # Server) opens the interface in an Edge or Chrome app window, checked
+    # with a stand-in browser.
     runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.repository == 'TechSavage1989/network-toolkit' || github.repository == 'TechSavageWorks/network-toolkit') && contains(fromJSON(vars.NTK_SERVER2025_JOBS || '[]'), 'windows-browser-window') && fromJSON('["self-hosted","windows","server2025"]') || 'windows-latest' }}
     timeout-minutes: 10
     steps:
@@ -168,7 +187,14 @@ jobs:
           GOTOOLCHAIN: local
           NETWORK_TOOLKIT_BROWSER_WINDOW_TEST: '1'
         run: go test -mod=vendor ./cmd/network-toolkit -run '^TestWindowsBrowserWindow$' -count=1 -timeout=8m -v
+      - name: Start the native main window
+        env:
+          GOTOOLCHAIN: local
+          NETWORK_TOOLKIT_NATIVE_MAIN_TEST: '1'
+        run: go test -mod=vendor ./cmd/network-toolkit -run '^TestNativeMainWindow$' -count=1 -timeout=8m -v
   native-editor128-diagnostic:
+    # Full suite: nightly and manual runs only.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.repository == 'TechSavage1989/network-toolkit' || github.repository == 'TechSavageWorks/network-toolkit') && contains(fromJSON(vars.NTK_SERVER2025_JOBS || '[]'), 'native-editor128-diagnostic') && fromJSON('["self-hosted","windows","server2025"]') || 'windows-latest' }}
     timeout-minutes: 10
     steps:
@@ -194,6 +220,8 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   native-terminal129:
+    # Full suite: nightly and manual runs only.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.repository == 'TechSavage1989/network-toolkit' || github.repository == 'TechSavageWorks/network-toolkit') && contains(fromJSON(vars.NTK_SERVER2025_JOBS || '[]'), 'native-terminal129') && fromJSON('["self-hosted","windows","server2025"]') || 'windows-latest' }}
     timeout-minutes: 12
     steps:
@@ -223,6 +251,8 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   browser-terminal129:
+    # Full suite: nightly and manual runs only.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -251,6 +281,8 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   native-terminal127:
+    # Full suite: nightly and manual runs only.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.repository == 'TechSavage1989/network-toolkit' || github.repository == 'TechSavageWorks/network-toolkit') && contains(fromJSON(vars.NTK_SERVER2025_JOBS || '[]'), 'native-terminal127') && fromJSON('["self-hosted","windows","server2025"]') || 'windows-latest' }}
     timeout-minutes: 10
     steps:
@@ -279,6 +311,8 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   browser-terminal127:
+    # Full suite: nightly and manual runs only.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -335,6 +369,8 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   browser-editor112:
+    # Full suite: nightly and manual runs only.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -674,6 +710,12 @@ jobs:
         run: python3 scripts/github_release.py validate
       - name: Test release publication guards
         run: python3 -m unittest discover -s scripts -p '*_test.py' -v
+      # composites and unsafeptr are off: tests use unkeyed Format literals and
+      # the Windows API calls convert uintptr results on purpose.
+      - name: Vet Linux and Windows sources
+        run: |
+          go vet -mod=vendor -composites=false -unsafeptr=false ./cmd/... ./internal/...
+          GOOS=windows go vet -mod=vendor -composites=false -unsafeptr=false ./cmd/... ./internal/...
       - name: Test application and terminal lifecycle
         run: go test -mod=vendor ./cmd/network-toolkit ./internal/editorbuffer ./internal/terminal ./internal/macros ./internal/desktop ./internal/vaultcrypto ./internal/diag ./internal/deviceinfo ./internal/sharedfile ./internal/platform ./internal/capture
       - name: Check concurrent editor buffers and file ownership
@@ -717,6 +759,8 @@ jobs:
           retention-days: 30
 
   windows-setup:
+    # Full suite: nightly and manual runs only.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     needs: check
     runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.repository == 'TechSavage1989/network-toolkit' || github.repository == 'TechSavageWorks/network-toolkit') && contains(fromJSON(vars.NTK_SERVER2025_JOBS || '[]'), 'windows-setup') && fromJSON('["self-hosted","windows","server2025"]') || 'windows-latest' }}
     timeout-minutes: 10
@@ -805,6 +849,8 @@ jobs:
           retention-days: 7
 
   windows-terminal:
+    # Full suite: nightly and manual runs only.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     # Always a GitHub runner, whatever NTK_SERVER2025_JOBS lists: this job records
     # real packets with netsh trace (TestPacketNetshTraceCapture), which needs a
     # clean machine, and it failed on the Server 2025 runner (main run 47546465994).
@@ -1091,6 +1137,8 @@ jobs:
         run: go test -mod=vendor ./cmd/network-toolkit ./internal/platform ./internal/capture -run 'TestSnapshotRows|TestStatistics|TestLocalSnapshotTimes|TestUnavailableLocalSnapshots' -count=1 -v
 
   browser:
+    # Full suite: nightly and manual runs only.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     # Keep the real five-minute updater timer and all existing acceptance checks.
     # Allow cleanup headroom beyond the observed 20-minute job boundary.
@@ -1354,6 +1402,8 @@ jobs:
           retention-days: 7
 
   browser-security:
+    # Full suite: nightly and manual runs only.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -1453,6 +1503,8 @@ jobs:
 
 
   browser-workflows107:
+    # Full suite: nightly and manual runs only.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
