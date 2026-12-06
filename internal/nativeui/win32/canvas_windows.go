@@ -4,6 +4,8 @@ package win32
 
 import (
 	"math"
+	"runtime"
+	"strings"
 	"syscall"
 	"unsafe"
 
@@ -18,7 +20,20 @@ type fontKey struct {
 type gdiFont struct {
 	h      uintptr
 	height int32
+	// big is the same face at designEm pixels: its advances are the font's
+	// own (unhinted) widths, which Chrome lays text out with. adv caches
+	// them per UTF-16 unit, in device pixels at this font's size; a unit
+	// the face has no glyph for is noGlyph.
+	big uintptr
+	adv map[uint16]float64
+	px  float64 // device pixels per design unit
 }
+
+// designEm is the pixel size of the measuring font: the em of Segoe UI and
+// Consolas, so GDI's widths are the fonts' design units.
+const designEm = 2048
+
+const noGlyph = -1
 
 // canvas draws into a 32-bit top-down DIB: GDI+ for shapes, GDI for text.
 // Coordinates arrive in DIPs and are multiplied by scale.
@@ -71,6 +86,9 @@ func (c *canvas) setScale(s float64) {
 func (c *canvas) dropFonts() {
 	for k, f := range c.fonts {
 		call(pDeleteObject, f.h)
+		if f.big != 0 {
+			call(pDeleteObject, f.big)
+		}
 		delete(c.fonts, k)
 	}
 }
@@ -272,10 +290,7 @@ func (c *canvas) font(f nativeui.Font) *gdiFont {
 	if f.Italic {
 		italic = 1
 	}
-	weight := f.Weight
-	if weight == 0 {
-		weight = nativeui.WeightNormal
-	}
+	face, weight := gdiFace(f.Family, f.Weight)
 	width := int32(0)
 	if st := f.WidthScale(); st != 1 && c.dc != 0 {
 		// CreateFontW's nWidth is the average character width: the normal
@@ -291,9 +306,22 @@ func (c *canvas) font(f nativeui.Font) *gdiFont {
 			width = int32(math.Max(1, math.Round(float64(tm.AveCharWidth)*st)))
 		}
 	}
-	h := call(pCreateFontW, uintptr(int32(-math.Round(f.Size*c.scale))), uintptr(width), 0, 0, uintptr(weight), italic, 0, 0,
-		1 /* DEFAULT_CHARSET */, 0, 0, clearTypeQuality, 0, uintptr(unsafe.Pointer(u16(f.Family))))
-	g := &gdiFont{h: h}
+	create := func(px int32, width int32, face string, weight int) uintptr {
+		return call(pCreateFontW, uintptr(px), uintptr(width), 0, 0, uintptr(weight), italic, 0, 0,
+			1 /* DEFAULT_CHARSET */, 0, 0, clearTypeQuality, 0, uintptr(unsafe.Pointer(u16(face))))
+	}
+	if face != f.Family && !c.hasFace(create(-designEm, 0, face, weight), face) {
+		// A Windows without the separate weight (Segoe UI Semibold, Black):
+		// the family's own regular or bold, as Chrome falls back.
+		face = f.Family
+		if weight >= 600 {
+			weight = 700
+		} else {
+			weight = 400
+		}
+	}
+	h := create(int32(-math.Round(f.Size*c.scale)), width, face, weight)
+	g := &gdiFont{h: h, big: create(-designEm, 0, face, weight), px: f.Size * c.scale / designEm * f.WidthScale()}
 	dc := c.dc
 	if dc != 0 && h != 0 {
 		old := call(pSelectObject, dc, h)
@@ -320,11 +348,125 @@ func (c *canvas) MeasureText(f nativeui.Font, s string) nativeui.Size {
 	if len(u) == 0 {
 		return nativeui.Size{W: 0, H: h}
 	}
+	if adv, ok := c.advances(c.dc, g, u); ok {
+		w := 0.0
+		for _, a := range adv {
+			w += a
+		}
+		return nativeui.Size{W: w / c.scale, H: h}
+	}
 	old := call(pSelectObject, c.dc, g.h)
 	var sz struct{ CX, CY int32 }
 	call(pGetTextExtentPoint32W, c.dc, uintptr(unsafe.Pointer(&u[0])), uintptr(len(u)), ptr(&sz))
 	call(pSelectObject, c.dc, old)
 	return nativeui.Size{W: float64(sz.CX) / c.scale, H: h}
+}
+
+// gdiFace is the GDI face and weight Chrome's font matching picks for a CSS
+// family and weight. DirectWrite lists Segoe UI's Light, Semilight,
+// Semibold and Black as weights of one family; GDI names them as families
+// of their own, and asked for "Segoe UI" at 600 it draws Bold (or a
+// synthesized bold), which made every 600 label heavier and wider than the
+// page's. Other families have a regular and a bold face: CSS picks bold
+// above 500.
+func gdiFace(family string, weight int) (string, int) {
+	if weight == 0 {
+		weight = nativeui.WeightNormal
+	}
+	if !strings.EqualFold(family, "Segoe UI") {
+		if weight > 500 {
+			return family, 700
+		}
+		return family, 400
+	}
+	switch {
+	case weight < 350:
+		return "Segoe UI Light", 300
+	case weight < 400:
+		return "Segoe UI Semilight", 350
+	case weight <= 500:
+		return "Segoe UI", 400
+	case weight <= 600:
+		return "Segoe UI Semibold", 600
+	case weight <= 700:
+		return "Segoe UI", 700
+	default:
+		return "Segoe UI Black", 900
+	}
+}
+
+// hasFace reports whether GDI gave font h the face asked for (not a
+// substitute), and deletes h.
+func (c *canvas) hasFace(h uintptr, face string) bool {
+	if h == 0 {
+		return false
+	}
+	defer call(pDeleteObject, h)
+	dc := c.dc
+	if dc == 0 {
+		if dc = call(pCreateCompatibleDC, 0); dc == 0 {
+			return true
+		}
+		defer call(pDeleteDC, dc)
+	}
+	old := call(pSelectObject, dc, h)
+	defer call(pSelectObject, dc, old)
+	buf := make([]uint16, 64)
+	n := call(pGetTextFaceW, dc, uintptr(len(buf)), uintptr(unsafe.Pointer(&buf[0])))
+	if n == 0 {
+		return true
+	}
+	return strings.EqualFold(syscall.UTF16ToString(buf), face)
+}
+
+// advances are the device-pixel advances of u at the font's natural
+// (design) widths, as Chrome lays text out, instead of GDI's hinted whole
+// pixels, which made labels wider and unevenly spaced. ok is false when a
+// unit has no glyph in the face (font linking draws it from another font)
+// or is half of a surrogate pair: then GDI's own layout is used.
+func (c *canvas) advances(dc uintptr, g *gdiFont, u []uint16) ([]float64, bool) {
+	if g.big == 0 || dc == 0 {
+		return nil, false
+	}
+	out := make([]float64, len(u))
+	var missing []uint16
+	for i, ch := range u {
+		if ch >= 0xD800 && ch <= 0xDFFF {
+			return nil, false
+		}
+		a, ok := g.adv[ch]
+		if !ok {
+			missing = append(missing, ch)
+			continue
+		}
+		if a == noGlyph {
+			return nil, false
+		}
+		out[i] = a
+	}
+	if len(missing) > 0 {
+		if g.adv == nil {
+			g.adv = map[uint16]float64{}
+		}
+		old := call(pSelectObject, dc, g.big)
+		idx := make([]uint16, len(missing))
+		call(pGetGlyphIndicesW, dc, uintptr(unsafe.Pointer(&missing[0])), uintptr(len(missing)), uintptr(unsafe.Pointer(&idx[0])), 1 /* GGI_MARK_NONEXISTING_GLYPHS */)
+		for i, ch := range missing {
+			if idx[i] == 0xFFFF {
+				g.adv[ch] = noGlyph
+				continue
+			}
+			var w int32
+			if call(pGetCharWidth32W, dc, uintptr(ch), uintptr(ch), ptr(&w)) == 0 {
+				g.adv[ch] = noGlyph
+				continue
+			}
+			g.adv[ch] = float64(w) * g.px
+		}
+		call(pSelectObject, dc, old)
+		return c.advances(dc, g, u)
+	}
+	return out, true
 }
 
 // pixel reads the back buffer, for blending translucent text over what is there.
@@ -368,7 +510,21 @@ func (c *canvas) Text(f nativeui.Font, col nativeui.Color, x, y float64, s strin
 	call(pSelectObject, hdc, g.h)
 	call(pSetBkMode, hdc, transparentBk)
 	call(pSetTextColor, hdc, uintptr(uint32(col.R)|uint32(col.G)<<8|uint32(col.B)<<16))
-	call(pExtTextOutW, hdc, uintptr(dx), uintptr(dy), 0, 0, uintptr(unsafe.Pointer(&u[0])), uintptr(len(u)), 0)
+	var lpDx uintptr
+	if adv, ok := c.advances(hdc, g, u); ok {
+		// Place each glyph at its natural position, rounded to the pixel.
+		steps := make([]int32, len(u))
+		pos, prev := 0.0, 0.0
+		for i, a := range adv {
+			pos += a
+			r := math.Round(pos)
+			steps[i] = int32(r - prev)
+			prev = r
+		}
+		lpDx = uintptr(unsafe.Pointer(&steps[0]))
+		defer runtime.KeepAlive(steps)
+	}
+	call(pExtTextOutW, hdc, uintptr(dx), uintptr(dy), 0, 0, uintptr(unsafe.Pointer(&u[0])), uintptr(len(u)), lpDx)
 }
 
 func (c *canvas) PushClip(r nativeui.Rect) {

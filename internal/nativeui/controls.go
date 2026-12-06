@@ -222,6 +222,8 @@ type Button struct {
 	MutedText bool
 	// FontSize overrides the text size (the sidebar's 12 px Search).
 	FontSize float64
+	// PadX overrides the horizontal padding (.packet-start-big's 18 px).
+	PadX float64
 }
 
 // NewButton makes a default button.
@@ -246,11 +248,17 @@ func (b *Button) metrics() (padV, padH, minH, gap, icon float64) {
 		return 4, 8, 28, 6, 16
 	}
 	if b.Small {
+		if b.PadX > 0 {
+			return 5, b.PadX, 29, 7, 15
+		}
 		return 5, 9, 29, 7, 15
 	}
 	h := 36.0
 	if b.Height > 0 {
 		h = b.Height
+	}
+	if b.PadX > 0 {
+		return 8, b.PadX, h, 7, 18
 	}
 	return 8, 12, h, 7, 18
 }

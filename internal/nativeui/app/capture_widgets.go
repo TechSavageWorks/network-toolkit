@@ -22,6 +22,8 @@ type disclosure struct {
 	SummaryTone   ui.Tone
 	// SummaryBorder draws border-bottom:1px solid var(--line) under the summary.
 	SummaryBorder bool
+	// SummaryBg fills the summary with --panel2 (the page's details>summary).
+	SummaryBg bool
 	Open          bool
 	OnToggle      func(open bool)
 	head          *disclosureHead
@@ -64,7 +66,10 @@ func (h *disclosureHead) Paint(x *ui.Ctx, c ui.Canvas) {
 	f := h.font(x)
 	pad := h.d.SummaryPad
 	col := h.d.SummaryTone.Color(t)
-	if h.d.SummaryBorder {
+	if h.d.SummaryBg {
+		c.FillRect(r, t.Panel2)
+	}
+	if h.d.SummaryBorder && (!h.d.SummaryBg || h.d.Open) {
 		c.FillRect(ui.Rect{X: r.X, Y: r.Bottom() - 1, W: r.W, H: 1}, t.Line)
 	}
 	cy := r.Y + pad.Top + ui.LineHeight(f)/2
@@ -105,6 +110,28 @@ func (h *disclosureHead) Event(x *ui.Ctx, e *ui.Event) bool {
 		}
 	}
 	return false
+}
+
+// detailsCard is the page's generic details box around a disclosure
+// (details{border:1px solid var(--line);border-radius:8px;margin-top:12px;
+// overflow:hidden}; summary{padding:10px 12px;background:var(--panel2);
+// border-bottom when open}) with the box's own padding (.packet-advanced:
+// 6px 10px).
+func detailsCard(d *disclosure, pad ui.Insets) ui.Widget {
+	d.SummaryPad, d.SummaryBg, d.SummaryBorder = ui.Sym(10, 12), true, true
+	d.SummaryTone, d.SummarySize, d.SummaryWeight = ui.ToneMuted, 11, ui.WeightSemibold
+	return detailsBox(d, pad)
+}
+
+// detailsBox is the generic details border, radius and top margin around d.
+func detailsBox(d *disclosure, pad ui.Insets) ui.Widget {
+	card := &ui.Box{Axis: ui.AxisColumn, Align: ui.AlignStretch, StyleFn: func(x *ui.Ctx) ui.Style {
+		return ui.Style{Padding: pad, Border: x.Theme.Line, BorderW: 1, Radius: 8}
+	}}
+	card.Children = []ui.Widget{d}
+	outer := &ui.Box{Axis: ui.AxisColumn, Align: ui.AlignStretch, Style: ui.Style{Padding: ui.Insets{Top: 12}}}
+	outer.Children = []ui.Widget{card}
+	return outer
 }
 
 // grid is display:grid with equal columns (repeat(n, minmax(0,1fr))).
