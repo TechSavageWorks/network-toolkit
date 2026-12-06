@@ -27,11 +27,13 @@ import (
 // when it opened exactly the text the history belongs to, and otherwise says
 // that the tab moved without it. A tab whose history does not fit moves
 // without it, and the main window says so; nothing is dropped silently.
-// Disk-backed tabs move without history (their edit buffer stays in this
-// engine), and the main window says so when they had any.
+// The native editor holds even small documents in engine buffers. It can
+// carry a bounded snapshot of those buffers within Classic's page-held text
+// boundary, using the same request budget. Larger saved buffers move without
+// history, and the main window says so when they had any.
 //
 // Everything else (files opened over SFTP, SSH or FTP, binary files, unsaved
-// changes in disk-backed documents, files that changed on disk) still opens in
+// changes in large disk-backed documents, files that changed on disk) still opens in
 // a connected detached window, as before. No standalone editor running: no
 // change at all.
 //
@@ -113,8 +115,8 @@ type peerHandoverItem struct {
 	// v1.21.50): the texts the editor's own Undo and Redo return to, oldest
 	// first, exactly as the editor keeps them. They count against the same
 	// 8 MiB as unsaved text; a tab whose history does not fit moves without
-	// it and the user is told. Disk-backed tabs never carry history: it lives
-	// in the main engine's edit buffer and cannot be rebuilt exactly elsewhere.
+	// it and the user is told. Small native buffer snapshots follow these
+	// same limits; large buffers never serialize their history here.
 	Undo []string `json:"undo,omitempty"`
 	Redo []string `json:"redo,omitempty"`
 }

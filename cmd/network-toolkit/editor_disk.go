@@ -598,6 +598,12 @@ func (m *editorViewRegistry) diskDocument(w http.ResponseWriter, r *http.Request
 		} else {
 			value, err = v.Buffer.Window(req.Start, req.Limit)
 		}
+	case "handover-snapshot":
+		if req.Limit < 0 || req.Limit > peerHandoverTextLimit || req.Kind != "text" && req.Kind != "history" {
+			err = errors.New("Invalid document hand-over snapshot limits.")
+		} else {
+			value, err = v.Buffer.BoundedSnapshot(ctx, req.Revision, req.Limit, peerHandoverHistoryEntries, req.Kind == "history")
+		}
 	case "map":
 		// The Document Map's overview of the whole document (read-only).
 		value, err = v.Buffer.MapSamples(req.Limit, int(req.Size), req.Kind == "offsets", req.From, req.To)

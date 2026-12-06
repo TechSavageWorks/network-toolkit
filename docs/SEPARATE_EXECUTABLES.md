@@ -252,9 +252,11 @@ not compile.
   (`activatePrimary`) and waits up to 20 seconds for its page before the
   grant is made as before.
 - **Undo history in the hand-over** (owner decision, v1.21.50): page-held tabs
-  carry their undo and redo history within the request's 8 MiB; disk-backed
-  tabs and history that does not fit move without it, and the main window
-  says which tabs did.
+  and small native buffers carry their undo and redo history within the
+  request's 8 MiB. The native adapter uses Classic's 512 Ki UTF-16 unit and
+  4,000-line boundary. Each stack is complete and at most 80 entries. Large
+  saved buffers and history that does not fit move without it, and the main
+  window says which tabs did. Large unsaved buffers stay connected.
 - **Peer send** trusts protected records only, by their protection, not by a
   file name; `peerForegroundPID` takes the PID from such a record whichever
   program wrote it. Older versions' records (plain Terminal records, engines
@@ -265,6 +267,13 @@ not compile.
   `Network_Toolkit.exe --editor-standalone`) runs it. Only Detach editor and
   Move all hand tabs over; Move to separate window on one tab always opens a
   connected window (owner decision).
+  Both native and Classic implement the receiving document adapter. The
+  native receiver opens local files through the same authenticated engine,
+  resolves canonical identities before reusing a tab, preserves the saved
+  digest and format for unsaved local edits, and keeps new unsaved tabs in
+  its session before acknowledging them when retention is enabled. A failed
+  hand-over never replaces a pre-existing tab or releases an unconfirmed
+  source document. See [Editor windows](EDITOR_WINDOWS.md#handing-documents-to-the-independent-text-editor).
 - **Terminal link status** (`/api/terminal-links`): "this copy is the
   registered one" also accepts the registration of `Network_Toolkit.exe` beside
   the separate Terminal program, and the separate program's own command, so
