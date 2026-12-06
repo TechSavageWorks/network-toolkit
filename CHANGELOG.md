@@ -1,3 +1,10 @@
+## 1.21.134 Beta 1 - Switch prompts start on the bottom row
+
+- New terminal connections used an initial 80-by-24 screen and fitted it to the pane only after connection. A switch that positioned its prompt on row 24 kept blank rows below it in a taller pane. Native and Classic now measure the intended pane, font, split, serial controls and transient notices before opening the transport.
+- The native emulator starts at the server-reported dimensions before its first output. Reconnect accepts optional validated dimensions and prepares the display before output can arrive; stale resize callbacks cannot overwrite the replacement transport's geometry.
+- Existing VT cursor addresses, alternate screens, copied output and scrollback are preserved. Classic reconnects in an inactive pane keep the current pane selected.
+- Regression fixtures reproduce the old fixed-size failure and verify first connections, Saved/Recent, larger fonts, unequal splits, serial transitions, error notices, hidden-page connection forms, reconnect timing, selection/copy and alternate screens.
+
 ## 1.21.133 Beta 1 - Updates name the documents a restart would lose
 
 - Owner request on 1.21.130 ("there is no indicator … in the update prompt of what is open and preventing update. also, if documents are already stored automatically for next reload, this is not explicitly necessary"; then "match classic … or specifically what i just specified"): installing refused while any Text Editor document was open (Classic `editorInstallBlockReason`: `documents.size`; native `installBlock`: `len(e.docs)`), and the prompt only said "Save your work before restarting".

@@ -342,11 +342,15 @@ func (a API) Resize(ctx context.Context, id string, cols, rows int) error {
 func (a API) Disconnect(ctx context.Context, id string) error {
 	return a.E.Post(a.owned(ctx, id), a.path(id, "disconnect"), map[string]any{}, nil)
 }
-func (a API) Reconnect(ctx context.Context, id string) (SessionInfo, error) {
+func (a API) Reconnect(ctx context.Context, id string, size ...[2]int) (SessionInfo, error) {
 	var out struct {
 		Session SessionInfo `json:"session"`
 	}
-	err := a.E.Post(a.owned(ctx, id), a.path(id, "reconnect"), map[string]any{}, &out)
+	body := map[string]any{}
+	if len(size) > 0 {
+		body["cols"], body["rows"] = size[0][0], size[0][1]
+	}
+	err := a.E.Post(a.owned(ctx, id), a.path(id, "reconnect"), body, &out)
 	return out.Session, err
 }
 func (a API) Remove(ctx context.Context, id string) error {
