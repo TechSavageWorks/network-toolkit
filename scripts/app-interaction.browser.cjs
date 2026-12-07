@@ -219,7 +219,11 @@ async function checkTerminal(mode){
   assert.equal(await page.locator('#uxCommandOverlay').count(),0);
   assert(await page.evaluate(()=>currentTerminal()?.xterm?.textarea===document.activeElement));
   await page.waitForFunction(()=>!currentTerminal().inputChunks?.length);
-  assert(shortcutInput.join('').startsWith('\x1bOP'));
+  assert.equal(shortcutInput.join(''),'\x1bOP','The palette chord must not send Ctrl+P');
+  const controlP=page.waitForRequest(r=>r.method()==='POST' && r.url().endsWith('/api/terminals/interaction-fixture/input'));
+  await page.keyboard.press('Control+p');
+  assert.equal(Buffer.from((await controlP).postDataJSON().data,'base64').toString('latin1'),'\x10');
+  await page.waitForFunction(()=>!currentTerminal().inputChunks?.length);
  }finally{shortcutInput=null;}
  pass(mode+': F1 reaches the focused terminal and the palette shortcut leaves terminal focus intact');
  pass(mode+': actual xterm drag selection, exact clipboard copy and app context menus work with mouse and Shift+F10');

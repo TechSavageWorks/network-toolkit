@@ -338,6 +338,10 @@ func checkTerminalShortcutFocus(t *testing.T, w *Workspace, u *ui.UI, sessionID 
 	}
 	u.SetFocus(view)
 	keys()
+	if got := data.String(); got != "\x1bOP" {
+		t.Fatalf("focused terminal %s encoded a command-palette chord: %q", sessionID, got)
+	}
+	u.Dispatch(&ui.Event{Kind: ui.KeyDown, Key: ui.Key('P'), Mods: ui.ModCtrl})
 	if got := data.String(); got != "\x1bOP\x10" || help != 0 || palette != 0 || u.Focus() != view {
 		t.Fatalf("focused terminal %s: data=%q help=%d palette=%d", sessionID, got, help, palette)
 	}
