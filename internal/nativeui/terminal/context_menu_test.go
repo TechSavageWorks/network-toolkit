@@ -153,6 +153,7 @@ func TestContextMenuInSplitAndDetachedWindows(t *testing.T) {
 			t.Run(theme.Name+"/"+mode, func(t *testing.T) {
 				w := newMenuTestWorkspace()
 				h := nativeuitest.NewHost()
+				h.Timers = true
 				u := ui.NewUI(theme, h, w)
 				size := ui.Size{W: 1280, H: 800}
 				if mode == "detached" {
@@ -179,6 +180,18 @@ func TestContextMenuInSplitAndDetachedWindows(t *testing.T) {
 					t.Fatal("fixture did not show the intended session")
 				}
 				p := copyPoint(s.view, 0, 4)
+				s.view.CopyOnClick = true
+				s.view.SetColoring(Coloring{On: true, Colors: map[string]ui.Color{"address": theme.Accent}})
+				u.Dispatch(&ui.Event{Kind: ui.MouseMove, Pos: p})
+				if svg := nativeuitest.SVG(u, size); !strings.Contains(svg, "Click to copy IP / CIDR") {
+					t.Fatal("copy hint missing over the address")
+				}
+				u.Dispatch(&ui.Event{Kind: ui.MouseDown, Button: ui.ButtonLeft, Pos: p})
+				u.Dispatch(&ui.Event{Kind: ui.MouseUp, Button: ui.ButtonLeft, Pos: p})
+				if h.Clip != "192.0.2.5" || s.view.copyFeedback != "IP / CIDR copied" {
+					t.Fatal("click did not copy the highlighted address")
+				}
+				nativeuitest.Render(t, u, size, "terminal-copy-"+mode+"-"+theme.Name)
 				w.showConsoleMenu(&u.Ctx, s, p, false)
 				u.Layout()
 				svg := nativeuitest.SVG(u, size)
