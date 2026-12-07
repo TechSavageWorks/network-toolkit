@@ -53,9 +53,13 @@ func (h *documentHandover) receive(r peersend.Request, done func(peersend.Result
 			if got.d == nil {
 				continue
 			}
+			present := e.docByUID(got.d.UID) == got.d
+			exact := present && stamp(got.d) == got.stamp && !got.d.Busy()
+			if !got.created && !exact {
+				results[i].OK, results[i].HistoryLost = false, false
+				results[i].Error = "The open destination tab changed. The source keeps the document."
+			}
 			if got.created {
-				present := e.docByUID(got.d.UID) == got.d
-				exact := present && stamp(got.d) == got.stamp && !got.d.Busy()
 				if !exact || got.d.Dirty() && (keepErr != nil || e.sessionKeeping() && !e.SessionKept(got.d)) {
 					results[i].OK, results[i].HistoryLost = false, false
 					results[i].Error = "Its unsaved text could not be kept safely. The source keeps the document."
@@ -205,7 +209,7 @@ func (h *documentHandover) adopt(ctx context.Context, item handoverItem, done fu
 					done(handoverAdopted{}, errors.New("That file is already open in this editor."))
 					return
 				}
-				done(handoverAdopted{d: existing, historyLost: handoverHasHistory(item)}, nil)
+				done(handoverAdopted{d: existing, historyLost: handoverHasHistory(item), stamp: stamp(existing)}, nil)
 				return
 			}
 			h.open(ctx, item, done)

@@ -249,6 +249,43 @@ func TestNativeHandoverRollsBackOnlyNewUntouchedTabsWhenKeepingFails(t *testing.
 	}
 }
 
+func TestNativeHandoverRechecksExistingTabBeforeAcknowledgingBatch(t *testing.T) {
+	e, l, b := newHandoverTestEditor(t)
+	dir := t.TempDir()
+	var items []handoverItem
+	for _, name := range []string{"existing.cfg", "new.cfg"} {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(name), 0600); err != nil {
+			t.Fatal(err)
+		}
+		var file struct{ Hash string }
+		if err := handoverLocalTestAPI(context.Background(), "POST", "/api/file-editor/local", map[string]any{"action": "read-text", "path": path}, &file); err != nil {
+			t.Fatal(err)
+		}
+		items = append(items, handoverItem{ID: name, Kind: "file", Path: path, Hash: file.Hash})
+	}
+	e.OpenPath(items[0].Path)
+	l.pump(t, func() bool { return e.active != nil && !e.active.Loading && !e.active.Busy() })
+	existing := e.active
+	b.loading.Store(true)
+	raw, _ := json.Marshal(map[string]any{"requestId": "batch", "documents": items})
+	var reply *peersend.Result
+	e.documentsProvider().Receive(peersend.Request{RequestID: "batch", Raw: raw}, func(result peersend.Result) { reply = &result })
+	l.pump(t, func() bool { return len(e.docs) == 2 })
+	// The reused tab was present when its path matched, but disappears
+	// while the independent second document is still being imported.
+	e.drop(existing)
+	b.loading.Store(false)
+	l.pump(t, func() bool { return reply != nil })
+	var got []handoverResult
+	if err := json.Unmarshal(reply.Items, &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].OK || got[0].Error == "" || !got[1].OK || len(e.docs) != 1 || e.active != e.docs[0] {
+		t.Fatal("batch acknowledged a closed destination tab or lost the other tab", got)
+	}
+}
+
 func TestNativeHandoverWaitsForLocalImportAndRefusesChangedDisk(t *testing.T) {
 	e, l, b := newHandoverTestEditor(t)
 	path := filepath.Join(t.TempDir(), "loading.cfg")
