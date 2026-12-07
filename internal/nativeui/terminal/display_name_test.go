@@ -6,8 +6,20 @@ import (
 
 	ui "networktoolkit/internal/nativeui"
 	"networktoolkit/internal/nativeui/app"
+	"networktoolkit/internal/nativeui/appstate"
 	"networktoolkit/internal/nativeui/nativeuitest"
 )
+
+// Engine-less fixtures normally share the nil engine's settings. These tests
+// change Saved, Recent, layout and prompt caches, so isolate their store.
+func labelTestWorkspace() *Workspace {
+	shell := app.NewShell(nil, "0.0.0")
+	w := NewWorkspace(shell)
+	state := *w.app
+	state.State = appstate.New(nil, shell.Post)
+	w.app = &state
+	return w
+}
 
 func TestClassicDisplayPromptNames(t *testing.T) {
 	for _, tc := range []struct{ line, previous, want string }{
@@ -50,8 +62,7 @@ func TestClassicDisplayPromptNames(t *testing.T) {
 }
 
 func TestNativeDisplayNameReadsStablePromptAndKeepsManualName(t *testing.T) {
-	shell := app.NewShell(nil, "0.0.0")
-	w := NewWorkspace(shell)
+	w := labelTestWorkspace()
 	h := nativeuitest.NewHost()
 	h.Timers = true
 	u := ui.NewUI(ui.Dark, h, w)
@@ -89,7 +100,7 @@ func TestNativeDisplayNameReadsStablePromptAndKeepsManualName(t *testing.T) {
 }
 
 func TestNativeDisplayNamesAcrossProfilesAndSnapshots(t *testing.T) {
-	w := NewWorkspace(app.NewShell(nil, "0.0.0"))
+	w := labelTestWorkspace()
 	info := SessionInfo{ID: "a", Type: "ssh", Host: "192.0.2.28", Port: 22, Username: "netops", LabelSource: "default", State: "connected"}
 	s := w.upsert(info)
 	nameIs := func(want string) {
@@ -187,7 +198,7 @@ func TestNativePaintsClassicTerminalLabels(t *testing.T) {
 	for _, theme := range []ui.Theme{ui.Dark, ui.Light} {
 		h := nativeuitest.NewHost()
 		h.Timers = true
-		w := NewWorkspace(app.NewShell(nil, "0.0.0"))
+		w := labelTestWorkspace()
 		u := ui.NewUI(theme, h, w)
 		size := ui.Size{W: 1440, H: 950}
 		u.Resize(size)
