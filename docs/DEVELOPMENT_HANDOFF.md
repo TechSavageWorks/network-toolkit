@@ -1852,3 +1852,13 @@ Documentation (Dec 6 2026, docs only, no release): README.md moved to the shared
 # Earlier releases
 
 Handoffs for the 1.17.x releases (v1.17.70 to v1.17.150, before the UX roadmap) are archived in [docs/archive/DEVELOPMENT_HANDOFF_1.17.md](archive/DEVELOPMENT_HANDOFF_1.17.md). Older per-release handoffs remain as docs/RELEASE###_HANDOFF.md.
+
+# Unreleased integration - Late-launch handle identity check (PR #129)
+
+Resumed the existing test-only PR and integrated the reviewed window-placement release candidate. The cancellation test now duplicates the synthetic event before the launcher returns it, verifies that the two handles name the same object, and waits until the original no longer names that object. This distinguishes a leaked original handle from a correctly closed handle whose numeric value Windows has already reused.
+
+Current main's ten-second scheduling allowance is retained. The duplicate is closed by the test. No production launch, elevation, UAC, credential or terminal behavior changes. Release metadata follows the window candidate at 1.21.135; this change does not require a new application release on its own.
+
+Windows amd64 test cross-compilation passed locally with Go 1.26.11 and vendored dependencies. The existing quick windows-browser-window job now executes exactly TestTerminalShellExplicitApprovalAndLateCancellation, with a 45-second test timeout and no opt-in environment gate or skip. Missing Windows support or a failed identity check fails the test. Hosted execution of this integration is pending. The original PR recorded four passing hosted executions in November; those are historical evidence, not a current Windows result. The focused test uses a synthetic event and launch seam and does not invoke real UAC.
+
+---
