@@ -1,0 +1,10 @@
+Network Toolkit 1.21.149
+
+## What's New
+
+- Switch between Native and Classic in App settings. Confirm once and Network Toolkit reopens in the mode you picked.
+
+## Additional Details
+
+- Cancel leaves the app open in its current interface. Finish active work or close detached windows before switching; failed settings saves or blocked restarts do not close the app.
+- Windows tests covered both renderer choices after the previous process exited. On Windows without WebView2, Classic keeps its supported browser fallback.

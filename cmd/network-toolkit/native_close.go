@@ -24,31 +24,44 @@ type nativePrimaryClose struct {
 
 // request starts the close; the window stays open until shutdown succeeds.
 func (c *nativePrimaryClose) request() {
+	c.requestWith(c.shutdown, false)
+}
+
+func (c *nativePrimaryClose) requestWith(shutdown func(func(error)), switching bool) {
 	if c.running {
 		return
 	}
 	c.running = true
 	stopApp := func() {
-		c.shutdown(func(err error) {
+		shutdown(func(err error) {
 			c.running = false
 			if err != nil {
-				c.notify("Network Toolkit could not close: " + err.Error())
+				if switching {
+					c.notify("Network Toolkit could not switch interfaces: " + err.Error())
+				} else {
+					c.notify("Network Toolkit could not close: " + err.Error())
+				}
 				return
 			}
 			c.closed()
 		})
 	}
-	if c.unsaved {
+	if c.unsaved && !switching {
 		stopApp()
 		return
 	}
 	c.flush(func(err error) {
 		if err != nil {
 			c.running = false
+			if switching {
+				c.notify("Settings could not be saved. Network Toolkit did not restart: " + err.Error())
+				return
+			}
 			c.unsaved = true
 			c.notify("Your last changes were not saved: " + err.Error() + " Close the window again to close anyway and lose those changes.")
 			return
 		}
+		c.unsaved = false
 		stopApp()
 	})
 }

@@ -1,3 +1,7 @@
+## Interface change restarts Toolkit (#352)
+
+The existing General selector asks before reopening in the chosen interface. The hosted engine uses the authenticated shutdown and waiting-copy paths, saves only the requested switch, and refuses to interrupt active work. Native preserves restorable editor work; Classic uses its normal close safeguards. Tests use fixture data only. Read the associated PR for exact checks and release state.
+
 ## Active: restore Reconnect and Windows SFTP drag-out (#350)
 
 Baseline: Network Toolkit 1.21.147 Beta, `fc3d715e`. Its hosted Windows quick check passed Explorer-to-Native upload but intermittently failed Native-to-Explorer. The candidate keeps native window message and paint storage valid during Windows callbacks and retains both real Explorer byte checks. The Terminal uses the existing Start a terminal card after disconnect, with Reconnect, R and View output. Use fixture-only testing in both interfaces. The open PR is the live checkpoint for exact heads and checks.

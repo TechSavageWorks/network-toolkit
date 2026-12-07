@@ -5,8 +5,8 @@
 // drop the last changes silently.
 const {test}=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
 const html=fs.readFileSync(require.resolve('../web/index.html'),'utf8');
-const saving=html.slice(html.indexOf('function storageError('),html.indexOf('\nfunction closeApp(){'));
-const closing=html.slice(html.indexOf('function closeApp(){'),html.indexOf('\nwindow.__networkToolkitClose='));
+const saving=html.slice(html.indexOf('function storageError('),html.indexOf('\nfunction closeApp('));
+const closing=html.slice(html.indexOf('function closeApp('),html.indexOf('\nwindow.__networkToolkitClose='));
 
 // page() runs the page's own save and close code. Timers are collected and
 // run by run(); the short waits between attempts at close run at once and
@@ -146,4 +146,12 @@ test('the question names what happened and offers to try again, close anyway or 
  // For a save that cannot succeed, trying again is not offered.
  root.children=[1];void p.c.askUnsavedClose(true);
  assert(!modals.at(-1).footer.includes('data-unsaved-close="retry"'));assert.match(modals.at(-1).body,/cannot be saved as they are/);
+});
+
+test('switching interfaces does not use the normal close-anyway path after a save failure',async()=>{
+ const p=page(many(refused));
+ p.c.askUnsavedClose=()=>assert.fail('switching requires a successful settings save');
+ assert.equal(await p.c.closeApp('native'),false);
+ assert.deepEqual(p.c.calls,['prepare','restore']);
+ assert.equal(p.c.shutDown,false);
 });

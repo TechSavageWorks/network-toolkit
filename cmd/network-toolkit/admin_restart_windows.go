@@ -110,6 +110,14 @@ var plainRestartLaunch = func(executable string, args []string, directory string
 	return process.Process, nil
 }
 
+func (a *application) launchInterfaceRestart() (string, error) {
+	return a.launchReopen(func(exe string, args []string, cwd string) (syscall.Handle, error) {
+		reopen := append([]string{}, args[:3]...)
+		reopen = append(reopen, interfaceReopenArg)
+		return plainRestartLaunch(exe, append(reopen, args[3:]...), cwd)
+	})
+}
+
 func (a *application) launchReopen(launch func(string, []string, string) (syscall.Handle, error)) (string, error) {
 	executable, err := adminRestartExecutable()
 	if err != nil {

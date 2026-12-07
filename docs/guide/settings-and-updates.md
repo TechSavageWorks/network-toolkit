@@ -12,7 +12,7 @@ The embedded Windows window disables browser dialogs, password suggestions, deve
 
 ## Interface
 
-On Windows the app draws its window directly with Windows, so it opens in its own window everywhere, including Windows Server without WebView2. **App settings → Appearance → Interface** chooses **Native** (the default) or **Classic**, the previous screen, which uses WebView2 or an Edge or Chrome window. A change applies the next time Network Toolkit starts. If the native window cannot open, the Classic screen opens instead.
+On Windows the app draws its window directly with Windows, so it opens in its own window everywhere, including Windows Server without WebView2. **App settings → General → Interface** chooses **Native** (the default) or **Classic**, the previous screen, which uses WebView2 or an Edge or Chrome window. Confirm **Restart in Native** or **Restart in Classic** to reopen in that interface. Finish active connections or jobs first. If the native window cannot open, the Classic screen opens instead.
 
 ## Interface size
 
