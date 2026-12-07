@@ -3,12 +3,58 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"syscall"
 	"testing"
+	"time"
 )
+
+func TestUpdateCleanupWindowsRevealSelectsExactFile(t *testing.T) {
+	if os.Getenv("NTK_UPDATE_CLEANUP_WINDOWS") != "1" {
+		t.Skip("hosted synthetic Explorer selection only")
+	}
+	path := filepath.Join(t.TempDir(), "preserved file, [1].exe")
+	if err := os.WriteFile(path, []byte("synthetic preserved file"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := showUpdateCleanupFile(path); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	// Inspect only the exact temporary folder this action opened; do not touch
+	// any other Explorer window. Spaces and commas exercise /select quoting.
+	script := `$ErrorActionPreference='Stop'
+$path=$env:NTK_CLEANUP_REVEAL_PATH
+$folder=[IO.Path]::GetDirectoryName($path)
+$shell=New-Object -ComObject Shell.Application
+$deadline=[DateTime]::UtcNow.AddSeconds(15)
+do {
+ foreach($window in @($shell.Windows())) {
+  try {
+   if($window.Document.Folder.Self.Path -eq $folder) {
+    $selected=$window.Document.SelectedItems()
+    if($selected.Count -eq 1 -and $selected.Item(0).Path -eq $path) { $window.Quit(); Write-Output 'Exact preserved file selected'; exit 0 }
+   }
+  } catch {}
+ }
+ Start-Sleep -Milliseconds 100
+} while([DateTime]::UtcNow -lt $deadline)
+throw 'Explorer did not select the exact preserved file'
+`
+	cmd := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script)
+	cmd.Env = append(os.Environ(), "NTK_CLEANUP_REVEAL_PATH="+path)
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("reveal: %v\n%s", err, output)
+	}
+	if string(namingTestBytes(t, path)) != "synthetic preserved file" {
+		t.Fatal("reveal changed the preserved file")
+	}
+}
 
 func TestUpdateCleanupWindowsTemporaryFailureKeepsRollback(t *testing.T) {
 	retentionTestResetState(t)

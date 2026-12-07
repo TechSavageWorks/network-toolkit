@@ -192,7 +192,11 @@ func (u *updater) render() {
 	}
 	if d != nil && d.Executable != nil && d.Executable.Warning != "" && !u.warned {
 		u.warned = true
-		u.e.shell.ToastAction("The app is running, but stable filename setup needs attention.", "error", "Open Updates", func() {
+		message := "The app is running, but stable filename setup needs attention."
+		if d.Cleanup != nil && d.Cleanup.Pending {
+			message = "Some update files were preserved. Open Updates to retry cleanup."
+		}
+		u.e.shell.ToastAction(message, "error", "Open Updates", func() {
 			u.e.openAppSettings("updates")
 		})
 	}
