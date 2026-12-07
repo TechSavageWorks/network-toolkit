@@ -247,12 +247,8 @@ func (w *Workspace) build() {
 
 	w.find = newFindBar(w)
 	w.notices = &ui.Box{Axis: ui.AxisColumn, Gap: 6, Align: ui.AlignStretch}
-	w.notices.StyleFn = func(x *ui.Ctx) ui.Style {
-		if len(w.notices.Children) == 0 {
-			return ui.Style{}
-		}
-		return ui.Style{Padding: ui.Sym(6, 8)}
-	}
+	w.notices.Style.Padding = ui.Sym(6, 8)
+	w.notices.Hidden = true
 	w.promptSlot = &ui.Box{Axis: ui.AxisColumn, Align: ui.AlignStretch}
 
 	w.tabs = w.newTabs()
@@ -1067,6 +1063,7 @@ func (w *Workspace) sync() {
 	w.status.Text = strings.Join(keep, " · ")
 	w.status.Tooltip = w.status.Text
 	w.notices.Children = w.sessionNotices(s)
+	w.notices.Hidden = len(w.notices.Children) == 0
 	w.syncPrompt()
 	w.syncConsole()
 	w.syncSerial()
