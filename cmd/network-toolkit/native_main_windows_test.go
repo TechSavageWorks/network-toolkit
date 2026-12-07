@@ -11,10 +11,23 @@ import (
 	"testing"
 	"time"
 	"unsafe"
+
+	"networktoolkit/internal/desktop"
 )
 
 // TestClassicMainWindow starts the actual app with no saved mode or override.
 func TestClassicMainWindow(t *testing.T) {
+	if os.Getenv("NETWORK_TOOLKIT_NATIVE_MAIN_TEST") != "1" {
+		t.Skip("set NETWORK_TOOLKIT_NATIVE_MAIN_TEST=1 to start the Windows app")
+	}
+	// Same installed-runtime probe as the app. Server images with no
+	// usable Runtime should open Classic in an isolated Edge app window.
+	if !desktop.WebViewRuntimeAvailable() {
+		t.Log("WebView2 Runtime unavailable; checking the actual no-override Classic browser launch")
+		testWindowsBrowserWindow(t, "")
+		return
+	}
+	t.Log("WebView2 Runtime available; checking the actual no-override embedded Classic launch")
 	startWindowsInterface(t, "Network Toolkit", "", "", false)
 }
 
@@ -140,6 +153,11 @@ func startWindowsInterface(t *testing.T, want, override, savedMode string, nativ
 	threadProcess := user32.NewProc("GetWindowThreadProcessId")
 	visible := user32.NewProc("IsWindowVisible")
 	title, _ := syscall.UTF16PtrFromString(want)
+	wantClass := "NetworkToolkit.WebView2.Window"
+	if native {
+		wantClass = "NetworkToolkitNativeWindow"
+	}
+	classPtr, _ := syscall.UTF16PtrFromString(wantClass)
 	var hwnd uintptr
 	deadline := time.Now().Add(60 * time.Second)
 	for time.Now().Before(deadline) {
@@ -148,7 +166,7 @@ func startWindowsInterface(t *testing.T, want, override, savedMode string, nativ
 			t.Fatalf("the app ended before its window opened\n%s", appLog())
 		default:
 		}
-		h, _, _ := findWindow.Call(0, uintptr(unsafe.Pointer(title)))
+		h, _, _ := findWindow.Call(uintptr(unsafe.Pointer(classPtr)), uintptr(unsafe.Pointer(title)))
 		if h != 0 {
 			var pid uint32
 			threadProcess.Call(h, uintptr(unsafe.Pointer(&pid)))
@@ -163,10 +181,6 @@ func startWindowsInterface(t *testing.T, want, override, savedMode string, nativ
 	}
 	if hwnd == 0 {
 		t.Fatalf("no visible %q window of the app's process within 60 s\n%s", want, appLog())
-	}
-	wantClass := "NetworkToolkit.WebView2.Window"
-	if native {
-		wantClass = "NetworkToolkitNativeWindow"
 	}
 	var class [128]uint16
 	user32.NewProc("GetClassNameW").Call(hwnd, uintptr(unsafe.Pointer(&class[0])), uintptr(len(class)))
