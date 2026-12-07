@@ -1,3 +1,7 @@
+## 1.21.145 Beta 1 - Identify files in Compare to
+
+- The Native Text Editor's Compare to menu shows the file path, source, tab number and Unsaved status, so same-named files are easy to tell apart. Use the arrow keys to pick the exact tab.
+
 ## 1.21.144 Beta 1 - Empty Editor and custom text colors
 
 - Native Text Editor keeps the New document strip, split view and Find available before any document opens. More > Text colors exposes the same seven color choices as Classic, with a scrollable panel on short windows.
