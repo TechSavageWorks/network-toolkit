@@ -1,3 +1,8 @@
+## 1.21.141 Beta 1 - Copy terminal names and scroll Discovery results
+
+- Terminal copies LLDP MAC addresses and system names, VLAN names and prompt hostnames. Native has a smaller hover hint and copied badge.
+- Discovery keeps the horizontal bar within reach and removes the inline methodology footer. Saved result data is unchanged.
+
 ## 1.21.140 Beta 1 - Terminal controls before connecting
 
 - Native Terminal matches Classic’s disabled session controls in both themes. The Position selector remains available before connecting.

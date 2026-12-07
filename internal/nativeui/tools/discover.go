@@ -1129,11 +1129,8 @@ func (e *env) renderDiscover(jd *jobData) []ui.Widget {
 	w := &discoverWorkspace{e: e, jd: jd, snap: s, run: j.ID + "|" + j.Started}
 	w.Grow = 1
 	w.build()
-	out := []ui.Widget{w}
-	if n := fieldStr(jd.d, "note"); n != "" {
-		out = append(out, vgap(8), helpLine(n))
-	}
-	return out
+	// Probe methodology remains in the recorded result, not beneath the table.
+	return []ui.Widget{w}
 }
 
 type discoverWorkspace struct {
@@ -1156,7 +1153,9 @@ type discoverWorkspace struct {
 
 // discoverOffsets keeps each run's list position across redraws while it
 // runs (every progress update builds the workspace again).
-var discoverOffsets = map[string]float64{}
+type discoveryOffsets struct{ horizontal, vertical float64 }
+
+var discoverOffsets = map[string]discoveryOffsets{}
 
 func (w *discoverWorkspace) build() {
 	e, j, s := w.e, w.jd.j, w.snap
@@ -1323,7 +1322,7 @@ func (w *discoverWorkspace) build() {
 	// .network-table: td and th padding 7px 6px, sort labels beside the
 	// heading, the table max-content wide (it scrolls sideways).
 	cfg := &ListConfig{ID: "network:" + w.run, View: "network:discover", Name: "addresses", Columns: shown, NoTools: true, MaxCellW: 260,
-		Results: true, CellPadV: 7, HeadPadV: 7, MinCellH: 29,
+		Results: true, PinHorizontalBar: true, CellPadV: 7, HeadPadV: 7, MinCellH: 29,
 		Rows: func() []any { return all }, DefaultSort: "address", Empty: empty,
 		Filter: func(r any, _ listPref) bool { return discoverMatch(r.(*discoverRow), e.discoverFilter()) },
 		OnRow: func(r any) {
@@ -1342,7 +1341,9 @@ func (w *discoverWorkspace) build() {
 	w.rows.Grow = 1
 	// #toolResultsScroll: a thin bar's stable gutter.
 	w.rows.Gutter = true
-	w.rows.Offset = discoverOffsets[w.run]
+	offset := discoverOffsets[w.run]
+	w.rows.Offset = offset.vertical
+	w.list.table.sx = offset.horizontal
 	w.list.stick = w.rows
 	bar := ui.VBox(0, w.toolbar(f))
 	bar.Align = ui.AlignStretch
@@ -1383,6 +1384,7 @@ func fmtNum(n float64) string {
 
 // refresh draws the list and the pane again after a filter or selection.
 func (w *discoverWorkspace) refresh() {
+	w.rememberOffsets()
 	w.build()
 	if lastCtx != nil {
 		lastCtx.Invalidate()
@@ -1824,10 +1826,14 @@ func (w *discoverWorkspace) Layout(x *ui.Ctx, r ui.Rect) {
 	w.pane.Layout(x, ui.Rect{X: r.X + listW + 6, Y: y, W: paneW, H: h})
 }
 
-func (w *discoverWorkspace) Paint(x *ui.Ctx, c ui.Canvas) {
-	if w.rows != nil {
-		discoverOffsets[w.run] = w.rows.Offset
+func (w *discoverWorkspace) rememberOffsets() {
+	if w.rows != nil && w.list != nil && w.list.table != nil {
+		discoverOffsets[w.run] = discoveryOffsets{horizontal: w.list.table.sx, vertical: w.rows.Offset}
 	}
+}
+
+func (w *discoverWorkspace) Paint(x *ui.Ctx, c ui.Canvas) {
+	w.rememberOffsets()
 	ui.PaintChildren(x, c, &w.Node)
 }
 func (w *discoverWorkspace) Event(*ui.Ctx, *ui.Event) bool { return false }
