@@ -361,7 +361,7 @@ func runDetachedEditorView(input io.Reader, noBrowser bool) error {
 		if nativeViewChosen() {
 			// The native interface's detached window: the same view token,
 			// so the owner allows only this view's routes.
-			err = runNativeView(ctx, "editor", launch.OwnerHost, launch.ViewID, launch.ViewToken, launch.Title, activate, cancel)
+			err = runNativeView(ctx, "editor", launch.OwnerHost, launch.ViewID, launch.ViewToken, launch.DataDir, launch.Title, activate, cancel)
 		} else {
 			err = desktop.Run(ctx, desktop.Config{
 				Title: launch.Title, URL: "http://" + launch.OwnerHost + "/editor-view/" + launch.ViewID,

@@ -39,18 +39,21 @@ type nativeWindowSpec struct {
 	// activate raises the window when the owner engine says so (detached
 	// windows; watchWindowActivation feeds it).
 	activate <-chan struct{}
+	// dataDir keeps the window's size and place (Network_Toolkit.window.json,
+	// shared with the WebView2 window of the same folder); "" keeps none.
+	dataDir string
 }
 
 // runNativeWindow runs the native main window until it closes. It talks to
 // this engine over the same routes and token as the page.
-func runNativeWindow(ctx context.Context, url, sessionToken, title string, stop context.CancelFunc) error {
+func runNativeWindow(ctx context.Context, url, sessionToken, dataDir, title string, stop context.CancelFunc) error {
 	loadNativeIcons()
 	if title == appName+" Terminal" {
 		// The standalone Terminal (`--terminal`, Network_Toolkit_Terminal.exe):
 		// the Terminal page alone, over this engine's session token.
 		shell := app.NewStandaloneShell(engine.New(url, sessionToken), model.Version, "terminal")
 		return runNativeShell(ctx, url, sessionToken, stop, shell, nativeWindowSpec{
-			title: title, icon: desktop.IconTerminal, width: 1024, height: 700, minW: 640, minH: 400,
+			title: title, icon: desktop.IconTerminal, width: 1024, height: 700, minW: 640, minH: 400, dataDir: dataDir,
 		})
 	}
 	if title == standaloneEditorTitle {
@@ -58,19 +61,19 @@ func runNativeWindow(ctx context.Context, url, sessionToken, title string, stop 
 		// editor window's minimum size.
 		shell := app.NewAppShell(engine.New(url, sessionToken), model.Version, app.AppEditor)
 		return runNativeShell(ctx, url, sessionToken, stop, shell, nativeWindowSpec{
-			title: title, icon: desktop.IconEditor, width: 1280, height: 800, minW: 640, minH: 400,
+			title: title, icon: desktop.IconEditor, width: 1280, height: 800, minW: 640, minH: 400, dataDir: dataDir,
 		})
 	}
 	shell := app.NewShell(engine.New(url, sessionToken), model.Version)
 	return runNativeShell(ctx, url, sessionToken, stop, shell, nativeWindowSpec{
-		title: appName, icon: desktop.IconToolkit, width: 1280, height: 800, minW: 960, minH: 600,
+		title: appName, icon: desktop.IconToolkit, width: 1280, height: 800, minW: 960, minH: 600, dataDir: dataDir,
 	})
 }
 
 // runNativeView runs a detached window (kind app.ViewTerminal or
 // app.ViewEditor) against the owner engine at ownerHost with the view token:
 // the owner allows that token only the view's own routes.
-func runNativeView(ctx context.Context, kind, ownerHost, viewID, viewToken, title string, activate <-chan struct{}, stop context.CancelFunc) error {
+func runNativeView(ctx context.Context, kind, ownerHost, viewID, viewToken, dataDir, title string, activate <-chan struct{}, stop context.CancelFunc) error {
 	loadNativeIcons()
 	url := "http://" + ownerHost
 	shell := app.NewViewShell(engine.New(url, viewToken), model.Version, app.ViewInfo{Kind: kind, ID: viewID, Title: title})
@@ -79,7 +82,7 @@ func runNativeView(ctx context.Context, kind, ownerHost, viewID, viewToken, titl
 		icon = desktop.IconEditor
 	}
 	return runNativeShell(ctx, url, viewToken, stop, shell, nativeWindowSpec{
-		title: title, icon: icon, width: 1024, height: 700, minW: 640, minH: 400, activate: activate,
+		title: title, icon: icon, width: 1024, height: 700, minW: 640, minH: 400, activate: activate, dataDir: dataDir,
 	})
 }
 
@@ -167,9 +170,19 @@ func runNativeShell(ctx context.Context, url, token string, stop context.CancelF
 			}
 		},
 	}
+	// The window opens where it was last closed (as the WebView2 window
+	// does) and saves its place whenever the user moves, resizes, maximizes
+	// or restores it, so a restart, an update or a crash keeps it.
+	var placement win32.Placement
+	if r, maximized, ok := desktop.LoadWindowPlacement(spec.dataDir, int32(spec.minW), int32(spec.minH)); ok {
+		placement = win32.Placement{Left: r.Left, Top: r.Top, Right: r.Right, Bottom: r.Bottom, Maximized: maximized}
+	}
 	return win32.Run(win32.Options{
 		Title: spec.title, Width: spec.width, Height: spec.height, MinWidth: spec.minW, MinHeight: spec.minH,
-		Dark: true, IconResource: spec.icon,
+		Dark: true, IconResource: spec.icon, Placement: placement,
+		OnPlacement: func(p win32.Placement) {
+			_ = desktop.SaveWindowPlacement(spec.dataDir, desktop.Rect{Left: p.Left, Top: p.Top, Right: p.Right, Bottom: p.Bottom}, p.Maximized)
+		},
 		OnClose: func() bool {
 			if finished || ctx.Err() != nil {
 				stop()
