@@ -1,0 +1,9 @@
+Network Toolkit 1.21.143
+
+## What's New
+
+- In a narrow Native Text Editor window, Docs, Connect and Files open over the document instead of squeezing it. Widen the window to restore the sidebar layout you were using.
+
+## Additional Details
+
+- Choosing a document returns focus to the editor. Escape closes the drawer. Hosted Windows tests covered the 640 × 400 detached window in both themes, side-by-side with Classic. This change is for the sidebar, not the entire Editor toolbar.
