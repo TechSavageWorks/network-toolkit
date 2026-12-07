@@ -1,0 +1,10 @@
+Network Toolkit 1.21.139
+
+## What's New
+
+- Hover over a highlighted IP address or subnet to see “Click to copy” beside the pointer. After copying, a themed checkmark appears in the same terminal pane.
+- Native terminal tabs show learned device names, and the terminal context menu follows the choices used in Classic.
+
+## Additional Details
+
+- Includes the integrated editor startup and transfer improvements. Native and Classic copy gestures were tested with synthetic sessions in split and detached windows, in light and dark themes.

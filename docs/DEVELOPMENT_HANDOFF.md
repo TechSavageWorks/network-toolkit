@@ -1,3 +1,7 @@
+# 1.21.139 Beta 1 - Terminal and editor improvements
+
+Release the verified integration at 5f78c69f as a beta. Remaining parity work continues separately. Required release checks, signing, and updater verification apply to this candidate.
+
 # Unreleased integration - Classic editor CSS invalidation guard (PR #178)
 
 Resumed the original PR on current main (cb0e6e3f). The obsolete graph-run-details styles were still present even though the control is no longer rendered. Removing them prevents their bare div selector after :has() from broadening Chromium's style invalidation work during editor input.
