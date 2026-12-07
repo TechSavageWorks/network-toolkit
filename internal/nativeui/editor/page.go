@@ -1004,7 +1004,7 @@ func (e *Editor) compareToMenu(x *ui.Ctx, d *Document, at ui.Point) {
 		return
 	}
 	items = append(items, ui.MenuItem{Divider: true}, ui.MenuItem{Text: "Cancel"})
-	ui.OpenMenuAt(x, at, items, 220)
+	ui.OpenChoiceMenu(x, at, items, 420)
 }
 
 // openContextMenu is the text's right-click menu (editor-context-menu.js:

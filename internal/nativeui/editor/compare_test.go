@@ -163,12 +163,15 @@ func TestCompareToMenuIdentifiesTheExactTab(t *testing.T) {
 	e, u, l, _, _ := newTestEditor(t, ui.Dark)
 	origin := openText(t, e, l, "baseline.cfg", "baseline")
 	first := openText(t, e, l, "first/config.txt", "first")
-	second := openText(t, e, l, "second/config.txt", "second")
+	second := openText(t, e, l, strings.Repeat("second-folder/", 8)+"config.txt", "second")
 	second.dirty = true
 	e.compareToMenu(&u.Ctx, origin, ui.Point{X: 30, Y: 30})
 	menu, ok := u.Focus().(*ui.Menu)
 	if !ok || len(menu.Items) != 5 || menu.Active != 1 {
 		t.Fatalf("comparison menu has no focused first choice: %v", u.Focus())
+	}
+	if menu.Bounds.W != 420 {
+		t.Fatalf("comparison picker width = %v", menu.Bounds.W)
 	}
 	if menu.Items[1].Text != first.Name() || !strings.Contains(menu.Items[1].Sub, first.Path+" · Tab 2") ||
 		menu.Items[2].Text != second.Name()+" · Unsaved" || !strings.Contains(menu.Items[2].Sub, second.Path+" · Tab 3") ||

@@ -49,6 +49,15 @@ type Menu struct {
 	scroll  float64
 	console   bool // Terminal context menu uses terminal-interaction.css sizing.
 	atPointer bool // Position inside the window at the pointer or keyboard anchor.
+	choiceWidth float64
+	choices []menuChoiceRow
+}
+
+// Wrapped text for a fixed-width document choice. Measure and input hit-testing
+// share its height, so long paths scroll and remain selectable.
+type menuChoiceRow struct {
+	title, detail []string
+	height        float64
 }
 
 const menuRowH = 30
@@ -57,13 +66,19 @@ const menuRowH = 30
 const menuHeaderH = 22
 
 func (m *Menu) inset() float64 {
+	if m.choiceWidth > 0 {
+		return 6
+	}
 	if m.console {
 		return 7 // border plus six pixels of padding
 	}
 	return 4
 }
 
-func (m *Menu) rowHeight(it MenuItem) float64 {
+func (m *Menu) rowHeight(i int, it MenuItem) float64 {
+	if i < len(m.choices) {
+		return m.choices[i].height
+	}
 	if m.console {
 		switch {
 		case it.Divider:
@@ -77,12 +92,36 @@ func (m *Menu) rowHeight(it MenuItem) float64 {
 	return menuItemH(it)
 }
 
-func (m *Menu) Measure(x *Ctx, _ Size) Size {
+func (m *Menu) Measure(x *Ctx, available Size) Size {
+	if m.choiceWidth > 0 {
+		width := math.Min(m.choiceWidth, math.Max(1, available.W-16))
+		textWidth := math.Max(1, width-2*m.inset()-16)
+		m.choices = make([]menuChoiceRow, len(m.Items))
+		height := 2 * m.inset()
+		for i, item := range m.Items {
+			row := &m.choices[i]
+			if item.Divider {
+				row.height = 9
+			} else {
+				weight := WeightNormal
+				if item.Sub != "" {
+					weight = WeightBold
+				}
+				row.title = wrapText(x, x.Theme.SansFont(11, weight), item.Text, textWidth)
+				if item.Sub != "" {
+					row.detail = wrapText(x, x.Theme.SansFont(10, WeightNormal), item.Sub, textWidth)
+				}
+				row.height = math.Max(28, 10+14*float64(len(row.title))+12*float64(len(row.detail))) + 2
+			}
+			height += row.height
+		}
+		return Size{W: width, H: height}
+	}
 	f := x.Theme.SansFont(12, WeightNormal)
 	w := m.MinW
 	h := 2 * m.inset()
-	for _, it := range m.Items {
-		h += m.rowHeight(it)
+	for i, it := range m.Items {
+		h += m.rowHeight(i, it)
 		if it.Divider {
 			continue
 		}
@@ -116,8 +155,8 @@ func (m *Menu) Layout(_ *Ctx, r Rect) {
 
 func (m *Menu) maxScroll() float64 {
 	height := 2 * m.inset()
-	for _, item := range m.Items {
-		height += m.rowHeight(item)
+	for i, item := range m.Items {
+		height += m.rowHeight(i, item)
 	}
 	return math.Max(0, height-m.Bounds.H)
 }
@@ -141,7 +180,7 @@ func (m *Menu) rows() []Rect {
 	inset := m.inset()
 	y := m.Bounds.Y + inset - m.scroll
 	for i, it := range m.Items {
-		h := m.rowHeight(it)
+		h := m.rowHeight(i, it)
 		out[i] = Rect{m.Bounds.X + inset, y, m.Bounds.W - 2*inset, h}
 		y += h
 	}
@@ -165,6 +204,31 @@ func (m *Menu) Paint(x *Ctx, c Canvas) {
 		it := m.Items[i]
 		if it.Divider {
 			c.FillRect(Rect{row.X + 4, row.Y + (row.H-1)/2, row.W - 8, 1}, t.Line)
+			continue
+		}
+		if m.choiceWidth > 0 && i < len(m.choices) {
+			choice := m.choices[i]
+			weight, color := WeightNormal, t.Text
+			if it.Title {
+				color = t.Muted
+			} else if it.Sub != "" {
+				weight = WeightBold
+			}
+			if i == m.Active && !it.Disabled {
+				button := row
+				button.H -= 2
+				c.FillRoundRect(button, 4, t.AccentBg)
+				c.StrokeRoundRect(button.Inset(Uniform(0.5)), 4, 1, t.Accent)
+			}
+			y := row.Y + 5
+			for _, line := range choice.title {
+				c.Text(t.SansFont(11, weight), color, row.X+8, y, line)
+				y += 14
+			}
+			for _, line := range choice.detail {
+				c.Text(t.SansFont(10, WeightNormal), t.Muted, row.X+8, y, line)
+				y += 12
+			}
 			continue
 		}
 		if it.Header {
@@ -305,6 +369,13 @@ func OpenMenu(x *Ctx, anchor Rect, items []MenuItem, minW float64) {
 // OpenMenuAt opens a context menu at the pointer and focuses its first action.
 func OpenMenuAt(x *Ctx, at Point, items []MenuItem, minW float64) {
 	m := &Menu{Items: items, Active: -1, MinW: minW, atPointer: true}
+	m.step(1)
+	openMenu(x, Rect{X: at.X, Y: at.Y}, m)
+}
+
+// OpenChoiceMenu presents named choices with wrapped details at a fixed width.
+func OpenChoiceMenu(x *Ctx, at Point, items []MenuItem, width float64) {
+	m := &Menu{Items: items, Active: -1, choiceWidth: width, atPointer: true}
 	m.step(1)
 	openMenu(x, Rect{X: at.X, Y: at.Y}, m)
 }
