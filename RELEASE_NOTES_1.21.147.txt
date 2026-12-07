@@ -1,0 +1,10 @@
+Network Toolkit 1.21.147
+
+## What's New
+
+- On smaller windows, Native SFTP shared-file actions stay within reach. Reports wrap long values, and Overview no longer shows an unused sidebar placement control.
+- Native Terminal uses the visible pane size when opening a session, including when you retry after an error.
+
+## Additional Details
+
+- Hosted Windows fixtures checked Discovery scrolling, the SFTP Client and Server, and first terminal sizes in single and split layouts. This does not replace testing on real equipment.
