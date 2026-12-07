@@ -350,9 +350,10 @@ func (s *sidebar) sync() {
 	// SFTP is offered only for a connected SSH terminal; without one the
 	// sidebar shows Saved (activeTab).
 	files := s.w.files != nil && s.w.files.available() && !s.w.single()
-	// A device that offers no SFTP has no SFTP tab; the open tab keeps its
-	// note until another tab is chosen, then the button goes away.
-	s.railBtn["files"].Hidden = !files || s.tab != "files" && !s.w.files.offered()
+	// The SFTP tab shows only where SFTP is offered (sftpUI.offered): never
+	// for a device that has none or one not known to have it.
+	files = files && s.w.files.offered()
+	s.railBtn["files"].Hidden = !files
 	// A one-session window keeps only Macros (DETACHED_TERMINAL).
 	s.railBtn["saved"].Hidden, s.railBtn["recent"].Hidden = s.w.single(), s.w.single()
 	if s.w.single() {
