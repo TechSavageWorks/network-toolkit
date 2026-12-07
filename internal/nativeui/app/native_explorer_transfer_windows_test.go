@@ -69,21 +69,17 @@ func TestHostedExplorerToTransferWindow(t *testing.T) {
 			}
 			w.UI.Layout()
 			if !started && client.connected && client.local.loaded && client.remote.loaded {
-				b := client.remote.lists[0].Bounds
-				if b.W < 30 || b.H < 30 {
-					t.Errorf("remote file list has no drop area: %+v", b)
-					w.Close()
-					return
-				}
-				// The client may scroll at a small work area; bring the first
-				// file row into view just as a user can, then require a real hit.
+				// Classic's visible path control is part of the pane's destination.
+				// The same physical Explorer gesture must hit outside the Native list.
+				pane := client.view.panes.remote
+				b := pane.path.Bounds
 				scroll := client.view.mainScroll
 				top := b.Y - scroll.Bounds.Y + scroll.Offset
-				scroll.ScrollTo(page.x, top, top+30)
-				b = client.remote.lists[0].Bounds
-				drop := ui.Point{X: b.X + b.W/2, Y: b.Y + 24}
-				if page.x.PointerTarget(drop) != client.remote.lists[0] {
-					t.Errorf("remote pane is covered at %+v: list=%+v scroll=%+v", drop, b, scroll.Bounds)
+				scroll.ScrollTo(page.x, top, top+b.H)
+				b = pane.path.Bounds
+				drop := ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2}
+				if !page.x.PointerWithin(pane, drop) || page.x.PointerTarget(drop) == client.remote.lists[0] {
+					t.Errorf("remote address drop target is covered or hit the list at %+v: address=%+v scroll=%+v", drop, b, scroll.Bounds)
 					w.Close()
 					return
 				}

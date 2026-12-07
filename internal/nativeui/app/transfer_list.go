@@ -22,12 +22,13 @@ type fileList struct {
 	grab   float64
 	// OnOpen opens a folder (or previews a file); OnMenu shows the context
 	// menu at a point; OnKey handles F2, Delete and the copy keys.
-	OnOpen   func(e rbEntry)
-	OnMenu   func(at ui.Rect)
-	OnKey    func(k ui.Key, ctrl bool) bool
-	OnSelect func()
-	OnDrop   func([]string)
-	empty    string
+	OnOpen     func(e rbEntry)
+	OnMenu     func(at ui.Rect)
+	OnKey      func(k ui.Key, ctrl bool) bool
+	OnSelect   func()
+	OnDrop     func([]string)
+	dropTarget ui.Widget // enclosing pane for a client-side drop
+	empty      string
 	// bare paints only the empty message, without the table header, while
 	// the list has not loaded (the page's <p class="muted"> placeholder).
 	bare bool

@@ -57,6 +57,13 @@ func (x *Ctx) PointerTarget(p Point) Widget {
 	return x.UI.hit(p)
 }
 
+// PointerWithin reports whether p belongs to a visible subtree, with the
+// same modal, overlapping-window and scroll visibility checks as dispatch.
+func (x *Ctx) PointerWithin(root Widget, p Point) bool {
+	target := x.PointerTarget(p)
+	return root != nil && target != nil && target == HitTest(root, p)
+}
+
 // Pressed reports whether w holds the pointer capture with a button down.
 func (x *Ctx) Pressed(w Widget) bool { return x.UI != nil && x.UI.capture == w && x.UI.buttonDown }
 

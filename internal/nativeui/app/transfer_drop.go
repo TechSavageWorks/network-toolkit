@@ -55,7 +55,7 @@ func (c *rbClient) paneDrop(from string) func(*ui.Ctx, ui.Point) bool {
 			return false
 		}
 		for _, list := range target.lists {
-			if x.PointerTarget(at) == list {
+			if x.PointerWithin(list.dropTarget, at) {
 				c.confirmTransfer(action, items)
 				return true
 			}

@@ -88,6 +88,28 @@ func TestNativeEditorExplorerDropImportsADraft(t *testing.T) {
 	}
 }
 
+func TestNativeEditorExplorerDropOnStatusBar(t *testing.T) {
+	e, u, l, backend, _ := newTestEditor(t, ui.Dark)
+	e.backend = &dropFixtureBackend{fakeBackend: backend, uploads: map[string]*bytes.Buffer{}}
+	dir := t.TempDir()
+	a, b := filepath.Join(dir, "first.cfg"), filepath.Join(dir, "second.cfg")
+	for _, path := range []string{a, b} {
+		if err := os.WriteFile(path, []byte("fixture\r\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	area := e.message.Bounds
+	at := ui.Point{X: area.X + area.W/2, Y: area.Y + area.H/2}
+	if !u.Ctx.PointerWithin(e, at) || e.acceptsFileDrop(&u.Ctx, at) {
+		t.Fatal("fixture did not select editor chrome outside the document")
+	}
+	u.Dispatch(&ui.Event{Kind: ui.FileDrop, Pos: at, Files: []string{a, b}})
+	l.pump(t, func() bool { return len(e.docs) == 2 && !e.docs[0].Loading && !e.docs[1].Loading })
+	if e.docs[0].Name() != "first.cfg" || e.docs[1].Name() != "second.cfg" || !e.docs[0].Untitled || !e.docs[1].Untitled {
+		t.Fatal("status-area drop did not open the two imported drafts in order")
+	}
+}
+
 func TestNativeEditorDropStreamsBoundedExactBytes(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "large fixture.cfg")
 	want := bytes.Repeat([]byte("hostname fixture\r\n"), 70000)

@@ -332,6 +332,12 @@ func TestTransferNamesAndPaths(t *testing.T) {
 }
 
 func TestTransferExplorerDropUpload(t *testing.T) {
+	for _, surface := range []string{"file row", "folder address", "empty pane"} {
+		t.Run(surface, func(t *testing.T) { testTransferExplorerDropUpload(t, surface) })
+	}
+}
+
+func testTransferExplorerDropUpload(t *testing.T, surface string) {
 	h := newTransferHarness(t, ui.Dark)
 	h.page.setMode("client")
 	v := h.page.views["ssh"]
@@ -346,7 +352,25 @@ func TestTransferExplorerDropUpload(t *testing.T) {
 	}
 	list := c.remote.lists[0]
 	bounds := list.Bounds
-	h.ui.Dispatch(&ui.Event{Kind: ui.FileDrop, Pos: ui.Point{X: bounds.X + 12, Y: bounds.Y + 42}, Files: []string{path}})
+	var at = ui.Point{X: bounds.X + 12, Y: bounds.Y + 42}
+	if surface == "folder address" {
+		b := v.panes.remote.path.Bounds
+		at = ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2}
+		if h.ui.Ctx.PointerTarget(at) == list {
+			t.Fatal("address fixture accidentally targets the file list")
+		}
+	}
+	if surface == "empty pane" {
+		// A filter leaves the open directory in place but clears the rows.
+		c.remote.filter = "fixture no existing matches"
+		if len(list.rows()) != 0 {
+			t.Fatal("fixture list is not empty")
+		}
+	}
+	if !h.ui.Ctx.PointerWithin(v.panes.remote, at) {
+		t.Fatalf("hidden or covered pane at %+v", at)
+	}
+	h.ui.Dispatch(&ui.Event{Kind: ui.FileDrop, Pos: at, Files: []string{path}})
 	h.settle("upload confirmation", func() bool { return len(h.ui.Overlays()) > 0 })
 	var upload *ui.Button
 	overlay := h.ui.Overlays()[len(h.ui.Overlays())-1]
@@ -429,10 +453,11 @@ func TestTransferExplorerDropWaitsForValidConfirmation(t *testing.T) {
 func TestTransferDragBetweenPanes(t *testing.T) {
 	for _, tc := range []struct {
 		name, from, to, action, path, local string
-		cancel, stale, covered              bool
+		cancel, stale, covered, address     bool
 	}{
 		{name: "upload", from: "local", to: "remote", action: "upload", path: "/backups/switch-2-2026-11-01.cfg", local: `C:\Users\operator\switch-2-2026-11-01.cfg`},
 		{name: "download", from: "remote", to: "local", action: "download", path: "/backups/ap-floor2.cfg", local: `C:\Users\operator\ap-floor2.cfg`},
+		{name: "address upload", from: "local", to: "remote", action: "upload", path: "/backups/switch-2-2026-11-01.cfg", local: `C:\Users\operator\switch-2-2026-11-01.cfg`, address: true},
 		{name: "escape", from: "local", to: "remote", cancel: true},
 		{name: "same pane", from: "local", to: "local"},
 		{name: "refreshed target", from: "local", to: "remote", stale: true},
@@ -451,6 +476,13 @@ func TestTransferDragBetweenPanes(t *testing.T) {
 				return ui.Point{X: b.X + 38, Y: b.Y + fileHeadH + 1.5*fileRowH}
 			}
 			from, to := row(tc.from), row(tc.to)
+			if tc.address {
+				b := c.view.panes.remote.path.Bounds
+				to = ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2}
+				if h.ui.Ctx.PointerTarget(to) == c.remote.lists[0] || !h.ui.Ctx.PointerWithin(c.view.panes.remote, to) {
+					t.Fatal("address fixture does not hit the pane outside the list")
+				}
+			}
 			if tc.from == tc.to {
 				to.X += 15
 			}
