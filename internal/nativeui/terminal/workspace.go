@@ -906,18 +906,47 @@ func (w *Workspace) sendPaste(s *session, text string, own bool) {
 	s.view.ScrollToBottom()
 }
 
-// UnfocusedShortcut handles R when no control owns keyboard input.
+// UnfocusedShortcut handles disconnected-session keys when no control owns keyboard input.
 func (w *Workspace) UnfocusedShortcut(_ *ui.Ctx, e *ui.Event) bool {
-	return w.reconnectShortcut(w.current(), e)
+	return w.endedSessionShortcut(w.current(), e)
 }
 
-func (w *Workspace) reconnectShortcut(s *session, e *ui.Event) bool {
-	if e.Kind != ui.KeyDown || e.Key != ui.Key('R') || e.Mods&^ui.ModShift != 0 ||
+func (w *Workspace) endedSessionShortcut(s *session, e *ui.Event) bool {
+	if e.Kind != ui.KeyDown || e.Mods&^ui.ModShift != 0 ||
 		!w.behavior().ReconnectKeys || !w.canReconnect(s) {
 		return false
 	}
-	w.reconnect(s)
-	return true
+	switch e.Key {
+	case ui.Key('R'):
+		w.reconnect(s)
+		return true
+	case ui.Key('S'):
+		if w.x == nil || w.sidebar == nil {
+			return false
+		}
+		if w.x.UI != nil {
+			for _, overlay := range w.x.UI.Overlays() {
+				if overlay.Modal {
+					return false
+				}
+			}
+		}
+		name := manualDisplayName(s.info.ManualName, &s.info.NameExplicit, s.info.LabelSource, s.info)
+		p := profile{Name: name, Explicit: name != "", Config: s.cfg}
+		if s.info.ProfileID != "" {
+			for _, saved := range w.profiles() {
+				if saved.ID == s.info.ProfileID {
+					p.Name, p.Explicit = saved.Name, saved.Explicit
+					break
+				}
+			}
+		}
+		// Use the ordinary review dialog: opening or cancelling it must not
+		// save a profile, reconnect, or send input to the closed transport.
+		(&libRow{s: w.sidebar, p: p}).nameDialog("save")
+		return true
+	}
+	return false
 }
 
 // shortcut handles the page's terminal keys before the console.
@@ -927,7 +956,7 @@ func (w *Workspace) shortcut(x *ui.Ctx, e *ui.Event) bool {
 	}
 	s := w.current()
 	inter := w.interaction()
-	if s != nil && x.Focused(s.view) && w.reconnectShortcut(s, e) {
+	if s != nil && x.Focused(s.view) && w.endedSessionShortcut(s, e) {
 		return true
 	}
 	if w.mac != nil && w.mac.shortcut(e) {

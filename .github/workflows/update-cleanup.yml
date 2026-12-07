@@ -1,0 +1,63 @@
+name: Update cleanup recovery
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/update-cleanup.yml
+      - cmd/network-toolkit/updater*.go
+      - internal/nativeui/tools/updater*.go
+      - web/assets/app-updater.js
+      - scripts/app-updater.test.cjs
+      - scripts/update-cleanup.browser.cjs
+permissions:
+  contents: read
+concurrency:
+  group: cleanup-${{ github.event_name }}-${{ (github.ref == 'refs/heads/main' && github.run_id) || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+jobs:
+  cleanup-recovery:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Verify real Windows locks and read-only files preserve current and rollback binaries
+        env:
+          NTK_UPDATE_CLEANUP_WINDOWS: '1'
+        run: |
+          $fixtureTemp = Join-Path $env:GITHUB_WORKSPACE 'cleanup-fixture-temp'
+          New-Item -ItemType Directory -Path $fixtureTemp | Out-Null
+          $env:TEMP = $fixtureTemp
+          $env:TMP = $fixtureTemp
+          go test -mod=vendor ./cmd/network-toolkit -run '^TestUpdate(Cleanup|Retention)' -count=1 -timeout=3m -v
+      - name: Verify Native recovery controls call the exact server actions
+        if: success() || failure()
+        env:
+          NTK_PREVIEW_GDI: '1'
+          NTK_PREVIEW: ${{ runner.temp }}/cleanup-controls
+        run: |
+          New-Item -ItemType Directory -Force -Path $env:NTK_PREVIEW | Out-Null
+          go test -mod=vendor ./internal/nativeui/tools -run '^TestUpdateCleanupControls$' -count=1 -v
+      - name: Verify Classic recovery controls and updater behavior
+        if: success() || failure()
+        run: node --test scripts/app-updater.test.cjs
+      - name: Exercise the visible Classic recovery controls in Windows Edge
+        if: success() || failure()
+        env:
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/cleanup-controls
+        run: |
+          npm install --prefix "$env:RUNNER_TEMP/cleanup-browser" --no-audit --no-fund playwright@1.62.1
+          $env:PLAYWRIGHT_MODULE = "$env:RUNNER_TEMP/cleanup-browser/node_modules/playwright"
+          node scripts/update-cleanup.browser.cjs
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: cleanup-controls
+          path: ${{ runner.temp }}/cleanup-controls
+          if-no-files-found: error
+          retention-days: 14

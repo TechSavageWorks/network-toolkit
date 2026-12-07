@@ -63,6 +63,7 @@ type appUpdater struct {
 	// companionsInstall: the last install of the separate programs in this
 	// run (automatic after an update, or the manual button); memory only.
 	companionsInstall *companionInstallState
+	cleanup           updateCleanupStatus
 }
 
 func updateNewer(candidate, current string) bool {
@@ -370,7 +371,7 @@ func (a *application) updateBusy() []string {
 	return busy
 }
 func (a *application) updateStatusLocked() map[string]any {
-	return map[string]any{"currentVersion": model.Version, "executable": updateNamingStatus(), "restartedAfterUpdate": a.updateHealthDir != "", "finalizing": a.updateFinalizing.Load(), "supported": runtime.GOOS == "windows" && runtime.GOARCH == "amd64" && a.windowMode == "main", "mode": "direct", "currentChannel": updateBuildChannel, "channel": func() string {
+	return map[string]any{"currentVersion": model.Version, "executable": updateNamingStatus(), "cleanup": a.updater.cleanup, "restartedAfterUpdate": a.updateHealthDir != "", "finalizing": a.updateFinalizing.Load(), "supported": runtime.GOOS == "windows" && runtime.GOARCH == "amd64" && a.windowMode == "main", "mode": "direct", "currentChannel": updateBuildChannel, "channel": func() string {
 		if a.updater.channel == "beta" {
 			return "beta"
 		}
@@ -404,6 +405,13 @@ func (a *application) handleUpdates(w http.ResponseWriter, r *http.Request) {
 	}
 	if a.updater.installing {
 		jsonError(w, 409, "An update is already installing.")
+		return
+	}
+	if a.updater.cleanup.Busy && r.URL.Path != "/api/updates/cleanup-show" {
+		jsonError(w, 409, "Update cleanup is running. Please wait.")
+		return
+	}
+	if a.handleUpdateCleanupLocked(w, r) {
 		return
 	}
 	if a.handleUpdateFeedLocked(w, r) || a.handleUpdateCompanionsLocked(w, r) {

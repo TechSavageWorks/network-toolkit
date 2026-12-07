@@ -467,7 +467,7 @@ func (p *pane) Paint(x *ui.Ctx, c ui.Canvas) {
 
 // Event makes a pressed pane the one the toolbar acts on.
 func (p *pane) Event(x *ui.Ctx, e *ui.Event) bool {
-	if (p.focusInWelcome(x) || x.Focused(p.options)) && p.w.reconnectShortcut(p.session(), e) {
+	if (p.focusInWelcome(x) || x.Focused(p.options)) && p.w.endedSessionShortcut(p.session(), e) {
 		return true
 	}
 	if e.Kind == ui.MouseDown && p.w.paneFocus != p.index {
