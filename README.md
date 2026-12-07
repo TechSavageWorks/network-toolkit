@@ -56,6 +56,7 @@ Network Toolkit is for network and systems administrators who want their everyda
 <details>
 <summary><b>More about the Terminal</b></summary>
 
+- Native terminal highlights the row under the pointer. Click a highlighted address, interface or status value to copy it. A brief Copied notice appears in the pane where the copy succeeded.
 - Terminal tabs show a recognized device name above its address. Names you set in Saved or Recent take priority. The name follows the session across reconnects and separate windows.
 - Switch prompts use the full terminal area from the moment you connect or reconnect, including in split panes.
 - The SFTP tab appears for recognized file servers or devices that have successfully offered SFTP. Use Browse SFTP to check an unknown SSH device when needed; connecting never starts that check automatically.
