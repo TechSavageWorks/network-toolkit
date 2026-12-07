@@ -398,6 +398,32 @@ func testTransferExplorerDropUpload(t *testing.T, surface string) {
 	t.Fatalf("missing exact upload request: %v", h.posts())
 }
 
+func TestTransferExplorerDropRefusesFTPRemotePane(t *testing.T) {
+	h := newTransferHarness(t, ui.Dark)
+	h.page.setProtocol("ftp")
+	h.page.setMode("client")
+	v := h.page.views["ftp"]
+	c := v.c
+	c.cfg.Host, c.cfg.Username, c.cfg.Security = "192.0.2.12", "operator", "plain"
+	c.cfg.password = "fixture"
+	c.connect()
+	h.settle("connection", func() bool { return c.connected && c.remote.loaded })
+	b := v.panes.remote.path.Bounds
+	at := ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2}
+	if !h.ui.Ctx.PointerWithin(v.panes.remote, at) {
+		t.Fatal("FTP address control was not hit")
+	}
+	h.ui.Dispatch(&ui.Event{Kind: ui.FileDrop, Pos: at, Files: []string{filepath.Join(t.TempDir(), "fixture.cfg")}})
+	if !strings.Contains(c.note, "atomic collision handling") || len(h.ui.Overlays()) != 0 || c.busy {
+		t.Fatalf("FTP drop should be refused without review or transfer: %q", c.note)
+	}
+	for _, p := range h.posts() {
+		if p["action"] == "upload" {
+			t.Fatal("FTP external drop started a transfer")
+		}
+	}
+}
+
 func TestTransferExplorerDropWaitsForValidConfirmation(t *testing.T) {
 	for _, mode := range []string{"Cancel", "Remote changed", "Local changed", "Reconnected"} {
 		t.Run(mode, func(t *testing.T) {

@@ -442,6 +442,13 @@ func (pv *rbPaneView) Event(x *ui.Ctx, e *ui.Event) bool {
 		return false
 	}
 	if pv.p.side == "remote" {
+		// Classic refuses direct Explorer drops onto FTP/FTPS because that
+		// path cannot guarantee atomic collision handling. The explicit
+		// file picker and client operations are unchanged.
+		if pv.v.c.k != "ssh" {
+			pv.v.c.setNote("Explorer uploads to FTP/FTPS cannot guarantee safe atomic collision handling. Use SFTP or the explicit FTP transfer controls.", "error")
+			return true
+		}
 		pv.v.uploadPaths(e.Files)
 	} else {
 		pv.v.copyLocalDrops(e.Files)
