@@ -229,6 +229,53 @@ async function checkTerminal(mode){
  pass(mode+': actual xterm drag selection, exact clipboard copy and app context menus work with mouse and Shift+F10');
 }
 
+async function pairMenuScreens(viewport, nativeDir, classicPath, pairDir, name) {
+ const pair = await browser.newPage({viewport:{width:2*viewport.width+8, height:viewport.height}});
+ try {
+  const image = file => '<img src="data:image/png;base64,'+fs.readFileSync(file).toString('base64')+'">';
+  await pair.setContent('<body style="margin:0;display:flex;gap:8px">'+image(path.join(nativeDir,name))+image(classicPath)+'</body>');
+  await pair.evaluate(() => Promise.all([...document.images].map(img => img.decode())));
+  await pair.screenshot({path:path.join(pairDir,name)});
+ } finally { await pair.close(); }
+}
+
+async function editorCompareParity([nativeDir, classicDir, pairDir]) {
+ const viewport = {width:1280, height:800};
+ fs.mkdirSync(classicDir, {recursive:true});
+ fs.mkdirSync(pairDir, {recursive:true});
+ for (const theme of ['dark', 'light']) {
+  const context = await make('main', {theme, viewport});
+  try {
+   const exactPaths = ['baseline.cfg', 'first/config.txt', 'second-folder/'.repeat(8)+'config.txt'];
+   const origin = await page.evaluate(async paths => {
+    const editor = NetworkToolkitFileEditor;
+    for (const [i, path] of paths.entries()) {
+     const content = ['baseline', 'first', 'second'][i];
+     await editor.open({id:path, path, source:'Local computer', read:async()=>({content}), write:async()=>({ok:true})});
+    }
+    return editor.documents.get(paths[0]).uid;
+   }, exactPaths);
+   await page.locator('[data-ed-text]:visible').fill('second edit');
+   assert(await page.evaluate(uid => NetworkToolkitFileEditor.openTabActions(uid), origin));
+   await page.locator('[data-ed-context-action="compareTo"]').click();
+   const menu = page.locator('.nt-editor-compare-menu');
+   const choices = menu.locator('[data-ed-compare-target]');
+   assert.deepEqual(await choices.locator('strong').allTextContents(), ['config.txt','config.txt · Unsaved']);
+   assert.deepEqual(await choices.locator('small').allTextContents(), exactPaths.slice(1).map((path, i) => 'Local computer · '+path+' · Tab '+(i+2)));
+   assert(await menu.getByRole('menuitem',{name:'Cancel'}).isVisible());
+   const name = 'editor-compare-chooser-'+theme+'.png';
+   const classicPath = path.join(classicDir, name);
+   await page.screenshot({path:classicPath});
+   await pairMenuScreens(viewport, nativeDir, classicPath, pairDir, name);
+   pass(theme+' Compare to chooser displays two distinct paths and the unsaved marker');
+  } finally { await context.close(); }
+ }
+ assert.deepEqual(report.errors, []);
+ assert.deepEqual(report.dialogs, []);
+ assert.deepEqual(report.assetFailures, []);
+ report.passed = true;
+}
+
 async function terminalMenuParity(folders) {
  const [nativeDir, classicDir, pairDir] = folders;
  assert(nativeDir && classicDir && pairDir);
@@ -329,6 +376,7 @@ async function terminalMenuParity(folders) {
 (async()=>{
  if(out)fs.mkdirSync(out,{recursive:true});
  browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_EXECUTABLE||undefined});
+ if(process.argv[2]==='--editor-compare-parity')return editorCompareParity(process.argv.slice(3));
  if(process.argv[2]==='--terminal-menu-parity')return terminalMenuParity(process.argv.slice(3));
  for(const mode of ['main','editor-standalone','editor','terminal','detached']){
   const context=await make(mode);await checkShared(mode);await checkDragOutKeepsDialog(mode);

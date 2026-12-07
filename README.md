@@ -89,6 +89,7 @@ See the [Terminal guide](docs/guide/terminal.md).
 - Choose **More > Text colors** to adjust the editor background, normal text and syntax colors in either interface.
 - **Works with the Terminal:** send selected commands to a Terminal session and bring terminal output back into a document. In a detached SFTP workspace, Edit opens the selected file in the main Text Editor on the same SSH connection.
 - **Move between editor windows:** detach documents into a connected window, or hand eligible local files and drafts to an already open standalone Text Editor. Native and Classic keep unsaved text and supported undo history, and retain the original tab if the destination cannot confirm it.
+- Compare two open documents by their tab names and paths, including files with the same name in different folders.
 - **Compare:** marks moved blocks, uses gray spacers to keep matching lines aligned, and can highlight the changed portions of paired lines. It keeps FortiOS policies with matching IDs and UUIDs aligned across inserted blocks.
 - Related right-click commands are grouped in submenus, and Word Wrap works in large files.
 

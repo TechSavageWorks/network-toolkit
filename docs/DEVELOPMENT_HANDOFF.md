@@ -34,6 +34,8 @@ For Claude Code, ChatGPT/Codex and other development tools. Read AGENTS.md and t
 
 **Current work and next steps.** The PR or issue checkpoint is the live record; historical release sections below are snapshots.
 
+**Compare to picker (#337).** Show the full path, source, tab number, and unsaved marker for each candidate. Keep exact document identity through keyboard selection and preserve existing menus and Editor behavior. Hosted fixtures compare two same-named files in separate folders.
+
 **Native empty Editor and custom palette (#343).** Keep the New document strip, empty split and Find available on startup. The seven Classic text-color roles use saved shared preferences. Validation must cover a compact detached viewport and preserve the earlier sidebar and SFTP authorization changes.
 
 **Compact Native Editor (#339).** On narrow windows the files panel uses a drawer. The wide collapse preference remains independent. Synthetic 640 × 400 Native and Classic fixtures cover document selection, keyboard focus, resizing and detached-window preference isolation. Review the exact-head Windows parity screenshots before staging the next beta.
