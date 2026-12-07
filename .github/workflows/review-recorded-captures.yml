@@ -2,6 +2,7 @@ name: Inspect existing synthetic capture pairs
 on:
   push:
     branches: [chore/review-native-classic-editor-captures]
+    paths: [.github/workflows/review-recorded-captures.yml]
 permissions:
   actions: read
   contents: read
