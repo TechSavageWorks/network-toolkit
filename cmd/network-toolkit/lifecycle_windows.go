@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"log"
 	"os"
 	"strings"
 	"syscall"
@@ -79,7 +80,12 @@ func runLifecycle(ctx context.Context, url, sessionToken string, stop context.Ca
 		Stop:                 stop,
 		Activate:             activate,
 		OnClosing:            onClosing,
-		OnReady:              onReady,
+		OnReady: func() {
+			// OnReady runs only after the visible embedded window's
+			// own application document has completed its startup probe.
+			log.Print("Classic WebView2 workspace ready")
+			onReady()
+		},
 		InstallRuntime:       appWebViewInstall,
 	})
 	if err != nil {

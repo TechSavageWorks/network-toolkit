@@ -118,6 +118,7 @@ func TestNativePreparedExplorerHandleNeedsRealPointerDrag(t *testing.T) {
 }
 
 func TestNativeEditorFilesDropChecksSourceAndForwardsBindings(t *testing.T) {
+	t.Run("mounted Editor Files shows the cue before local and SFTP drops", testEditorFilesPointerCue)
 	h := newTransferHarness(t, ui.Dark)
 	h.page.setMode("client")
 	c := h.page.views["ssh"].c
@@ -159,6 +160,113 @@ func TestNativeEditorFilesDropChecksSourceAndForwardsBindings(t *testing.T) {
 		if !drop(h.page.x, ui.Point{}) || reason == "" || len(refs) != 0 {
 			t.Fatal("a refreshed folder must not open stale selections")
 		}
+	}
+}
+
+// fileCueCanvas records where the production compositor drew the first
+// cue line; the text may wrap, depending on the actual window font metrics.
+type fileCueCanvas struct {
+	textCanvas
+	at   ui.Point
+	seen bool
+}
+
+func (c *fileCueCanvas) Text(f ui.Font, color ui.Color, x, y float64, text string) {
+	c.textCanvas.Text(f, color, x, y, text)
+	if strings.HasPrefix(text, "Copy files · Drop") {
+		c.at, c.seen = ui.Point{X: x, Y: y}, true
+	}
+}
+
+func testEditorFilesPointerCue(t *testing.T) {
+	for _, tc := range []struct {
+		name, side string
+		theme      ui.Theme
+	}{
+		{"local dark", "local", ui.Dark},
+		{"SFTP light", "remote", ui.Light},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newTransferHarness(t, tc.theme)
+			h.page.setMode("client")
+			c := h.page.views["ssh"].c
+			c.cfg.Host, c.cfg.Username, c.cfg.Fingerprint = "192.0.2.12", "operator", "SHA256:exampleexampleexample"
+			c.cfg.password = "fictional"
+			c.connect()
+			h.settle("files in both panes", func() bool { return c.connected && c.remote.loaded && c.local.loaded })
+			f := NewEditorFiles(h.shell, "ssh", tc.side)
+			f.Files().Base().FixedW = 390
+			document := ui.NewButton("Editor document target", "", ui.BtnGhost, nil)
+			document.Grow = 1
+			row := ui.HBox(8, f.Files(), document)
+			row.Align = ui.AlignStretch
+			window := ui.NewUI(tc.theme, nativeuitest.NewHost(), row)
+			window.Resize(ui.Size{W: 1280, H: 800})
+			list := f.view("ssh").panes.local.list
+			if tc.side == "remote" {
+				list = f.view("ssh").panes.remote.list
+			}
+			entries := list.rows()
+			var from ui.Point
+			var path string
+			for i, e := range entries {
+				if !e.Directory {
+					from = ui.Point{X: list.Bounds.X + 20, Y: list.Bounds.Y + fileHeadH + (float64(i)+0.5)*fileRowH}
+					path = e.Path
+					break
+				}
+			}
+			b := document.Bounds
+			a := ui.Point{X: b.X + 35, Y: b.Y + 60}
+			below := ui.Point{X: a.X + 80, Y: a.Y + 75}
+			if path == "" || window.Ctx.PointerTarget(from) != list || window.Ctx.PointerTarget(a) != document {
+				t.Fatalf("real Files row and adjacent document target are not independently hittable: %v %v", from, a)
+			}
+			cue := func() *fileCueCanvas {
+				paint := &fileCueCanvas{}
+				window.Paint(paint)
+				return paint
+			}
+			var received []EditorFileRef
+			f.OnDropDocuments = func(x *ui.Ctx, at ui.Point, files []EditorFileRef, why string) bool {
+				if why != "" || x.PointerTarget(at) != document {
+					t.Fatalf("unexpected document drop at %v: %s", at, why)
+				}
+				received = files
+				return true
+			}
+			press := func() { window.Dispatch(&ui.Event{Kind: ui.MouseDown, Pos: from, Button: ui.ButtonLeft}) }
+			move := func(p ui.Point) { window.Dispatch(&ui.Event{Kind: ui.MouseMove, Pos: p}) }
+			release := func(p ui.Point) { window.Dispatch(&ui.Event{Kind: ui.MouseUp, Pos: p, Button: ui.ButtonLeft}) }
+			press()
+			if cue().seen {
+				t.Fatal("cue must not appear on an ordinary press")
+			}
+			move(a)
+			first := cue()
+			move(below)
+			second := cue()
+			if !first.seen || !second.seen || first.at.X <= a.X || first.at.Y <= a.Y ||
+				second.at.X <= first.at.X || second.at.Y <= first.at.Y ||
+				window.Ctx.PointerTarget(below) != document || len(received) != 0 ||
+				len(list.pane.chosen()) != 1 || list.pane.chosen()[0].Path != path {
+				t.Fatal("the hint did not follow the drag over the document while preserving target and selection")
+			}
+			window.Dispatch(&ui.Event{Kind: ui.KeyDown, Key: ui.KeyEscape})
+			release(below)
+			if cue().seen || len(received) != 0 {
+				t.Fatal("Escape left a cue or opened a document")
+			}
+			press()
+			move(a)
+			release(a)
+			if cue().seen || len(received) != 1 || received[0].Side != tc.side || received[0].Path != path {
+				t.Fatalf("release did not remove the hint and deliver one named source: %+v", received)
+			}
+			if tc.side == "remote" && received[0].Binding()["connectionId"] != "conn1" {
+				t.Fatal("the cue changed the existing SFTP binding")
+			}
+		})
 	}
 }
 

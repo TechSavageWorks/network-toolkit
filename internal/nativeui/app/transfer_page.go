@@ -460,7 +460,7 @@ func (pv *rbPaneView) Event(x *ui.Ctx, e *ui.Event) bool {
 			pv.v.c.setNote("Explorer uploads to FTP/FTPS cannot guarantee safe atomic collision handling. Use SFTP or the explicit FTP transfer controls.", "error")
 			return true
 		}
-		pv.v.uploadPaths(e.Files)
+		pv.v.uploadPaths(e.Files, true)
 	} else {
 		pv.v.copyLocalDrops(e.Files)
 	}
