@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"networktoolkit/internal/editorbuffer"
@@ -15,7 +16,8 @@ import (
 
 type dropFixtureBackend struct {
 	*fakeBackend
-	uploads map[string]*bytes.Buffer
+	uploadsMu sync.Mutex
+	uploads   map[string]*bytes.Buffer
 }
 
 func (f *dropFixtureBackend) Open(ctx context.Context, id Identity, mode string, remote map[string]any) (uint64, error) {
@@ -25,13 +27,17 @@ func (f *dropFixtureBackend) Open(ctx context.Context, id Identity, mode string,
 	if filepath.IsAbs(id.Path) || id.Binding.Kind != "localDraft" || !id.Untitled || id.Source != "Desktop import" {
 		return 0, errors.New("drop must open a named draft, not the disk source")
 	}
+	f.uploadsMu.Lock()
 	f.uploads[id.UID] = &bytes.Buffer{}
+	f.uploadsMu.Unlock()
 	return f.fakeBackend.Open(ctx, id, "draft", remote)
 }
 
 func (f *dropFixtureBackend) Buffer(ctx context.Context, uid string, req Request, out any) error {
 	switch req.Action {
 	case "import-chunk":
+		f.uploadsMu.Lock()
+		defer f.uploadsMu.Unlock()
 		b := f.uploads[uid]
 		if b == nil || int64(b.Len()) != req.Offset {
 			return errors.New("invalid import chunk")
@@ -39,6 +45,8 @@ func (f *dropFixtureBackend) Buffer(ctx context.Context, uid string, req Request
 		_, err := b.Write(req.Data)
 		return err
 	case "import-finish":
+		f.uploadsMu.Lock()
+		defer f.uploadsMu.Unlock()
 		b := f.uploads[uid]
 		if b == nil || int64(b.Len()) != req.Size {
 			return errors.New("invalid final import length")
@@ -47,7 +55,9 @@ func (f *dropFixtureBackend) Buffer(ctx context.Context, uid string, req Request
 		if err != nil {
 			return err
 		}
+		f.mu.Lock()
 		f.docs[uid].imp = imp
+		f.mu.Unlock()
 		delete(f.uploads, uid)
 		return nil
 	}
