@@ -11,3 +11,10 @@ Baseline: `v1.21.134`; compare the Native front end with Classic on the same sou
 | Editor, file transfer and remaining tools | Classic front end and existing browser workflows | Unverified in this audit. Compare create/open/save, selection, text/navigation shortcuts, drag/drop, live and unavailable states using fixtures. |
 
 A row is complete only when the equivalent controls, state transitions and input gestures are exercised and verified in both modes. Capture unresolved differences explicitly. No parity or release claim based solely on unit tests or a single view.
+
+
+## Main tools, navigation and settings review
+
+Compare navigation from the sidebar, diagnostic groups, command search and settings links with the Classic action that opens the same destination. Include the Local network and Hosts file pages, specific transfer protocol links, and searchable setting choices. Use synthetic routes and keep all changes behind the existing review and authorization flows.
+
+The current Windows parity suite captures overview, saved targets, reports, diagnostic results, discovery details, packet capture, speed test, Wake on LAN, local configuration, network utilities and all nine App settings categories in both themes. The capture list also includes Welcome, status colors, customization, command search and Help. Screenshots cover those named states. Behavior checks below concern the particular interactions exercised.
