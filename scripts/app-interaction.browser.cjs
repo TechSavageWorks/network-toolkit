@@ -305,7 +305,12 @@ async function terminalMenuParity(folders) {
     await screen.hover({position:pos});
     const hint = page.locator('.nt-terminal-copy-hint.visible:visible').first();
     await hint.waitFor();
-    assert.equal(await hint.textContent(), 'Click to copy IP / CIDR');
+    assert.equal(await hint.textContent(), 'Copy');
+    assert.equal(await screen.evaluate(el=>getComputedStyle(el).cursor), 'copy');
+    assert.equal(await screen.evaluate(el=>el.closest('.xterm').hasAttribute('title')),false);
+    const hintRect=await hint.boundingBox(), screenRect=await screen.boundingBox();
+    assert.equal(hintRect.height,17);
+    assert.ok(Math.abs(hintRect.x-screenRect.x-pos.x-14)<=2,'Copy hint must follow the pointer');
     await screen.click({position:pos});
     await page.waitForFunction(async () => (await navigator.clipboard.readText()) === '192.0.2.5');
     const status = page.locator('.nt-terminal-copy-confirmed .nt-terminal-copy-status:visible').first();
@@ -325,6 +330,7 @@ async function terminalMenuParity(folders) {
     await page.screenshot({path:classicPath});
     await menu.locator('[data-terminal-menu-action="copy-line"]').click();
     await page.waitForFunction(async () => (await navigator.clipboard.readText()).trim() === 'IP 192.0.2.5');
+    if(nativeDir!=='-'){
     const pair = await browser.newPage({viewport:{width:2*viewport.width+8, height:viewport.height}});
     try {
      const image = file => '<img src="data:image/png;base64,'+fs.readFileSync(file).toString('base64')+'">';
@@ -334,6 +340,7 @@ async function terminalMenuParity(folders) {
      await pair.screenshot({path:path.join(pairDir,file)});
      }
     } finally { await pair.close(); }
+    }
     if (mode === 'split' && theme === 'dark') {
      const header = 'LocalPort ChassisId         SysName';
      const lldp = 'A3        001122-aabbcc  22 LAB SW';
@@ -363,7 +370,7 @@ async function terminalMenuParity(folders) {
       await page.waitForFunction(async text => (await navigator.clipboard.readText()) === text, value);
      }
     }
-    pass(mode+' '+theme+': menu rendered in both interfaces and Classic copied the fixture line');
+    pass(mode+' '+theme+': Classic copy pointer, compact hint, confirmation and context menu passed'+(nativeDir==='-'?'':' with Native visual comparison'));
    } finally { await context.close(); }
   }
  }

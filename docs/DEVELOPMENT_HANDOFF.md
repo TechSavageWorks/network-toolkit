@@ -1,3 +1,7 @@
+## Update banners, copy appearance, and startup mode
+
+PR #359 batches the automatic Native update notice and the Open Updates recovery button with the scoped terminal copy and mode-labelled splash changes from #360 and #361. Preserve both Win32 focus and cursor paths when merging. No version is staged on this integration. Once v1.21.150 is published and exact checks pass, integrate against live main and use the next unused full Stable release. Keep update opt-in and download/install consent, and do not claim personal Windows verification.
+
 ## Interface change restarts Toolkit (#352)
 
 The existing General selector asks before reopening in the chosen interface. The hosted engine uses the authenticated shutdown and waiting-copy paths, saves only the requested switch, and refuses to interrupt active work. Native preserves restorable editor work; Classic uses its normal close safeguards. Tests use fixture data only. Read the associated PR for exact checks and release state.

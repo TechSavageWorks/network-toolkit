@@ -351,6 +351,10 @@ func cursorHandle(c nativeui.Cursor) uintptr {
 		id = idcNo
 	case nativeui.CursorMove:
 		id = 32646 // IDC_SIZEALL
+	case nativeui.CursorCopy:
+		if h := terminalCopyCursor(); h != 0 {
+			return h
+		}
 	case nativeui.CursorCross:
 		id = 32515 // IDC_CROSS
 	}
