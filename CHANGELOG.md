@@ -1,3 +1,7 @@
+## 1.21.136 Beta 1 - Universal terminal highlighting
+
+- Universal terminal highlighting now colors more switch configuration output, including spanning-tree and PoE commands. Commands, options and values are easier to distinguish in light and dark themes.
+
 ## 1.21.135 Beta 1 - The window remembers its size and position
 
 - Owner report on 1.21.130: "after every restart and update, it forgets its window size and position". The native window (default since 1.21.117) never saved its frame and always opened at 1280×800 where Windows chose. It now reads and writes `Network_Toolkit.window.json` of its data folder, the file the WebView2 window keeps (`desktop.LoadWindowPlacement`/`SaveWindowPlacement`, fitted with `fitWindowBounds`), opens maximized when it was, and saves on the end of a move or resize, on maximize and restore, on `WM_QUERYENDSESSION` and on close (`win32.Options.Placement`/`OnPlacement`). Main window, standalone apps and detached windows, each in its own folder as in Classic.
