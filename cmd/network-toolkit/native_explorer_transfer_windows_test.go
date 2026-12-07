@@ -143,7 +143,10 @@ func exerciseNativeExplorerTransfer(t *testing.T, outgoing bool) {
 				}
 			}
 		}
-		t.Fatalf("native fixture: %v\n%s", err, log)
+		if !cue {
+			t.Fatalf("native fixture: %v\n%s", err, log)
+		}
+		t.Errorf("native fixture: %v\n%s", err, log)
 	}
 	if cue {
 		if materialized.Load() != 0 {
@@ -164,6 +167,7 @@ func exerciseNativeExplorerTransfer(t *testing.T, outgoing bool) {
 		} else {
 			t.Fatal(err)
 		}
+		t.Log("Verified cancellation: zero materializations, empty destination, unchanged source")
 		return
 	}
 	got, err := os.ReadFile(destination)

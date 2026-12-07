@@ -114,6 +114,7 @@ if($NativeTransfer){
  if(![SFTPDirectInput]::SetWindowPos($owner,[IntPtr]::Zero,$left,$top,0,0,0x0041)){throw 'Cannot position the Native fixture'}
 }
 $source=Client-Point $owner $FromX $FromY $FromWidth $FromHeight
+$cueFailures=New-Object System.Collections.Generic.List[string]
 function Capture-Cue([string]$phase,[bool]$held){
  if(!$CueDirectory){return}
  $args=@('-NoProfile','-NonInteractive','-File',(Join-Path $PSScriptRoot 'native-file-cue-capture.ps1'),'-OwnerProcessID',$OwnerProcessID,'-ExecutablePath',$ExecutablePath,'-WindowClass',$fixtureClass,'-OutputFile',(Join-Path $CueDirectory ($phase+'.png')))
@@ -121,7 +122,7 @@ function Capture-Cue([string]$phase,[bool]$held){
  $capture=& powershell.exe @args
  $captureExit=$LASTEXITCODE
  $capture | Set-Content -LiteralPath (Join-Path $CueDirectory ($phase+'.json')) -Encoding UTF8
- if($captureExit -ne 0){throw ('Cue capture failed: '+$phase)}
+ if($captureExit -ne 0){$cueFailures.Add('Cue capture failed: '+$phase)}
 }
 $timeline=New-Object System.Collections.Generic.List[object]
 function Mark-Input([string]$kind){$timeline.Add(@{kind=$kind;tickMS=[SFTPDirectInput]::GetTickCount64()})}
@@ -256,7 +257,11 @@ try{
    [void][SFTPDirectInput]::SetCursorPos($to.X,$to.Y);Wait-NativeDropAccepted $to.X $to.Y
   }
   if($Mode -eq 'CancelBefore'){Mark-Input 'escape-before';[SFTPDirectInput]::keybd_event(27,0,0,[UIntPtr]::Zero);Start-Sleep -Milliseconds 150;[SFTPDirectInput]::keybd_event(27,0,2,[UIntPtr]::Zero)}
- }finally{Mark-Input 'release-before';[SFTPDirectInput]::mouse_event(4,0,0,0,[UIntPtr]::Zero);Mark-Input 'release-after'}
+ }finally{
+  # A failed observation must cancel the synthetic gesture before mouse-up.
+  if($CueDirectory -and $Mode -eq 'CancelBefore'){[SFTPDirectInput]::keybd_event(27,0,0,[UIntPtr]::Zero);Start-Sleep -Milliseconds 150;[SFTPDirectInput]::keybd_event(27,0,2,[UIntPtr]::Zero)}
+  Mark-Input 'release-before';[SFTPDirectInput]::mouse_event(4,0,0,0,[UIntPtr]::Zero);Mark-Input 'release-after'
+ }
  Check-OwnedDialogs
  if($Mode -eq 'BaselineSaveDialog'){
   $until=[DateTime]::UtcNow.AddSeconds(15);while($saveDialogs.Count -eq 0 -and [DateTime]::UtcNow -lt $until){Check-OwnedDialogs;Start-Sleep -Milliseconds 50}
@@ -283,5 +288,10 @@ try{
   if(!(Test-Path -LiteralPath $ExpectedPath)){throw 'Actual Explorer destination file did not arrive'}
  }else{if(@(Get-ChildItem -LiteralPath $DestinationDirectory -Force).Count -ne 0){throw 'Cancelled gesture published files into destination'}}
  Check-OwnedDialogs
+ if($CueDirectory){
+  $inputEvidence.cancelNoWrites=($Mode -eq 'CancelBefore' -and @(Get-ChildItem -LiteralPath $DestinationDirectory -Force).Count -eq 0)
+  $inputEvidence.cueCaptureFailures=$cueFailures.ToArray()
+  if($cueFailures.Count){throw ($cueFailures -join '; ')}
+ }
  @{mode=$Mode;sourcePID=$OwnerProcessID;actualMouseDrag=$true;actualExplorer=$true;saveDialogCount=$saveDialogs.Count;fixtureHostWindowCount=@([SFTPDirectInput]::Find($OwnerProcessID,$fixtureClass)).Count;from=@($source.X,$source.Y);to=@($to.X,$to.Y);materializationObserved=([bool]$MaterializingFile -and (Test-Path -LiteralPath $MaterializingFile));nativeDrag=(Native-DragEvidence);finished=$true}|ConvertTo-Json -Compress
 }finally{Mark-Input 'script-finally';Clear-Raised;[SFTPDirectInput]::mouse_event(4,0,0,0,[UIntPtr]::Zero);if($inputEvidence){$inputEvidence.timeline=$timeline.ToArray();$inputEvidence.saveDialogs=$saveDialogs.ToArray();try{$inputEvidence.nativeDrag=(Native-DragEvidence)}catch{};$inputEvidence|ConvertTo-Json -Depth 8 -Compress|Set-Content -LiteralPath ($FinishedFile+'.input.json') -Encoding UTF8};try{$window.Quit()}catch{}}

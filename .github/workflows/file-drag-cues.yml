@@ -7,7 +7,6 @@ on:
     paths:
       - .github/workflows/file-drag-cues.yml
       - scripts/native-file-cue-capture.ps1
-      - internal/nativeui/nativeuitest/pointer_windows.go
       - scripts/native-editor-file-cue.ps1
       - scripts/native-terminal-sftp123.ps1
       - scripts/sftp-direct121-native-driver.js
@@ -60,13 +59,21 @@ jobs:
           NTK_EDITOR_FILE_CUE_WINDOWS: '1'
           TOOLKIT_NATIVE_TEST_OUTPUT: ${{ runner.temp }}/file-drag-cues
         run: go test -mod=vendor ./internal/nativeui/editor -run '^TestEditorFilesHeldCueWindows$' -count=1 -timeout=5m -v
-      - name: Observe Classic Editor Files held copy and no-drop feedback then cancel
+      - name: Observe Classic outbound held copy and no-drop feedback then cancel
         if: success() || failure()
         env:
           NETWORK_TOOLKIT_NATIVE_SFTP121_TEST: '1'
           NETWORK_TOOLKIT_FILE_CUE_TEST: '1'
           TOOLKIT_NATIVE_TEST_OUTPUT: ${{ runner.temp }}/file-drag-cues/classic-outbound
         run: go test -mod=vendor ./cmd/network-toolkit -run '^TestNativeSFTPDirect121InstalledWebView2$' -count=1 -timeout=8m -v
+      - name: Hold move cancel and release rows in the actual Classic Editor Files window
+        if: success() || failure()
+        env:
+          NETWORK_TOOLKIT_NATIVE_SFTP121_TEST: '1'
+          NETWORK_TOOLKIT_FILE_CUE_TEST: '1'
+          NETWORK_TOOLKIT_FILE_CUE_EDITOR_ONLY: '1'
+          TOOLKIT_NATIVE_TEST_OUTPUT: ${{ runner.temp }}/file-drag-cues/classic-editor
+        run: go test -mod=vendor ./cmd/network-toolkit -run '^TestNativeSFTPDirect121InstalledWebView2$' -count=1 -timeout=5m -v
       - uses: actions/upload-artifact@v7
         if: always()
         with:

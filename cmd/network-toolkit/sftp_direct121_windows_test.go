@@ -27,7 +27,6 @@ import (
 
 	"golang.org/x/crypto/ssh"
 	"networktoolkit/internal/desktop"
-	"networktoolkit/internal/nativeui/nativeuitest"
 )
 
 // The only sources/destinations are temporary synthetic files. Full production
@@ -39,6 +38,7 @@ func TestNativeSFTPDirect121InstalledWebView2(t *testing.T) {
 	}
 	diagnostic122 := os.Getenv("NETWORK_TOOLKIT_NATIVE_DRAG122_DIAGNOSTIC") == "1"
 	cueOnly := os.Getenv("NETWORK_TOOLKIT_FILE_CUE_TEST") == "1"
+	editorCueOnly := cueOnly && os.Getenv("NETWORK_TOOLKIT_FILE_CUE_EDITOR_ONLY") == "1"
 	phase122 := os.Getenv("NETWORK_TOOLKIT_NATIVE_DRAG122_PHASE")
 	if diagnostic122 && phase122 != "baseline121" && phase122 != "candidate122" {
 		t.Fatal("explicit baseline121 or candidate122 phase required")
@@ -341,6 +341,9 @@ func TestNativeSFTPDirect121InstalledWebView2(t *testing.T) {
 				if cueOnly {
 					tests = []gestureCase{{"cancel-before", "cancel-before", "/one.txt", "", "CancelBefore", "Normal"}}
 				}
+				if editorCueOnly {
+					tests = nil
+				}
 				capturedFailure := false
 				for _, test := range tests {
 					name := label + "-" + test.name
@@ -382,6 +385,7 @@ func TestNativeSFTPDirect121InstalledWebView2(t *testing.T) {
 						}
 						cmd := exec.CommandContext(ctx, "powershell.exe", args...)
 						out, e := cmd.CombinedOutput()
+						gestureErr := e
 						attempt := map[string]any{"name": name, "sourcePID": pid, "caseStartTickMS": caseStart, "commandEndTickMS": sftp122TickMS(), "speed": test.speed, "sourceGeometry": state.Geometry, "sourceHitTested": true}
 						if b, readErr := os.ReadFile(finished + ".input.json"); readErr == nil {
 							var v any
@@ -391,10 +395,10 @@ func TestNativeSFTPDirect121InstalledWebView2(t *testing.T) {
 						}
 						attempts = append(attempts, attempt)
 						slow.Store(false)
-						if e != nil {
+						if e != nil && !cueOnly {
 							return fmt.Errorf("actual %s gesture: %w %s", name, e, out)
 						}
-						if !json.Valid(bytes.TrimSpace(out)) {
+						if gestureErr == nil && !json.Valid(bytes.TrimSpace(out)) {
 							return fmt.Errorf("native evidence not JSON: %s", out)
 						}
 						terminalState, terminalNote := "", ""
@@ -452,6 +456,16 @@ func TestNativeSFTPDirect121InstalledWebView2(t *testing.T) {
 						if _, e = h.command(view, nativeEditorCommand{Action: "verify-dirty"}); e != nil {
 							return e
 						}
+						if cueOnly {
+							if _, e = h.command(view, nativeEditorCommand{Action: "verify-cue-cleared"}); e != nil {
+								return e
+							}
+							attempt["cancelNoWrites"] = true
+							attempt["cueClearedAndSelectionKept"] = true
+							if gestureErr != nil {
+								return fmt.Errorf("actual %s gesture observations failed after verified cancellation: %w %s", name, gestureErr, out)
+							}
+						}
 						cases = append(cases, map[string]any{"name": name, "speed": test.speed, "passed": true, "materializeRequests": materialized.Load() - before, "terminalState": terminalState, "terminalNote": terminalNote, "sourceHitTested": true, "sourceGeometry": state.Geometry, "input": json.RawMessage(bytes.TrimSpace(out))})
 						return nil
 					}
@@ -484,8 +498,8 @@ func TestNativeSFTPDirect121InstalledWebView2(t *testing.T) {
 					}
 				}
 				if cueOnly {
-					if _, e := h.command(view, nativeEditorCommand{Action: "verify-cue-cleared"}); e != nil {
-						return e
+					if !editorCueOnly {
+						continue
 					}
 					if e := h.editorFileCueInput(view, "/one.txt", "editor-remote"); e != nil {
 						return e
@@ -594,8 +608,7 @@ func TestNativeSFTPDirect121InstalledWebView2(t *testing.T) {
 		result <- e
 		cancel()
 	}()
-	restorePointer := func() {}
-	err = desktop.Run(ctx, desktop.Config{Title: "Network Toolkit synthetic SFTP121 acceptance", URL: server.URL + "/", SessionToken: a.token, DataDir: filepath.Join(private, "webview"), Stop: cancel, OnClosing: func() { restorePointer() }, NativeFileDragObserver: func(event desktop.NativeFileDragObservation) {
+	err = desktop.Run(ctx, desktop.Config{Title: "Network Toolkit synthetic SFTP121 acceptance", URL: server.URL + "/", SessionToken: a.token, DataDir: filepath.Join(private, "webview"), Stop: cancel, NativeFileDragObserver: func(event desktop.NativeFileDragObservation) {
 		if cueOnly {
 			file, e := os.OpenFile(filepath.Join(traceDir122, "classic.jsonl"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
 			if e == nil {
@@ -609,9 +622,6 @@ func TestNativeSFTPDirect121InstalledWebView2(t *testing.T) {
 		}
 		mu.Unlock()
 	}, OnReady: func() {
-		if cueOnly {
-			restorePointer = nativeuitest.ShowHostedPointer()
-		}
 		close(ready)
 	}})
 	if err != nil {
