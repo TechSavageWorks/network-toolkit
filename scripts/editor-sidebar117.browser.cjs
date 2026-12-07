@@ -6,7 +6,7 @@ const profiles=[{id:'verify',type:'ssh',name:'SSH verification',host:'verify.inv
 const ftp={id:'ftp',name:'Manual FTPS',host:'ftp.invalid',port:21,username:'fixture',security:'explicit',credentialId:''};
 const catalog=[...profiles.map(p=>({id:'ssh:'+p.id,name:p.name,protocol:'ssh',host:p.host,port:p.port})),{id:'ftp:ftp',name:ftp.name,protocol:'ftps',host:ftp.host,port:ftp.port}];
 const save=()=>fs.writeFileSync(path.join(out,'editor-sidebar117-results.json'),JSON.stringify(report,null,2)),check=name=>{report.checks.push(name);console.log('PASS '+name);save();};
-async function start(root,width,detached=false,height=950){
+async function start(root,width,detached=false,height=950,compact=false){
  const ctx=await browser.newContext({viewport:{width,height}}),page=await ctx.newPage(),calls=[];activePage=page;page.setDefaultTimeout(15000);let allowed=!detached,explorerPending=false,pending='',owned={},saved={activePage:'editor',appUpdatePreferences:{enabled:false},terminalProfiles:profiles,ftpProfiles:[ftp],theme:'light'},reviewRows=[];
  page.on('pageerror',e=>report.errors.push(e.message));
  await ctx.route('https://saved113.toolkit.test/**',async route=>{const request=route.request(),url=new URL(request.url()),p=url.pathname,b=request.postData()?request.postDataJSON():null;try{
@@ -43,8 +43,18 @@ async function start(root,width,detached=false,height=950){
   return route.fulfill({body,contentType:html?'text/html':p.endsWith('.js')?'application/javascript':p.endsWith('.css')?'text/css':p.endsWith('.svg')?'image/svg+xml':'application/octet-stream'});
  }catch(e){report.errors.push(e.message);return route.fulfill({status:500,contentType:'application/json',body:JSON.stringify({error:e.message})});}});
  await page.goto('https://saved113.toolkit.test/'+(detached?'editor-view/'+child:''));await page.waitForFunction(()=>window.__networkToolkitStartupState===1&&online);
+ if(compact){
+  await page.evaluate(async()=>{
+   navigate('editor');
+   for(const name of ['first','second']){
+    await NetworkToolkitFileEditor.open({id:'compact-'+name,source:'Local computer',path:name+'.cfg',
+     read:async()=>({content:'hostname '+name+'\n'}),write:async()=>({ok:true})});
+   }
+  });
+ }else{
  await page.evaluate(async()=>{navigate('editor');await NetworkToolkitFileEditor.newDocument();const d=NetworkToolkitFileEditor.active;window.saved113Doc=d;window.saved113Editor=document.querySelector('#networkToolkitFileEditor');});
  const text=page.locator('[data-ed-text]');await text.fill('UNSAVED_SYNTHETIC_113\nretain this text');await text.dispatchEvent('input');
+ }
  return {page,ctx,calls,legacyLocalApproval:root===baseline,allow:value=>{allowed=value},request:()=>{reviewRows=[{viewId:child,name:'Fixture child',requestId:'b'.repeat(32),profile:catalog[0]}]}};
 }
 async function retained(page){assert(await page.evaluate(()=>NetworkToolkitFileEditor.active===saved113Doc&&document.querySelector('#networkToolkitFileEditor')===saved113Editor&&NetworkToolkitFileEditor.active.content.includes('UNSAVED_SYNTHETIC_113')&&NetworkToolkitFileEditor.active.dirty));}
@@ -91,7 +101,7 @@ async function railChecks(page,id,wide){
 }
 async function compactSidebar(){
  for(const theme of ['light','dark']){
-  const f=await start(current,640,true,400),page=f.page;
+  const f=await start(current,640,true,400,true),page=f.page;
   try{
    const sidebar=page.locator('[data-ed-files-sidebar]'),docs=page.locator('[data-editor-files-panel="documents"]');
    const files=page.locator('[data-editor-files-panel="files"]'),text=page.locator('[data-ed-text]');
@@ -129,7 +139,20 @@ async function compactSidebar(){
  if(process.argv.includes('--compact-only')){
   assert(out,'TOOLKIT_TEST_OUTPUT required');fs.mkdirSync(out,{recursive:true});
   browser=await chromium.launch({headless:true});
-  try{await compactSidebar();assert.deepEqual(report.errors,[]);report.passed=true;save();}
+  try{await compactSidebar();
+   if(process.argv[3]&&process.argv[4]){
+    const pair=await browser.newPage({viewport:{width:1288,height:400}});
+    fs.mkdirSync(process.argv[4],{recursive:true});
+    for(const theme of ['light','dark'])for(const state of ['closed','docs']){
+     const name='editor-compact-'+state+'-'+theme+'.png';
+     const sources=[process.argv[3],out].map(dir=>'data:image/png;base64,'+fs.readFileSync(path.join(dir,name)).toString('base64'));
+     await pair.setContent('<style>body{margin:0;display:flex;gap:8px;background:#888}</style>'+sources.map(src=>'<img src="'+src+'">').join(''));
+     await pair.evaluate(()=>Promise.all([...document.images].map(i=>i.decode())));
+     await pair.screenshot({path:path.join(process.argv[4],name)});
+    }
+    await pair.close();
+   }
+   assert.deepEqual(report.errors,[]);report.passed=true;save();}
   catch(error){report.failure=error.stack;save();throw error;}
   finally{await browser.close();}
   return;

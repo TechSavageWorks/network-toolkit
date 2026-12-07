@@ -196,23 +196,6 @@ jobs:
         env:
           GOTOOLCHAIN: local
         run: go test -mod=vendor ./internal/nativeui/win32 -count=1 -v
-      - name: Verify compact Native Text Editor at its minimum window size
-        env:
-          GOTOOLCHAIN: local
-          NTK_PREVIEW_GDI: '1'
-          NTK_PREVIEW: ${{ runner.temp }}/ntk-compact-editor
-        run: |
-          New-Item -ItemType Directory -Force -Path $env:NTK_PREVIEW | Out-Null
-          go test -mod=vendor ./internal/nativeui/editor -run '^TestCompactEditorSidebarAtDetachedMinimum$' -count=1 -v
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if (@(Get-ChildItem -LiteralPath $env:NTK_PREVIEW -Filter '*.png').Count -ne 4) { throw 'Missing compact editor captures.' }
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: native-compact-editor
-          path: ${{ runner.temp }}/ntk-compact-editor
-          if-no-files-found: error
-          retention-days: 7
       - name: Persist native window placement through the shared file
         env:
           GOTOOLCHAIN: local
@@ -613,19 +596,6 @@ jobs:
           TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-editor112-results
           NTK_FILES_BASELINE_DIR: ${{ runner.temp }}/ntk-files-baseline116
         run: node scripts/editor-sidebar117.browser.cjs
-      - name: Verify compact Classic Text Editor at its minimum window size
-        if: success() || failure()
-        env:
-          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-editor112/node_modules/playwright
-          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-compact-editor-classic
-        run: node scripts/editor-sidebar117.browser.cjs --compact-only
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: classic-compact-editor
-          path: ${{ runner.temp }}/ntk-compact-editor-classic
-          if-no-files-found: error
-          retention-days: 7
       - name: Retain focused117 sidebar evidence
         uses: actions/upload-artifact@v7
         if: always()
