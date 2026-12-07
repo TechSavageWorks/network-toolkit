@@ -11,10 +11,10 @@ const origin='http://initial-size.toolkit.test',report={passed:false,checks:[],e
 let browser,page;
 (async()=>{
  fs.mkdirSync(out,{recursive:true});
- browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_EXECUTABLE||undefined,args:['--no-sandbox']});
+ browser=await chromium.launch(process.env.PARITY_EDGE==='1' ? {channel:'msedge',headless:false} : {headless:true,executablePath:process.env.CHROMIUM_EXECUTABLE||undefined,args:['--no-sandbox']});
  page=await browser.newPage({viewport:{width:1280,height:800}});page.setDefaultTimeout(15000);
  page.on('pageerror',error=>report.errors.push(error.message));
- const sessions=[],requests=[];let saved={activePage:'terminal',theme:'dark',appUpdatePreferences:{enabled:false},terminalSidebarSide:'right',terminalSidebarWidth:280,terminalFontSize:13,terminalProfiles:[{id:'lab',name:'Lab switch',type:'ssh',host:'192.0.2.10',port:22,username:'operator',authMethod:'password'}]};
+ const sessions=[],requests=[];let saved={activePage:'terminal',theme:'dark',appUpdatePreferences:{enabled:false},terminalSidebarSide:'right',terminalSidebarWidth:process.env.PARITY_EDGE==='1'?300:280,terminalFontSize:13,terminalProfiles:[{id:'lab',name:'Lab switch',type:'ssh',host:'192.0.2.10',port:22,username:'operator',authMethod:'password'}]};
  await page.route(origin+'/**',async route=>{
   const request=route.request(),pathname=new URL(request.url()).pathname,method=request.method();
   if(pathname.startsWith('/api/')){
@@ -64,9 +64,19 @@ let browser,page;
    await terminalDisplayBarrier(e);
    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
    const b=t.buffer.active,screen=e.element.querySelector('.xterm-screen').getBoundingClientRect(),view=e.element.getBoundingClientRect();
-   return {cols:t.cols,rows:t.rows,cursorRow:b.cursorY+1,prompt:b.getLine(b.baseY+b.cursorY).translateToString(true),lastRenderedRow:e.element.querySelector('.xterm-rows').lastElementChild.textContent,unusedPixels:view.bottom-screen.bottom,cellHeight:screen.height/t.rows};
+   const scroll=e.element.querySelector('.xterm-viewport');
+   return {cols:t.cols,rows:t.rows,cursorRow:b.cursorY+1,prompt:b.getLine(b.baseY+b.cursorY).translateToString(true),lastRenderedRow:e.element.querySelector('.xterm-rows').lastElementChild.textContent,unusedPixels:view.bottom-screen.bottom,cellHeight:screen.height/t.rows,cellWidth:screen.width/t.cols,consoleWidth:view.width,consoleHeight:view.height,viewportWidth:innerWidth,viewportHeight:innerHeight,dpiScale:devicePixelRatio,font:t.options.fontFamily,fontSize:t.options.fontSize,lineHeight:t.options.lineHeight,scrollbarStyle:getComputedStyle(scroll).scrollbarWidth,scrollbarGutter:scroll.offsetWidth-scroll.clientWidth};
   },request);
   report.checks.push({label,request,geometry});
+  if(process.env.NTK_GRID_PARITY==='1'){
+   const fixture={'first saved connection':'first','new connection in unequal split pane':'unequal-column'}[label];
+   if(fixture){
+    const native=JSON.parse(fs.readFileSync(path.join(out,'native-'+fixture+'.json'),'utf8'));
+    report.checks.at(-1).native=native;
+    assert.deepEqual([geometry.cols,geometry.rows],[native.cols,native.rows],label+': Classic and Native must fit the same grid');
+   }
+  }
+  if(process.env.PARITY_EDGE==='1') console.log('Classic grid',label,JSON.stringify({geometry,firstPTY:[request.cols,request.rows]}));
   if(label==='first saved connection')await page.screenshot({path:path.join(out,'terminal-prompt-bottom-classic.png')});
   assert.equal(request.rows,geometry.rows,label+': first PTY request must match the visible grid');
   assert.equal(request.cols,geometry.cols,label+': first PTY columns must match the visible grid');
@@ -132,13 +142,19 @@ let browser,page;
   await checkPrompt(recovered,'reconnect after a connection error');
   // Reconnect all does not activate each entry. A serial connection in the
   // other active pane keeps its controls while this SSH pane reconnects.
-  Object.assign(sessions.find(s=>s.id===second.id),{type:'serial',serialPort:'COM4'});
+  // Admit a distinct serial session through the same feed as an attached device.
+  // An SSH session cannot change transport while an earlier poll is in flight.
+  const serial={id:'fixture-serial',type:'serial',serialPort:'COM4',serialWidth:'fit',state:'connected',label:'Console'};
+  sessions.push(serial);
   sessions.find(s=>s.id===third.id).state='closed';
-  await page.evaluate(({active,id})=>{const a=terminalSessions.get(active);a.info.type='serial';a.info.serialPort='COM4';a.config.type='serial';a.config.serialWidth='fit';selectTerminal(active);const e=terminalSessions.get(id);e.info.state='closed';renderTerminalChrome();},{active:second.id,id:third.id});
+  await page.waitForFunction(({active,id})=>terminalSessions.has(active)&&terminalSessions.get(id)?.info.state==='closed',{active:serial.id,id:third.id});
+  await page.evaluate(id=>assignTerminalPane(1,id),serial.id);
+  await page.locator('#terminalSerialControls').waitFor({state:'visible'});
+  await settled();
   await page.evaluate(id=>reconnectTerminal(terminalSessions.get(id)),third.id);
   const inactive=requests.at(-1);assert.deepEqual(inactive.early,{rows:inactive.rows,cursorRow:inactive.rows});
   await checkPrompt(inactive,'inactive pane reconnect preserves active serial controls');
-  assert.equal(await page.evaluate(()=>currentTerminal().info.id),second.id);
+  assert.equal(await page.evaluate(()=>currentTerminal().info.id),serial.id);
   // File Transfer's saved SSH Edit connection opens the same terminal form
   // without showing Terminal. Submitting Connect must measure its future pane.
   await page.evaluate(()=>{state.transferModes={...state.transferModes,sftp:'client'};navigate('sftp');});
@@ -151,7 +167,7 @@ let browser,page;
   await checkPrompt(requests.at(-1),'new connection from hidden Terminal via File Transfer');
   // An unavailable/hidden target must never become an invalid zero-size PTY.
   assert.equal(await page.evaluate(()=>terminalConnectDimensions({type:'ssh'},{pane:3})),null);
-  assert.equal(await page.locator('.terminal-view').count(),4);
+  assert.equal(await page.locator('.terminal-view').count(),5);
   assert.deepEqual(report.errors,[]);report.passed=true;
   console.log(JSON.stringify(report));
  }catch(error){report.failure=error.stack||String(error);await page.screenshot({path:path.join(out,'terminal-initial-size-failure.png')}).catch(()=>{});throw error;}

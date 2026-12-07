@@ -14,7 +14,7 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 // PARITY_EDGE=1 draws Classic in a visible Microsoft Edge window, the engine
 // WebView2 uses, so scroll bars take their real width (headless Chromium
 // overlays them).
-const launchOptions = () => process.env.PARITY_EDGE === '1' ? {channel: 'msedge', headless: false} : {};
+const launchOptions = () => process.env.PARITY_EDGE === '1' ? {channel: 'msedge', headless: false} : {executablePath: process.env.CHROMIUM_EXECUTABLE || undefined};
 
 const root = path.resolve(__dirname, '..');
 const [fixtureDir, out, sideOut] = process.argv.slice(2);
@@ -108,7 +108,11 @@ async function shoot(browser, spec, theme) {
   await page.evaluate(pg => navigate(pg), spec.page);
   await page.waitForTimeout(700);
   if (spec.classic) {
-    try { await page.evaluate(js => eval(js), spec.classic); } catch (e) { console.log(spec.name, 'action failed:', e.message); }
+    try {
+      await page.evaluate(js => eval(js), spec.classic);
+    } catch (error) {
+      throw new Error(`Could not prepare Classic scene ${spec.name} (${theme})`, {cause: error});
+    }
     await page.waitForTimeout(900);
   }
   if (spec.name === 'terminal-empty-console') await checkEmptyConsole(page);
@@ -162,6 +166,9 @@ async function shoot(browser, spec, theme) {
     const visible = await page.locator('[data-settings-panel]:visible').count();
     if (visible !== 1) throw new Error('24-hour choice should match only Appearance');
   }
+  if (spec.name === 'page-overview' && await page.locator('#toolConfigFooter').isVisible()) {
+    throw new Error('Overview displayed a sidebar placement control without a sidebar.');
+  }
   await page.screenshot({path: path.join(out, spec.name + '-' + theme + '.png')});
   await context.close();
 }
@@ -174,13 +181,18 @@ async function sideBySide(browser) {
       const n = spec.name + '-' + theme;
       if (only && !only.has(spec.name)) continue;
       const png = path.join(fixtureDir, n + '.png'), svg = path.join(fixtureDir, n + '.svg'), cl = path.join(out, n + '.png');
+      if (!fs.existsSync(png) && !fs.existsSync(svg)) throw new Error('Missing native render for ' + n);
+      if (!fs.existsSync(cl)) throw new Error('Missing Classic render for ' + n);
       const native = fs.existsSync(png) ? '<img src="data:image/png;base64,' + fs.readFileSync(png).toString('base64') + '">'
-        : fs.existsSync(svg) ? fs.readFileSync(svg, 'utf8') : '';
-      const classic = fs.existsSync(cl) ? '<img src="data:image/png;base64,' + fs.readFileSync(cl).toString('base64') + '">' : '';
-      await page.setContent('<body style="margin:0;background:#f0f;font:16px sans-serif"><div style="height:40px;color:#fff;background:#000;padding:10px">' + n +
+        : fs.readFileSync(svg, 'utf8');
+      const classic = '<img src="data:image/png;base64,' + fs.readFileSync(cl).toString('base64') + '">';
+      await page.setContent('<body style="margin:0;background:#f0f;font:16px sans-serif"><div style="box-sizing:border-box;height:40px;color:#fff;background:#000;padding:10px">' + n +
         ' · NATIVE (left) / CLASSIC (right)</div><div style="display:flex;gap:20px"><div style="width:1280px;height:800px;overflow:hidden">' + native +
         '</div><div style="width:1280px;height:800px;overflow:hidden">' + classic + '</div></div></body>');
-      await page.waitForTimeout(50);
+      await page.evaluate(async () => {
+        await Promise.all(Array.from(document.images, image => image.decode()));
+        await document.fonts.ready;
+      });
       await page.screenshot({path: path.join(sideOut, n + '.png')});
     }
   }

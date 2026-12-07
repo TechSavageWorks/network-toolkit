@@ -938,10 +938,14 @@ func (t *listTable) headPad() (float64, float64) {
 }
 
 // copyW is what a cell's copy button takes from its text.
-func copyW(c ListCol) float64 {
+func (t *listTable) copyW(c ListCol) float64 {
 	if c.CopyAtEnd {
-		// .value-copy-cell: padding-right 30 px instead of 6.
-		return 24
+		// Copy controls replace the cell's regular right padding. Result
+		// tables use the .auto-fit-results override in discovery-workspace.css.
+		if t.list.cfg.Results {
+			return 30 - t.pad()
+		}
+		return 28 - t.pad()
 	}
 	return listCopyW
 }
@@ -957,7 +961,7 @@ func (t *listTable) cellWidth(x *ui.Ctx, c ListCol, row any) float64 {
 		}
 		w := pillWidth(x, st, tx)
 		if c.Copy != nil && c.CopyAtEnd && c.Copy(row) != "" {
-			w += copyW(c)
+			w += t.copyW(c)
 		}
 		return w
 	case c.Button != nil:
@@ -983,7 +987,7 @@ func (t *listTable) cellWidth(x *ui.Ctx, c ListCol, row any) float64 {
 		w += listGlyphW
 	}
 	if c.Copy != nil && c.Copy(row) != "" {
-		w += copyW(c)
+		w += t.copyW(c)
 	}
 	return w
 }
@@ -1089,7 +1093,7 @@ func (t *listTable) cellLines(x *ui.Ctx, ci int, row any) []string {
 		w -= listGlyphW
 	}
 	if c.Copy != nil && c.Copy(row) != "" {
-		w -= copyW(c)
+		w -= t.copyW(c)
 	}
 	if c.NoWrap || t.list.cfg.Graph {
 		return []string{c.text(row)}
@@ -1111,7 +1115,7 @@ func (t *listTable) subLines(x *ui.Ctx, ci int, row any) []string {
 	}
 	w := t.widths[ci] - 2*t.pad()
 	if c.Copy != nil && c.Copy(row) != "" {
-		w -= copyW(c)
+		w -= t.copyW(c)
 	}
 	return wrapAnywhere(x, x.Theme.SansFont(9, ui.WeightNormal), s, math.Min(w, 180)+0.5)
 }

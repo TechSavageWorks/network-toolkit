@@ -214,26 +214,27 @@ func (v *View) Measure(*ui.Ctx, ui.Size) ui.Size { return ui.Size{W: 100, H: 60}
 
 const scrollbarW = 10
 
-var viewPadding = ui.Insets{Top: 4, Right: 6, Bottom: 4, Left: 6}
+// xterm's FitAddon reserves 14 CSS pixels when scrollback is enabled,
+// independently of the visible thin scrollbar's 10 pixel track.
+const fitScrollbarW = 14
 
 // sizeFor measures the same grid before a session exists and when it is drawn.
 // The first PTY request must already have this size: a switch can position its
 // prompt on the last row once at sign-in and never redraw it after a resize.
 func (v *View) sizeFor(x *ui.Ctx, r ui.Rect) (cols, rows int) {
 	v.metrics(x)
-	inner := r.Inset(viewPadding)
-	w := inner.W
+	w := math.Floor(r.W)
 	if v.look.Scrollbar {
-		w -= scrollbarW
+		w -= fitScrollbarW
 	}
-	return int(math.Floor(w / v.cellW)), int(math.Floor(inner.H / v.cellH))
+	return int(math.Floor(w / v.cellW)), int(math.Floor(math.Floor(r.H) / v.cellH))
 }
 
 // Layout fits the emulator to the space (the fit addon): the scroll bar
 // keeps its strip on the right.
 func (v *View) Layout(x *ui.Ctx, r ui.Rect) {
 	v.Bounds = r
-	v.inner = r.Inset(viewPadding)
+	v.inner = r
 	cols, rows := v.sizeFor(x, r)
 	if cols < 2 || rows < 2 {
 		return

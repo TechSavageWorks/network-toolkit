@@ -1,3 +1,8 @@
+## 1.21.147 Beta 1 - Compact transfer controls and terminal sizing
+
+- Native SFTP shared-file actions stay reachable in small windows. Reports cells wrap copied values, and Overview has fewer unused controls.
+- Native Terminal starts new and retried sessions using the visible pane's size.
+
 ## 1.21.146 Beta 1 - Find settings and open the right tool
 
 - Native navigation remembers the last selected test and sends Hosts and transfer shortcuts to the correct page.

@@ -357,11 +357,8 @@ func (p *pane) viewBoundsFor(body ui.Rect) ui.Rect {
 		body.Y += 35
 		body.H -= 35
 	}
-	in := ui.Insets{Top: 4, Right: 6, Bottom: 4, Left: 6}
-	if p.compact {
-		in = ui.Insets{Top: 7, Right: 8, Bottom: 7, Left: 8}
-	}
-	return body.Inset(in)
+	// discovery-workspace.css uses the same terminal-view inset in each pane.
+	return body.Inset(ui.Sym(4, 6))
 }
 
 func (p *pane) Layout(x *ui.Ctx, r ui.Rect) {

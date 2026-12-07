@@ -706,7 +706,7 @@ func (d *dragBar) Measure(*ui.Ctx, ui.Size) ui.Size {
 	if d.vertical {
 		return ui.Size{W: 6, H: 20}
 	}
-	return ui.Size{W: 20, H: 6}
+	return ui.Size{W: 20, H: 8} // .transfer-activity-splitter{flex:0 0 8px}
 }
 func (d *dragBar) Layout(_ *ui.Ctx, r ui.Rect) {
 	d.Bounds = r
@@ -720,15 +720,24 @@ func (d *dragBar) Layout(_ *ui.Ctx, r ui.Rect) {
 }
 func (d *dragBar) Paint(x *ui.Ctx, c ui.Canvas) {
 	col := x.Theme.Line
-	if d.dragging || x.Hovered(d) || x.FocusVisible(d) {
+	active := d.dragging || x.Hovered(d) || x.FocusVisible(d)
+	if active {
 		col = x.Theme.Accent
 	}
 	r := d.Bounds
 	if d.vertical {
 		c.FillRoundRect(ui.Rect{X: r.X + r.W/2 - 1, Y: r.Y + r.H/2 - 14, W: 2, H: 28}, 1, col)
-	} else {
-		c.FillRoundRect(ui.Rect{X: r.X + r.W/2 - 20, Y: r.Y + r.H/2 - 1, W: 40, H: 2}, 1, col)
+		return
 	}
+	// .transfer-activity-splitter: an 8 px box (1 px border, 5 px corners,
+	// panel2) with a 44×2 grip 2 px inside its top border.
+	bg, border, grip := x.Theme.Panel2, x.Theme.Border, x.Theme.Muted
+	if active {
+		bg, border, grip = x.Theme.AccentBg, x.Theme.Accent, x.Theme.Accent
+	}
+	c.FillRoundRect(r, 5, bg)
+	c.StrokeRoundRect(ui.Rect{X: r.X + 0.5, Y: r.Y + 0.5, W: r.W - 1, H: r.H - 1}, 4.5, 1, border)
+	c.FillRoundRect(ui.Rect{X: r.X + r.W/2 - 22, Y: r.Y + 3, W: 44, H: 2}, 1, grip)
 }
 func (d *dragBar) pos(p ui.Point) float64 {
 	if d.vertical {

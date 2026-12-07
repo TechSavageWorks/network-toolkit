@@ -27,12 +27,15 @@ on:
       - internal/nativeui/terminal/context_menu_test.go
       - internal/nativeui/terminal/consolebar_test.go
       - internal/nativeui/terminal/widgets.go
+      - internal/nativeui/app/transfer_list.go
       - internal/nativeui/tools/parity_test.go
       - internal/nativeui/tools/discover.go
       - internal/nativeui/tools/datalist.go
       - scripts/discovery-filter.browser.cjs
       - internal/nativeui/win32/textwidth_windows_test.go
       - scripts/parity-text-widths.browser.cjs
+      - scripts/terminal-initial-size.browser.cjs
+      - internal/nativeui/terminal/connect_size_test.go
 
 permissions:
   contents: read
@@ -84,6 +87,18 @@ jobs:
           PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-parity/node_modules/playwright
           TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/parity/discovery
         run: node scripts/discovery-filter.browser.cjs
+      - name: Compare Windows terminal grids and first PTY requests
+        shell: bash
+        env:
+          GOTOOLCHAIN: local
+          NTK_GRID_PARITY: '1'
+          NTK_PREVIEW_GDI: '1'
+          PARITY_EDGE: '1'
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-parity/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/parity/terminal-grid
+        run: |
+          go test -mod=vendor ./internal/nativeui/terminal -run '^TestFirstConnectionPromptUsesBottomRow$' -count=1 -v
+          node scripts/terminal-initial-size.browser.cjs
       - name: Measure the same text in Chromium
         continue-on-error: true
         shell: bash

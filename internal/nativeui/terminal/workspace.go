@@ -3,6 +3,7 @@ package terminal
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"strconv"
 	"strings"
 	"sync"
@@ -232,7 +233,7 @@ func (w *Workspace) build() {
 	w.mac.buildPanel()
 	quick := ui.HBox(5, w.findB, w.copyB, w.pasteB, w.mac.activity, w.composerT, w.settingsT)
 	cmdbar := boxed(ui.AxisRow, 6, func(x *ui.Ctx) ui.Style {
-		return ui.Style{Background: t(x).Panel2, Border: t(x).Line, BorderW: 1, BorderSides: ui.Sides(false, false, true, false), Padding: ui.Sym(6, 8)}
+		return ui.Style{Background: t(x).Panel2, Border: t(x).Line, BorderW: 1, BorderSides: ui.Sides(false, false, true, false), Padding: ui.Insets{Top: 6, Right: 8, Bottom: 7, Left: 8}}
 	}, ui.HBox(5, w.layoutSel, layoutHelp), w.detach, ui.Spacer(), quick)
 	// A narrow window's Show navigation and Search come first
 	// (.terminal-command-start>#mobileMenu); hidden in a wide window.
@@ -250,12 +251,8 @@ func (w *Workspace) build() {
 
 	w.find = newFindBar(w)
 	w.notices = &ui.Box{Axis: ui.AxisColumn, Gap: 6, Align: ui.AlignStretch}
-	w.notices.StyleFn = func(x *ui.Ctx) ui.Style {
-		if len(w.notices.Children) == 0 {
-			return ui.Style{}
-		}
-		return ui.Style{Padding: ui.Sym(6, 8)}
-	}
+	w.notices.Style.Padding = ui.Sym(6, 8)
+	w.notices.Hidden = true
 	w.promptSlot = &ui.Box{Axis: ui.AxisColumn, Align: ui.AlignStretch}
 
 	w.tabs = w.newTabs()
@@ -265,7 +262,7 @@ func (w *Workspace) build() {
 	w.status = ui.Text("No terminal sessions", 10, ui.WeightNormal, ui.ToneMuted)
 	w.focusLbl = ui.Text("Toolbar acts on pane 1", 10, ui.WeightBold, ui.ToneAccent)
 	statusbar := boxed(ui.AxisRow, 10, func(x *ui.Ctx) ui.Style {
-		return ui.Style{Border: t(x).Line, BorderW: 1, BorderSides: ui.Sides(true, false, false, false), Padding: ui.Sym(3, 8)}
+		return ui.Style{Border: t(x).Line, BorderW: 1, BorderSides: ui.Sides(true, false, false, false), Padding: ui.Sym(4, 8)}
 	}, w.status, ui.Spacer(), w.focusLbl)
 
 	w.panel = &ui.Box{Node: ui.Node{Children: []ui.Widget{cmdbar, w.composer, w.actions, w.find, w.notices, w.promptSlot, w.tabs, w.stage, w.console, statusbar}, Grow: 1, Shrink: true}, Axis: ui.AxisColumn, Align: ui.AlignStretch}
@@ -275,6 +272,19 @@ func (w *Workspace) build() {
 	w.divider = newSideDivider(w)
 	w.sidebar = newSidebar(w)
 	w.Children = []ui.Widget{w.panel, w.divider, w.sidebar}
+}
+
+// actionGroup uses the full flex line when its action buttons wrap, just
+// like the Classic toolbar. Its heading then occupies the preceding line.
+type actionGroup struct{ ui.Box }
+
+func (g *actionGroup) Measure(x *ui.Ctx, av ui.Size) ui.Size {
+	size := g.Box.Measure(x, av)
+	natural := g.Box.Measure(x, ui.Size{W: math.Inf(1), H: av.H})
+	if natural.W > av.W {
+		size.W = av.W
+	}
+	return size
 }
 
 func (w *Workspace) buildActions() *ui.Box {
@@ -300,7 +310,7 @@ func (w *Workspace) buildActions() *ui.Box {
 	ctrlz := add("ctrlz", actionBtn("Ctrl+Z", "", kindGhost, func() { w.sendKey("\x1a") }))
 	clear := add("clear", actionBtn("Clear scrollback", "trash", kindGhost, func() { w.clearScrollback() }))
 	export := add("export", actionBtn("Export transcript", "download", kindGhost, func() { w.exportTranscript() }))
-	group := &ui.Box{Node: ui.Node{Children: []ui.Widget{&split{a: disc, b: discMore}, &split{a: rec, b: recMore}, sftp, ctrlc, ctrld, ctrlz, clear, export}}, Axis: ui.AxisRow, Gap: 4, Wrap: true, Align: ui.AlignCenter}
+	group := &actionGroup{Box: ui.Box{Node: ui.Node{Children: []ui.Widget{&split{a: disc, b: discMore}, &split{a: rec, b: recMore}, sftp, ctrlc, ctrld, ctrlz, clear, export}}, Axis: ui.AxisRow, Gap: 4, Wrap: true, Align: ui.AlignCenter}}
 	pos := ui.NewSelect([]ui.Option{{Value: "top", Text: "Top"}, {Value: "bottom", Text: "Bottom"}}, w.store().String("terminalActiveActionsPosition", "top"), func(v string) {
 		_ = w.store().Set("terminalActiveActionsPosition", v)
 		w.placeActions()
@@ -316,7 +326,7 @@ func (w *Workspace) buildActions() *ui.Box {
 	kids = append(kids, ui.Spacer(), position)
 	body := &ui.Box{Node: ui.Node{Children: kids}, Axis: ui.AxisRow, Gap: 8, RowGap: 4, Wrap: true, Align: ui.AlignCenter}
 	body.StyleFn = func(x *ui.Ctx) ui.Style {
-		return ui.Style{Background: t(x).Panel2, Border: t(x).Line, BorderW: 1, BorderSides: ui.Sides(false, false, true, false), Padding: ui.Sym(4, 8)}
+		return ui.Style{Background: t(x).Panel2, Border: t(x).Line, BorderW: 1, BorderSides: ui.Sides(false, false, true, false), Padding: ui.Insets{Top: 4, Right: 8, Bottom: 5, Left: 8}}
 	}
 	return body
 }
@@ -1053,6 +1063,7 @@ func (w *Workspace) sync() {
 	w.status.Text = strings.Join(keep, " · ")
 	w.status.Tooltip = w.status.Text
 	w.notices.Children = w.sessionNotices(s)
+	w.notices.Hidden = len(w.notices.Children) == 0
 	w.syncPrompt()
 	w.syncConsole()
 	w.syncSerial()

@@ -54,6 +54,30 @@ func TestTransferServerStartsAndListsSharedFiles(t *testing.T) {
 		t.Errorf("adapter option %+v", o)
 	}
 	nativeuitest.Render(t, h.ui, ui.Size{W: 1440, H: 900}, "transfer-server")
+	// At the smallest supported window, the file rows remain reachable by
+	// scrolling beneath the address and folder controls.
+	h.ui.Resize(ui.Size{W: 960, H: 600})
+	h.ui.Layout()
+	v.primaryScroll.ScrollTo(&h.ui.Ctx, v.files.Bounds.Y-v.primary.Bounds.Y, v.files.Bounds.Bottom()-v.primary.Bounds.Y)
+	v.files.ScrollTo(&h.ui.Ctx, v.list.Bounds.Y-v.files.Content.Base().Bounds.Y, v.list.Bounds.Bottom()-v.files.Content.Base().Bounds.Y)
+	if v.list.Bounds.H <= 0 || v.list.Bounds.Intersect(v.files.Bounds).Intersect(v.primaryScroll.Bounds).H < 32 {
+		t.Fatalf("shared file rows are inaccessible at 960x600: list=%v viewport=%v", v.list.Bounds, v.files.Bounds)
+	}
+	// Drag the horizontal scrollbar until the full Actions column is in view.
+	list := v.list
+	thumb := list.horizontalThumb()
+	press := ui.Point{X: thumb.X + thumb.W/2, Y: thumb.Y + thumb.H/2}
+	list.Event(&h.ui.Ctx, &ui.Event{Kind: ui.MouseDown, Button: ui.ButtonLeft, Pos: press})
+	end := ui.Point{X: list.Bounds.Right(), Y: press.Y}
+	list.Event(&h.ui.Ctx, &ui.Event{Kind: ui.MouseMove, Pos: end})
+	list.Event(&h.ui.Ctx, &ui.Event{Kind: ui.MouseUp, Button: ui.ButtonLeft, Pos: end})
+	cols := list.widths()
+	right := list.Bounds.X - list.hx + cols[0] + cols[1] + cols[2] + cols[3]
+	if list.hx == 0 || right > list.Bounds.Right()-7 {
+		t.Fatalf("the last shared file action is outside the scroll range: right=%v list=%v", right, list.Bounds)
+	}
+	h.ui.Resize(ui.Size{W: 1440, H: 900})
+	h.ui.Layout()
 	// The sidebar's rail button is a toggle.
 	v.toggleSidebar()
 	if !v.sidebar().Collapsed {
