@@ -24,7 +24,6 @@ jobs:
     timeout-minutes: 12
     env:
       NETWORK_TOOLKIT_UI_SCALE: '1'
-      TOOLKIT_NATIVE_TEST_OUTPUT: ${{ runner.temp }}/editor-file-cues
     steps:
       - uses: actions/checkout@v7
         with:
@@ -36,6 +35,7 @@ jobs:
       - name: Hold move cancel and release Native local and SFTP Editor rows
         env:
           NTK_EDITOR_FILE_CUE_WINDOWS: '1'
+          TOOLKIT_NATIVE_TEST_OUTPUT: ${{ runner.temp }}/editor-file-cues
         run: go test -mod=vendor ./internal/nativeui/editor -run '^TestEditorFilesHeldCueWindows$' -count=1 -timeout=5m -v
       - name: Repeat the actual held gestures in Classic Editor Files
         if: success() || failure()
@@ -43,6 +43,7 @@ jobs:
           NETWORK_TOOLKIT_NATIVE_SFTP121_TEST: '1'
           NETWORK_TOOLKIT_FILE_CUE_TEST: '1'
           NETWORK_TOOLKIT_FILE_CUE_EDITOR_ONLY: '1'
+          TOOLKIT_NATIVE_TEST_OUTPUT: ${{ runner.temp }}/editor-file-cues
         run: go test -mod=vendor ./cmd/network-toolkit -run '^TestNativeSFTPDirect121InstalledWebView2$' -count=1 -timeout=5m -v
       - uses: actions/upload-artifact@v7
         if: always()
