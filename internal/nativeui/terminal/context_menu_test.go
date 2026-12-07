@@ -136,6 +136,7 @@ func TestClassicMenuBatchLookupDoesNotChangeSelectedOutput(t *testing.T) {
 }
 
 func TestContextMenuInSplitAndDetachedWindows(t *testing.T) {
+	nativeuitest.LoadIcons(t)
 	for _, theme := range []ui.Theme{ui.Dark, ui.Light} {
 		for _, mode := range []string{"split", "detached"} {
 			t.Run(theme.Name+"/"+mode, func(t *testing.T) {
