@@ -1,0 +1,9 @@
+Network Toolkit 1.21.138
+
+## What's New
+
+- Native terminal highlights the row under the pointer. Click a highlighted address, interface or status value to copy it. A brief Copied notice appears in the pane where the copy succeeded.
+
+## Additional Details
+
+- Dragging still selects text. The native terminal also offers line and value copying in its context menu. Programs that handle the mouse keep control of it.

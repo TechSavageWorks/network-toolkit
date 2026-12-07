@@ -398,7 +398,10 @@ func (w *Workspace) copyOutput() {
 		w.shell.Toast("No retained output is available for this block yet.", "")
 		return
 	}
-	w.copyText(res.text, res.truncated)
+	w.copyConsoleValue(s.view, res.text, "Output")
+	if res.truncated {
+		w.shell.Toast("This window received only the retained portion of the output archive.", "")
+	}
 }
 
 // ---- Send to Text Editor ----

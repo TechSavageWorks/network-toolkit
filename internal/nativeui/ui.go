@@ -311,8 +311,13 @@ func (u *UI) Dispatch(e *Event) {
 		if target == nil {
 			return
 		}
-		if f := focusTarget(u, target); f != nil {
-			u.SetFocus(f)
+		// Local read-only gestures (for example copying a console value) can
+		// keep keyboard focus and avoid sending a focus report to a terminal.
+		preserve, _ := target.(interface{ KeepFocusOnMouseDown(*Event) bool })
+		if preserve == nil || !preserve.KeepFocusOnMouseDown(e) {
+			if f := focusTarget(u, target); f != nil {
+				u.SetFocus(f)
+			}
 		}
 		u.capture = target
 		u.bubble(target, e)

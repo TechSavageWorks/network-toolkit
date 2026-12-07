@@ -1,7 +1,14 @@
 // Package desktop hosts the local application in a native Windows WebView2 window.
 package desktop
 
-import "context"
+import (
+	"context"
+	"time"
+)
+
+// StartupLimit includes WebView2 startup, navigation and the page's setup.
+// Callers waiting for a newly opened window must allow at least this long.
+const StartupLimit = 45 * time.Second
 
 // Linked group icon resource IDs (ICON_GROUPS in scripts/build_windows_resources.py).
 // Windows numbers them from zero in this order, so Setup's "Network_Toolkit.exe",N
