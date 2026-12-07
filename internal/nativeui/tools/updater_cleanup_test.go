@@ -8,7 +8,9 @@ import (
 	"sync/atomic"
 	"testing"
 
+	ui "networktoolkit/internal/nativeui"
 	"networktoolkit/internal/nativeui/engine"
+	"networktoolkit/internal/nativeui/nativeuitest"
 )
 
 func TestUpdateCleanupControls(t *testing.T) {
@@ -37,7 +39,8 @@ func TestUpdateCleanupControls(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	h := newHarness(t, engine.New(server.URL, "tok"))
+	nativeuitest.LoadIcons(t)
+	h := newSVGHarness(t, engine.New(server.URL, "tok"))
 	e := envOf(h.shell)
 	defer delete(updaters, e)
 	h.shell.Show("overview")
@@ -45,6 +48,11 @@ func TestUpdateCleanupControls(t *testing.T) {
 	e.openAppSettings("updates")
 	defer openSettings.dlg.Close()
 	h.pump(func() bool { return findBtnIn(openSettings.dlg, "Show file in folder") != nil })
+	for _, theme := range []ui.Theme{ui.Dark, ui.Light} {
+		h.ui.SetTheme(theme)
+		h.painted()
+		nativeuitest.Render(t, h.ui, ui.Size{W: 1280, H: 800}, "update-cleanup-"+theme.Name)
+	}
 	show := findBtnIn(openSettings.dlg, "Show file in folder")
 	if show.Disabled {
 		t.Fatal("reveal disabled for pending file")

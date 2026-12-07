@@ -1,4 +1,10 @@
-## Native Editor Files drag cue (#373, draft)
+## Next Stable integration (unversioned)
+
+The sole Codex release writer is preparing `release/ready-parity-and-cleanup` on published Stable 1.21.156. It integrates #371 (disconnected Terminal S opens the existing Save session review), #372 (compact Search magnifier), the original in-app cue from #373 at `10fdfe0b`, and the owner-approved cleanup recovery in #374. Both real Classic and Native Editor held-gesture sequences passed in hosted run 47939362585; exact crops were reviewed. The newer desktop source notice stays in #373 with its strict cursor-pixel gate still failed. No full parity claim; keep #368 open. Keep both renderers, the mode switch and saved choice semantics unchanged.
+
+The new cleanup controls and lock/retention safety checks pass, but exact Explorer file selection remains under investigation: the hosted shell opens the correct containing folder without reporting the requested item selected. Do not release until the actual reveal gate passes. No version is reserved. Follow the integration draft's Resume here for the current source, exact push/PR checks and release status.
+
+## Native Editor Files drag cue
 
 The in-app copy gesture uses Classic as the visual reference: with the same file row held and moving over the document, compare when the cue appears, follows the pointer, and clears on Escape or drop, while the source stays selected. Transfer success alone does not verify visual parity. This branch starts from the published Stable 1.21.156 tree, preserves its startup and no-overwrite safeguards, and does not include the separate desktop/outbound work. Hosted Windows gates and physical Win32 visual checks are distinct; see [the scoped audit](releases/NATIVE_IN_APP_FILE_CUE_AUDIT.md).
 

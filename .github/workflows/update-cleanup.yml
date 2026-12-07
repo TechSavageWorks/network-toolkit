@@ -36,7 +36,19 @@ jobs:
           go test -mod=vendor ./cmd/network-toolkit -run '^TestUpdate(Cleanup|Retention)' -count=1 -timeout=3m -v
       - name: Verify Native recovery controls call the exact server actions
         if: success() || failure()
-        run: go test -mod=vendor ./internal/nativeui/tools -run '^TestUpdateCleanupControls$' -count=1 -v
+        env:
+          NTK_PREVIEW_GDI: '1'
+          NTK_PREVIEW: ${{ runner.temp }}/cleanup-controls
+        run: |
+          New-Item -ItemType Directory -Force -Path $env:NTK_PREVIEW | Out-Null
+          go test -mod=vendor ./internal/nativeui/tools -run '^TestUpdateCleanupControls$' -count=1 -v
       - name: Verify Classic recovery controls and updater behavior
         if: success() || failure()
         run: node --test scripts/app-updater.test.cjs
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: cleanup-controls
+          path: ${{ runner.temp }}/cleanup-controls
+          if-no-files-found: error
+          retention-days: 14

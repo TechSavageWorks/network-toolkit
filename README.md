@@ -112,6 +112,13 @@ See the [Text Editor guide](docs/guide/editor.md).
 Expand a screenshot title to view the image here. All captures use fictional example data.
 
 <details>
+<summary><b>Copy cue while dragging an Editor file row</b></summary>
+
+<img src="docs/images/native-editor-copy-cue.png" alt="Native Editor Files row held over the document with the pointer-following Copy files cue visible" width="900">
+
+</details>
+
+<details>
 <summary><b>Packet capture explained in plain words</b></summary>
 
 <img src="docs/images/packet-capture.png" alt="Packet capture result saying 2 problems found, a step-by-step check showing that Remote Desktop on 192.0.2.12 refused the connection, and plain explanations of a missing DNS name and the refused connection" width="900">
