@@ -958,7 +958,7 @@ func (v *View) Event(x *ui.Ctx, e *ui.Event) bool {
 		v.Cursor = ui.CursorText
 		if e.Mods == 0 && v.copyHoverRow(x) != 0 {
 			if line, col, ok := v.copyCell(e.Pos); ok && v.copyHintLabel(line, col) != "" {
-				v.Cursor = ui.CursorCopy
+				v.Cursor = ui.CursorArrow
 			}
 		}
 		if g := v.copyPress; g != nil {

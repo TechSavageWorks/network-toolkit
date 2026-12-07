@@ -16,7 +16,7 @@ const maxCopyLine = 1024 * 1024
 
 var copyLabels = map[string]string{
 	"address": "IP / CIDR", "mac": "MAC address", "interface": "Interface label",
-	"hostname": "Hostname", "system-name": "System name", "vlan-name": "VLAN name",
+	"hostname": "Hostname", "system-name": "System name", "vlan-name": "VLAN name", "vlan-id": "VLAN ID", "port-value": "Port",
 	"warning": "Warning", "error": "Error", "success": "Status",
 }
 
@@ -141,7 +141,7 @@ func (v *View) identityCopyHit(line, col int, text string, rows []rowEntry) (str
 	if len(rows) == 0 {
 		return "", ""
 	}
-	hit := highlight.CopyIdentity(text, func(offset int) string {
+	previous := func(offset int) string {
 		prior := v.line(rows[0].line - offset)
 		if prior == nil || prior.Wrapped || len(prior.Cells) > 512 {
 			return ""
@@ -158,10 +158,21 @@ func (v *View) identityCopyHit(line, col int, text string, rows []rowEntry) (str
 			}
 		}
 		return strings.TrimRight(b.String(), " ")
-	})
-	if hit == nil {
-		return "", ""
 	}
+	if hit := highlight.CopyIdentity(text, previous); hit != nil {
+		if value := visibleCopyHit(line, col, text, rows, *hit); value != "" {
+			return value, copyLabels[hit.Kind]
+		}
+	}
+	for _, hit := range append(highlight.CopyVLAN(text, previous), highlight.CopyPorts(text, previous)...) {
+		if value := visibleCopyHit(line, col, text, rows, hit); value != "" {
+			return value, copyLabels[hit.Kind]
+		}
+	}
+	return "", ""
+}
+
+func visibleCopyHit(line, col int, text string, rows []rowEntry, hit highlight.Hit) string {
 	pointed := false
 	for _, row := range rows {
 		start, end := max(hit.Start, row.start), min(hit.End, row.end)
@@ -170,15 +181,15 @@ func (v *View) identityCopyHit(line, col int, text string, rows []rowEntry) (str
 		}
 		for j := start; j < end; j++ {
 			if row.hidden[j-row.start] {
-				return "", ""
+				return ""
 			}
 		}
 		pointed = pointed || row.line == line && col >= row.starts[start-row.start] && col < row.ends[end-row.start-1]
 	}
 	if !pointed {
-		return "", ""
+		return ""
 	}
-	return string([]rune(text)[hit.Start:hit.End]), copyLabels[hit.Kind]
+	return string([]rune(text)[hit.Start:hit.End])
 }
 
 // copyToken reuses Classic's whitelist and the marks actually drawn by the

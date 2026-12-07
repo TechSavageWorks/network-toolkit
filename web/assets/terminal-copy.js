@@ -11,7 +11,7 @@
   const gestures = new Set();
   let synchronousGuards = 0;
   const LIMITS = Object.freeze({ cells: 1048576, text: 1048576, bytes: 1048576, drag: 5 });
-  const LABELS = Object.freeze({ address: 'IP / CIDR', mac: 'MAC address', hostname: 'Hostname', 'system-name': 'System name', 'vlan-name': 'VLAN name', interface: 'Interface label',
+  const LABELS = Object.freeze({ address: 'IP / CIDR', mac: 'MAC address', hostname: 'Hostname', 'system-name': 'System name', 'vlan-name': 'VLAN name', 'vlan-id': 'VLAN ID', 'port-value': 'Port', interface: 'Interface label',
     warning: 'Warning', error: 'Error', success: 'Status' });
   const COPY_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"></rect><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"></path></svg>';
 
