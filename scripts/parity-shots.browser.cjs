@@ -112,6 +112,56 @@ async function shoot(browser, spec, theme) {
     await page.waitForTimeout(900);
   }
   if (spec.name === 'terminal-empty-console') await checkEmptyConsole(page);
+  if (spec.name === 'page-capture') {
+    for (const [width, height] of [[960, 600], [1920, 1080], [1280, 800]]) {
+      await page.setViewportSize({width, height});
+      const controls = await Promise.all(['.packet-start-big', '#packetDuration'].map(selector => page.locator(selector).boundingBox()));
+      if (controls.some(box => !box)) throw new Error('Missing capture setup controls');
+      const [start, duration] = controls;
+      if (Math.round(start.y + start.height) !== Math.round(duration.y + duration.height)) {
+        throw new Error('Capture start and duration are misaligned at ' + width + 'x' + height);
+      }
+    }
+  }
+  if (spec.name === 'settings-general' || spec.name === 'settings-appearance') {
+    const scale = page.locator('[data-settings-panel="general"] [data-ui-scale]');
+    await scale.waitFor({state: spec.name === 'settings-general' ? 'visible' : 'hidden'});
+    if (await scale.count() !== 1) throw new Error('Interface size must be in General on Windows');
+  }
+  if (spec.name === 'navigation-local-subnet') {
+    await page.getByRole('button', {name: 'Use local subnet'}).click();
+    await page.waitForFunction(() => document.querySelector('#subnetInput').value === '192.0.2.25/24');
+  }
+  if (spec.name === 'navigation-hosts') {
+    await page.getByRole('tab', {name: 'Hosts file', exact: true}).click();
+    await page.getByRole('button', {name: 'Review and save', exact: true}).waitFor({state: 'visible'});
+  }
+  if (spec.name === 'navigation-settings-sftp') {
+    await page.evaluate(() => navigate('sftp'));
+    await page.locator('[data-transfer-protocol="ftp"]').click();
+    await page.waitForFunction(() => state.activePage === 'ftp' && state.fileTransferProtocol === 'ftp');
+    for (const [protocol, name] of [['tftp', 'Open TFTP preferences'], ['ftp', 'Open FTP/FTPS preferences'], ['sftp', 'Open SFTP preferences']]) {
+      await page.evaluate(() => { navigate('overview'); appSettings(); });
+      await page.locator('[data-settings-section="transfers"]').click();
+      await page.getByRole('button', {name}).click();
+      await page.waitForFunction(value => state.activePage === value && state.fileTransferProtocol === value, protocol);
+    }
+  }
+  if (spec.name === 'settings-search-choice') {
+    await page.evaluate(() => appSettings());
+    for (const [width, height] of [[960, 600], [1920, 1080], [1280, 800]]) {
+      await page.setViewportSize({width, height});
+      const input = page.locator('#uxSettingsSearch');
+      await input.fill('24-hour (15:30)');
+      const bounds = await input.boundingBox();
+      if (!bounds || bounds.x < 0 || bounds.y < 0 || bounds.x + bounds.width > width || bounds.y + bounds.height > height) {
+        throw new Error('Settings search field is outside the ' + width + 'x' + height + ' window');
+      }
+    }
+    await page.locator('[data-settings-panel="appearance"]').waitFor({state: 'visible'});
+    const visible = await page.locator('[data-settings-panel]:visible').count();
+    if (visible !== 1) throw new Error('24-hour choice should match only Appearance');
+  }
   await page.screenshot({path: path.join(out, spec.name + '-' + theme + '.png')});
   await context.close();
 }

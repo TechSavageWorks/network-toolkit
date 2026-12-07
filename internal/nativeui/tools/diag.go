@@ -27,19 +27,15 @@ func init() {
 	}
 	registerDiag("smtp")
 	registerDiag("wol")
-	app.SetNavOpen("ping", func() string { return lastTest("targetTest", targetTests, "ping") })
-	app.SetNavOpen("http", func() string { return lastTest("webTest", webTests, "http") })
+	app.SetNavOpen("ping", func(s *app.Shell) string { return lastTest(s, "targetTest", targetTests, "ping") })
+	app.SetNavOpen("http", func(s *app.Shell) string { return lastTest(s, "webTest", webTests, "http") })
 }
 
 // lastTest is targetTestPage()/webTestPage(): the last test the user opened.
-func lastTest(key string, members []string, def string) string {
-	for _, e := range envs {
-		v := e.app.State.String(key, def)
-		for _, m := range members {
-			if m == v {
-				return v
-			}
-		}
+func lastTest(s *app.Shell, key string, members []string, def string) string {
+	value := envOf(s).app.State.String(key, def)
+	if contains(members, value) {
+		return value
 	}
 	return def
 }

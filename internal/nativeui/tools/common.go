@@ -101,41 +101,19 @@ func (e *env) openJob(id string) {
 	e.navigate(j.Tool)
 }
 
-// pageOf maps a web page id to the native shell's nav id: the target tests,
-// the web tests and the transfer protocols are one page each.
-func pageOf(page string) string {
-	switch page {
-	case "sftp", "ftp", "tftp", "sshbrowser":
-		return "sftp"
-	case "hosts":
-		return "local"
-	}
-	return page
-}
-
-// pageRequest is the web page id a container page should show next.
-var pageRequest = map[string]string{}
-
-// navigate is index.html's navigate(page).
+// navigate is index.html's navigate(page) for a named tool or protocol.
 func (e *env) navigate(page string) {
 	switch page {
 	case "quick", "ping", "trace", "dns", "tcp", "monitor", "identify":
 		e.app.State.Set("targetTest", page)
 	case "http", "tls":
 		e.app.State.Set("webTest", page)
+	case "sftp", "ftp", "tftp", "sshbrowser":
+		e.shell.OpenTransferProtocol(page)
+		return
 	}
-	id := pageOf(page)
-	if id != page {
-		pageRequest[id] = page
-		if fn := pageRequestHooks[id]; fn != nil {
-			fn(page)
-		}
-	}
-	e.shell.Show(id)
+	e.shell.Show(page)
 }
-
-// pageRequestHooks lets a built container page switch at once.
-var pageRequestHooks = map[string]func(page string){}
 
 // copyText copies text and says so (copyText in index.html).
 func (e *env) copyText(text string) {

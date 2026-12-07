@@ -32,7 +32,7 @@ type paritySpec struct {
 func parityRoutes() map[string]any {
 	r := settingsRoutes()
 	for k, v := range map[string]any{
-		"/api/status":                     map[string]any{"version": "1.21.120", "os": "windows", "arch": "amd64", "portable": true},
+		"/api/status":                     map[string]any{"version": "1.21.120", "os": "windows", "arch": "amd64", "portable": true, "uiHost": "webview2", "uiZoom": 1},
 		"/api/terminals":                  map[string]any{"sessions": []any{}},
 		"/api/remote-browser":             map[string]any{"sessions": []any{}},
 		"/api/terminal-views":             map[string]any{"available": false, "views": []any{}, "owners": map[string]any{}},
@@ -66,7 +66,11 @@ func parityRoutes() map[string]any {
 func paritySpecs(t *testing.T) []paritySpec {
 	var specs []paritySpec
 	for _, id := range []string{"overview", "profiles", "reports", "ping", "http", "smtp", "discover", "capture", "speedtest", "terminal", "wol", "sftp", "local", "subnet", "editor"} {
-		specs = append(specs, paritySpec{Name: "page-" + id, Page: id, Routes: parityRoutes()})
+		scene := paritySpec{Name: "page-" + id, Page: id, Routes: parityRoutes()}
+		if id == "capture" {
+			scene.native = checkCaptureStartRow
+		}
+		specs = append(specs, scene)
 	}
 	jobs := diagJobs(t)
 	for _, name := range []string{"ping", "dns", "tcp", "trace", "http", "tls", "smtp", "discover"} {
@@ -130,6 +134,16 @@ func paritySpecs(t *testing.T) []paritySpec {
 					openPalette.dlg.Close()
 				}
 			}},
+	)
+	hosts := parityRoutes()
+	hosts["/api/local-tools/hosts"] = hostsRoutes()["/api/local-tools/hosts"]
+	specs = append(specs,
+		paritySpec{Name: "navigation-hosts", Page: "local", Routes: hosts,
+			native: func(h *harness, e *env) { resetHosts(); clickHostsTab(h) }},
+		paritySpec{Name: "navigation-local-subnet", Page: "subnet", Routes: parityRoutes(), native: useReportedSubnet},
+		paritySpec{Name: "navigation-settings-sftp", Page: "overview", Routes: parityRoutes(), native: openSFTPFromSettings},
+		paritySpec{Name: "settings-search-choice", Page: "overview", Routes: parityRoutes(),
+			native: searchClockFormat, cleanup: func() { openSettings.dlg.Close() }},
 	)
 	return specs
 }

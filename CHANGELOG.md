@@ -1,3 +1,9 @@
+## 1.21.146 Beta 1 - Find settings and open the right tool
+
+- Native navigation remembers the last selected test and sends Hosts and transfer shortcuts to the correct page.
+- Search finds setting choices such as 24-hour time. Interface size is under General in both Windows interfaces.
+- Use local subnet becomes available when adapter details load. Capture setup and scrollbar feedback are clearer.
+
 ## 1.21.145 Beta 1 - Identify files in Compare to
 
 - The Native Text Editor's Compare to menu shows the file path, source, tab number and Unsaved status, so same-named files are easy to tell apart. Use the arrow keys to pick the exact tab.

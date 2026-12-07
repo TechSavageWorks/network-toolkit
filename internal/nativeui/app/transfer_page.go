@@ -97,6 +97,29 @@ func newTransferPage(s *Shell) *transferPage {
 	return p
 }
 
+// OpenTransferProtocol selects an explicit protocol link. Opening the general
+// File Transfer navigation entry keeps the protocol the user last selected.
+func (s *Shell) OpenTransferProtocol(protocol string) {
+	client := protocol == "sshbrowser"
+	if client {
+		protocol = "sftp"
+	}
+	if _, ok := transferInfo[protocol]; !ok {
+		return
+	}
+	s.Show("sftp")
+	p, ok := s.built["sftp"].(*transferPage)
+	if !ok {
+		return
+	}
+	if p.proto != protocol {
+		p.setProtocol(protocol)
+	}
+	if client && p.mode(protocol) != "client" {
+		p.setMode("client")
+	}
+}
+
 // transferTopButton is the page's top row .btn.small there: 12 px text,
 // padding 5px 10px, 32 px high, a 6 px gap.
 func transferTopButton(b *ui.Button) {

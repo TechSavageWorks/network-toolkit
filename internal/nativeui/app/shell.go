@@ -70,14 +70,14 @@ var pages = map[string]Page{}
 // the last one used. Pages call SetNavMember and SetNavOpen from init.
 var (
 	navMembers = map[string]string{}
-	navOpen    = map[string]func() string{}
+	navOpen    = map[string]func(*Shell) string{}
 )
 
 // SetNavMember lights the sidebar entry navID while page is shown.
 func SetNavMember(page, navID string) { navMembers[page] = navID }
 
 // SetNavOpen makes the sidebar entry navID open the page fn returns.
-func SetNavOpen(navID string, fn func() string) { navOpen[navID] = fn }
+func SetNavOpen(navID string, fn func(*Shell) string) { navOpen[navID] = fn }
 
 // active is the entry of the shown page or of a page grouped under it.
 // Register adds a page. Each thread registers its own pages from an init

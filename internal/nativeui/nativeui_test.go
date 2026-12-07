@@ -470,6 +470,44 @@ func TestWrapRowPushesSpacedItemToTheEnd(t *testing.T) {
 	}
 }
 
+func TestWrappedEndAlignmentUsesEachLinesHeight(t *testing.T) {
+	first := &Fixed{Node: Node{FixedW: 100, FixedH: 36}}
+	field := &Fixed{Node: Node{FixedW: 120, FixedH: 52}}
+	link := &Fixed{Node: Node{FixedW: 180, FixedH: 18}}
+	row := HBox(14, first, field, link)
+	row.Wrap, row.Align = true, AlignEnd
+	u, _ := newTestUI(row)
+	u.Resize(Size{480, 120})
+	if first.Bounds.Bottom() != field.Bounds.Bottom() || link.Bounds.Bottom() != field.Bounds.Bottom() {
+		t.Fatalf("controls do not share the row end: %v %v %v", first.Bounds, field.Bounds, link.Bounds)
+	}
+	u.Resize(Size{300, 120})
+	if first.Bounds.Bottom() != field.Bounds.Bottom() || link.Bounds.Y < field.Bounds.Bottom() {
+		t.Fatalf("wrapped controls use another line's height: %v %v %v", first.Bounds, field.Bounds, link.Bounds)
+	}
+}
+
+func TestScrollbarPaintRespondsToThumbHover(t *testing.T) {
+	scroll := NewScroll(&Fixed{Node: Node{FixedH: 500}})
+	u, _ := newTestUI(scroll)
+	u.Resize(Size{300, 120})
+	for _, theme := range []Theme{Light, Dark} {
+		u.SetTheme(theme)
+		thumb := scroll.thumb()
+		for _, item := range []struct {
+			point Point
+			color Color
+		}{{Point{2, 2}, theme.Faint}, {Point{thumb.X + thumb.W/2, thumb.Y + thumb.H/2}, theme.Muted}} {
+			u.Dispatch(&Event{Kind: MouseMove, Pos: item.point})
+			drawn := &rec{}
+			scroll.Paint(&u.Ctx, drawn)
+			if len(drawn.ops) == 0 || drawn.ops[len(drawn.ops)-1] != "round "+item.color.String() {
+				t.Fatalf("scrollbar at %v painted %v", item.point, drawn.ops)
+			}
+		}
+	}
+}
+
 func TestPassiveNoticeKeepsWindowShortcutsAndRespectsDialogs(t *testing.T) {
 	u, _ := newTestUI(&Box{})
 	calls := 0

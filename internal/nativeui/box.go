@@ -429,8 +429,11 @@ func (b *Box) layoutWrap(x *Ctx, in Rect, kids []Widget) {
 				s.W = math.Max(0, in.W-l.used) / float64(spacers)
 			}
 			y := py
-			if b.Align == AlignCenter {
+			switch b.Align {
+			case AlignCenter:
 				y += (l.h - s.H) / 2
+			case AlignEnd:
+				y += l.h - s.H
 			}
 			it.w.Layout(x, Rect{px, y, s.W, s.H})
 			px += s.W

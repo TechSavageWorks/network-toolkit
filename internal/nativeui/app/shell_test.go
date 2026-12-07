@@ -174,7 +174,7 @@ func TestNavGroupsAndOpenTarget(t *testing.T) {
 		SetNavMember(id, "http")
 	}
 	last := "group-b"
-	SetNavOpen("http", func() string { return last })
+	SetNavOpen("http", func(*Shell) string { return last })
 	defer func() {
 		delete(navMembers, "group-a")
 		delete(navMembers, "group-b")
