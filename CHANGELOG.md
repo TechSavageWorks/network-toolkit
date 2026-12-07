@@ -1,3 +1,7 @@
+## 1.21.140 Beta 1 - Terminal controls before connecting
+
+- Native Terminal matches Classic’s disabled session controls in both themes. The Position selector remains available before connecting.
+
 ## 1.21.139 Beta 1 - Terminal copy hints and confirmation
 
 - Hover over a highlighted IP address or subnet to see “Click to copy” beside the pointer. After copying, a themed checkmark appears in the same terminal pane.
