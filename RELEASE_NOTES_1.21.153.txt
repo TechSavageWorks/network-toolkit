@@ -1,0 +1,9 @@
+Network Toolkit 1.21.153
+
+What's New
+- Both terminal modes keep the compact Copy hint with a plain pointer, without the plus badge.
+- Click labeled local and remote port values, VLAN names and VLAN IDs to copy them. Ordinary numbers and hidden text are not added as targets.
+
+Additional details
+- Port and VLAN recognition uses known labels and nearby column headings rather than a specific vendor profile.
+- This full release is available on the Stable update channel.

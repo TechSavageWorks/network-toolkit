@@ -1,3 +1,8 @@
+## 1.21.153 - Clearer terminal copy and more copyable values
+
+- Both terminal modes keep the compact Copy hint with a plain pointer, without the plus badge.
+- Click labeled local and remote port values, VLAN names and VLAN IDs to copy them. Ordinary numbers and hidden text are not added as targets.
+
 ## 1.21.152 - Optional cleanup before switching modes or updating
 
 - In Native and Classic, choose whether Toolkit should close its terminal and idle file connections and stop eligible diagnostics before restarting. The option is off by default.

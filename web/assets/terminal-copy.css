@@ -10,7 +10,7 @@
 .nt-terminal-copy-tools button[hidden]{display:none}
 .nt-terminal-copy-hover .nt-terminal-copy-tools,.nt-terminal-copy-tools:focus-within{opacity:1}
 .nt-terminal-copy-hover .nt-terminal-copy-tools button,.nt-terminal-copy-tools:focus-within button{pointer-events:auto}
-.nt-terminal-copy-token-hover .xterm-screen{cursor:copy}
+.nt-terminal-copy-token-hover .xterm-screen{cursor:default}
 .nt-terminal-copy-hint{position:absolute;z-index:13;display:none;box-sizing:border-box;height:17px;padding:1px 4px;border-radius:4px;background:var(--panel,#152238);color:var(--text,#e7eefb);border:1px solid var(--border,#34465f);font:10px/13px "Segoe UI",sans-serif;pointer-events:none;user-select:none}
 .nt-terminal-copy-hint.visible{display:block}
 .nt-terminal-copy-status{position:absolute;right:6px;bottom:5px;z-index:14;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;pointer-events:none}
