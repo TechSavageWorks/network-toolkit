@@ -329,7 +329,16 @@ func (ps *rbPanes) update() {
 	ps.remote.update()
 }
 
-func (ps *rbPanes) Measure(_ *ui.Ctx, avail ui.Size) ui.Size { return ui.Size{W: avail.W, H: 260} }
+func (ps *rbPanes) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
+	if math.IsInf(avail.W, 1) {
+		return ui.Size{W: avail.W, H: 260}
+	}
+	available := math.Max(0, avail.W-8)
+	left := math.Round(available * ps.v.c.cfg.Split / 100)
+	local := ui.MeasureOf(x, ps.local, ui.Size{W: left, H: math.Inf(1)})
+	remote := ui.MeasureOf(x, ps.remote, ui.Size{W: available-left, H: math.Inf(1)})
+	return ui.Size{W: avail.W, H: math.Max(260, math.Max(local.H, remote.H))}
+}
 func (ps *rbPanes) Layout(x *ui.Ctx, r ui.Rect) {
 	ps.Bounds = r
 	const sw = 8.0
@@ -454,6 +463,9 @@ func newRBPaneView(v *rbView, p *rbPane) *rbPaneView {
 	pv.filter.Label = "Filter " + title + " files"
 	pv.filter.FontSize, pv.filter.Height = 12, 30
 	pv.list = &fileList{pane: p}
+	if p.side == "remote" {
+		pv.list.OnDrop = v.uploadPaths
+	}
 	pv.list.Focusable, pv.list.Grow = true, 1
 	pv.list.Label = title + " file list"
 	pv.list.OnOpen = func(e rbEntry) {
@@ -466,6 +478,7 @@ func newRBPaneView(v *rbView, p *rbPane) *rbPaneView {
 	}
 	pv.list.OnMenu = func(at ui.Rect) { v.menu(p.side, at) }
 	pv.list.DragOut = func(at ui.Point) *explorerOut { return c.dragOut(p.side, at) }
+	pv.list.DragAcross = func() func(*ui.Ctx, ui.Point) bool { return c.paneDrop(p.side) }
 	pv.list.OnSelect = func() { c.active = p.side; pv.update() }
 	pv.list.OnKey = func(k ui.Key, ctrl bool) bool {
 		c.active = p.side

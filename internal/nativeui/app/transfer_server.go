@@ -116,6 +116,8 @@ type srvView struct {
 	folder   string
 	parent   string
 	loaded   bool
+	dropEpoch int
+	dropFolder string
 	history  []string
 	index    int
 	seq      int
@@ -1115,7 +1117,7 @@ func (v *srvView) buildFiles() {
 	hintBox.Style.Padding = ui.Uniform(8)
 	hintBox.Children = []ui.Widget{v.dropHint}
 	v.dropHint.Grow = 1
-	v.list = &fileList{pane: v.shared, NameOpens: true}
+	v.list = &fileList{pane: v.shared, NameOpens: true, OnDrop: v.reviewSharedFiles}
 	v.list.Focusable = true
 	v.list.Label = strings.ToUpper(p) + " shared files"
 	v.list.Grow = 1
@@ -1181,10 +1183,14 @@ func (v *srvView) loadFiles(sub string, back bool) {
 		return
 	}
 	expected := v.status.Root
+	if v.root != expected || sub != v.folder || sub != v.dropFolder {
+		v.dropEpoch++
+	}
 	if v.root != expected {
 		v.root, v.history, v.index, sub = expected, nil, -1, ""
 	}
 	v.seq++
+	v.dropFolder = sub
 	seq := v.seq
 	p := v.proto
 	Go(v.page.shell, func() (any, error) {
@@ -1218,6 +1224,7 @@ func (v *srvView) loadFiles(sub string, back bool) {
 		v.listErr = ""
 		v.loaded = true
 		v.folder, v.parent = data.Path, data.Parent
+		v.dropFolder = v.folder
 		v.shared.entries = data.Entries
 		v.shared.selected = map[string]bool{}
 		v.shared.anchor, v.shared.cursor = -1, -1
@@ -1298,48 +1305,16 @@ func (v *srvView) updateFiles() {
 // addFiles is Add files: choose a file on this computer and copy it into
 // the shown shared folder (originals stay unchanged).
 func (v *srvView) addFiles() {
-	if !v.loaded {
-		v.shell().Toast("Refresh a configured shared folder first.", "error")
-		return
-	}
-	folder, root := v.folder, v.root
+	root, folder, seq := v.root, v.folder, v.dropEpoch
 	OpenFile(v.page.shell, "Add files", []FileFilter{{"All files (*.*)", "*.*"}}, func(path string) {
 		if path == "" {
 			return
 		}
-		if v.root != root || v.folder != folder {
-			v.shell().Toast("Shared folder or destination changed. Drop/select the files again.", "error")
+		if !v.sameDropFolder(root, folder, seq) {
+			v.shell().Toast("Refresh the intended shared folder and select the files again.", "error")
 			return
 		}
-		name := path[strings.LastIndexAny(path, "\\/")+1:]
-		if !srvValidName(name) || strings.HasSuffix(strings.ToLower(name), ".lnk") || strings.HasSuffix(strings.ToLower(name), ".url") {
-			v.shell().Toast("The whole selection was rejected: unsafe filename or shortcut "+name+".", "error")
-			return
-		}
-		dest := name
-		if folder != "" {
-			dest = folder + "/" + name
-		}
-		exists := false
-		for _, e := range v.shared.entries {
-			if strings.EqualFold(e.Name, name) {
-				exists = true
-			}
-		}
-		run := func(overwrite bool) {
-			v.apply(map[string]any{"protocol": v.proto, "action": "upload", "path": dest, "localPath": path, "overwrite": overwrite}, nil)
-		}
-		if !exists {
-			run(false)
-			return
-		}
-		var d *ui.Dialog
-		cancel := ui.NewButton("Skip", "", ui.BtnGhost, func() { d.Close() })
-		over := ui.NewButton("Overwrite", "", ui.BtnDanger, func() { d.Close(); run(true) })
-		d = ui.NewDialog("File already exists", para(name+" already exists in "+v.pathTxt.Text+". Overwrite it?", 12, ui.ToneText), cancel, over)
-		if v.page.x != nil {
-			d.Show(v.page.x)
-		}
+		v.reviewSharedFiles([]string{path})
 	})
 }
 

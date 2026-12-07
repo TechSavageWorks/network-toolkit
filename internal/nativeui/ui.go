@@ -49,6 +49,14 @@ func (x *Ctx) Hovered(w Widget) bool {
 	return x.UI.hover == w || x.UI.hoverChain[w]
 }
 
+// PointerTarget reports the visible target at p, respecting modal overlays.
+func (x *Ctx) PointerTarget(p Point) Widget {
+	if x.UI == nil {
+		return nil
+	}
+	return x.UI.hit(p)
+}
+
 // Pressed reports whether w holds the pointer capture with a button down.
 func (x *Ctx) Pressed(w Widget) bool { return x.UI != nil && x.UI.capture == w && x.UI.buttonDown }
 
@@ -330,6 +338,10 @@ func (u *UI) Dispatch(e *Event) {
 			u.bubble(cap, e)
 		}
 		x.Invalidate()
+	case FileDrop:
+		if t := u.hit(e.Pos); t != nil && len(e.Files) > 0 && u.bubble(t, e) {
+			x.Invalidate()
+		}
 	case MouseWheel:
 		taken := false
 		if t := u.hit(e.Pos); t != nil {
