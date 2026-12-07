@@ -1,6 +1,6 @@
-## Terminal copy: plain arrow and labeled ports
+## Terminal copy: plain arrow, labeled ports and VLANs
 
-In both Windows Native and Classic, hover a clickable terminal value for the compact Copy hint and a plain arrow. No plus badge, no changes to ordinary text selection. Copy targets now include LocalPort, PortId and other clearly labeled port/interface values. The two bounded matchers recognize explicit fields and nearby column headers, not arbitrary numbers or hidden text. Tests cover synthetic switch, labeled field, and protected cells. Do not include real device output in shared work. Keep the version unchanged on this branch while 1.21.152 signs; stage the next unused Stable only after it publishes.
+In both Windows Native and Classic, hover a clickable terminal value for the compact Copy hint and a plain arrow. No plus badge, no changes to ordinary text selection. Copy targets now include LocalPort, PortId and other clearly labeled port/interface values. The two bounded matchers recognize explicit fields and nearby column headers, not arbitrary numbers or hidden text. VLAN-only columns copy names with spaces; recognized VLAN fields and output columns also copy valid numeric IDs. Tests cover synthetic switch tables, labeled fields, and protected cells. Do not include real device output in shared work. Keep the version unchanged on this branch while 1.21.152 signs; stage the next unused Stable only after it publishes.
 
 ## Optional activity cleanup for a restart (#362)
 

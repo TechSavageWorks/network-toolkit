@@ -16,7 +16,7 @@ const maxCopyLine = 1024 * 1024
 
 var copyLabels = map[string]string{
 	"address": "IP / CIDR", "mac": "MAC address", "interface": "Interface label",
-	"hostname": "Hostname", "system-name": "System name", "vlan-name": "VLAN name", "port-value": "Port",
+	"hostname": "Hostname", "system-name": "System name", "vlan-name": "VLAN name", "vlan-id": "VLAN ID", "port-value": "Port",
 	"warning": "Warning", "error": "Error", "success": "Status",
 }
 
@@ -164,7 +164,7 @@ func (v *View) identityCopyHit(line, col int, text string, rows []rowEntry) (str
 			return value, copyLabels[hit.Kind]
 		}
 	}
-	for _, hit := range highlight.CopyPorts(text, previous) {
+	for _, hit := range append(highlight.CopyVLAN(text, previous), highlight.CopyPorts(text, previous)...) {
 		if value := visibleCopyHit(line, col, text, rows, hit); value != "" {
 			return value, copyLabels[hit.Kind]
 		}

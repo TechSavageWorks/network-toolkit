@@ -257,3 +257,30 @@ func TestPortCopyInNativeTerminal(t *testing.T) {
 		}
 	}
 }
+
+func TestVLANColumnAndIDCopyInNativeTerminal(t *testing.T) {
+	v, u := copyFixture(ui.Dark, nativeuitest.NewHost())
+	var got, label string
+	v.OnCopyValue = func(s, role string) { got, label = s, role }
+	rows := []string{"VLAN", "------------------", "DEFAULT_VLAN", "Storage - Lab", "",
+		"VLAN Name               Status    Ports", "20   Staff Wireless     active    Eth1", "",
+		"VLAN ID: 100", "VLAN ID: 4095", "VLAN: \x1b[8mHidden Staff\x1b[0m"}
+	v.Write(&u.Ctx, []byte(strings.Join(rows, "\r\n")))
+	for _, tc := range []struct {
+		row         int
+		value, role string
+	}{{2, "DEFAULT_VLAN", "VLAN name"}, {3, "Storage - Lab", "VLAN name"}, {6, "20", "VLAN ID"}, {6, "Staff Wireless", "VLAN name"}, {8, "100", "VLAN ID"}} {
+		got, label = "", ""
+		p := copyPoint(v, tc.row, strings.Index(rows[tc.row], tc.value))
+		u.Dispatch(&ui.Event{Kind: ui.MouseDown, Button: ui.ButtonLeft, Pos: p})
+		u.Dispatch(&ui.Event{Kind: ui.MouseUp, Button: ui.ButtonLeft, Pos: p})
+		if got != tc.value || label != tc.role {
+			t.Errorf("row %d copied %q (%s), want %q (%s)", tc.row, got, label, tc.value, tc.role)
+		}
+	}
+	for _, p := range []ui.Point{copyPoint(v, 9, 9), copyPoint(v, 10, 6)} {
+		if hit := v.valueAt(p); hit.label == "VLAN name" || hit.label == "VLAN ID" {
+			t.Errorf("invalid/hidden VLAN copied %q", hit.text)
+		}
+	}
+}

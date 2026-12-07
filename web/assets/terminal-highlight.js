@@ -356,6 +356,59 @@
     }
     return null;
   }
+  // Keep VLAN copy targets in sync with Native's CopyVLAN.
+  function copyVLAN(text, previous) {
+    if (!text || text.length > 512) return [];
+    const result = [];
+    const add = (start, end, idOnly) => {
+      if (start < 0 || start >= end || end > text.length || /[^\x00-\x7f]/.test(text.slice(0, start))) return;
+      const raw = text.slice(start,end), value = raw.trim();
+      let kind;
+      if (/^[0-9]{1,4}$/.test(value)) {
+        const n = Number(value);
+        if (n >= 1 && n <= 4094) kind = 'vlan-id';
+      } else if (!idOnly && /^[\p{L}0-9_][\p{L}0-9 ._/-]{0,63}$/u.test(value) &&
+                 !/^[0-9.]+$|^n\/a$/i.test(value)) kind = 'vlan-name';
+      if (!kind || new TextEncoder().encode(value).length > 128) return;
+      start += raw.indexOf(value);
+      result.push({start, end:start + value.length, kind});
+    };
+    const field = /^[ \t]*(vlan[ _-]*id|vid|vlan)[ \t]*[:=][ \t]*/i.exec(text);
+    if (field) {
+      add(field[0].length, text.length, field[1].toLowerCase() !== 'vlan');
+      return result;
+    }
+    const config = /^[ \t]*vlan(?:[ _-]*id)?[ \t]+([0-9]{1,4})[ \t]*$/id.exec(text);
+    if (config) {
+      add(...config.indices[1], true);
+      return result;
+    }
+    if (!previous || /[#>=\[\]:]/.test(text)) return result;
+    const vlan = /\b(?:vlan(?:[ _-]*id)?|vid)\b/gi;
+    const other = /\b(?:name|id|vid|index|status|state|type|tagged|untagged|ports?|interface|ip[ \t]+address|std|local|proxy[ \t]+arp|mtu|mode)\b/i;
+    let sep = false;
+    for (let offset = 1; offset <= 96; offset++) {
+      const row = previous(offset);
+      if (!row?.trim() || row.length > 512 || /[^\x00-\x7f]/.test(row)) break;
+      const cols = [...row.matchAll(vlan)].slice(0,8);
+      if (cols.length && (sep || cols.length > 1 || other.test(row.slice(cols[0].index + cols[0][0].length)))) {
+          cols.forEach((col,i) => {
+            const after = col.index + col[0].length;
+            const next = other.exec(row.slice(after));
+            const end = Math.min(text.length, next ? after + next.index : text.length, cols[i+1]?.index ?? text.length);
+            const bar = text.indexOf('|', col.index);
+            add(col.index, bar >= 0 ? Math.min(end, bar) : end, col[0].toLowerCase() !== 'vlan');
+          });
+        break;
+      }
+      if (!sep && /^[ \t+|=-]+$/.test(row) && /[-=]/.test(row)) {
+        sep = true;
+        continue;
+      }
+      if (sep || /[#>=\[\]:]/.test(row)) break;
+    }
+    return result;
+  }
   // Copy-only port values. Keep the bounded column/field rules in sync
   // with Native's CopyPorts; no vendor detection or bare-number matching.
   const PORT_LABEL = '(?:(?:local|remote|source|destination|src|dst|dest|listen|tcp|udp)[ _-]*)?(?:port(?:[ _-]*id)?|intf|interface)';
@@ -961,7 +1014,7 @@
           return line?.isWrapped ? '' : line?.translateToString(true, 0, 513) || '';
         };
         const identity = copyIdentity(group.text, previous);
-        const contextual = [...(identity ? [identity] : []), ...copyPorts(group.text, previous)];
+        const contextual = [...(identity ? [identity] : []), ...copyVLAN(group.text, previous), ...copyPorts(group.text, previous)];
         const colored = analyze(group.text, language, selectedRules, ruleset, { prompt, promptRule });
         const matches = [...contextual, ...colored], result = [];
         for (const hit of matches) {

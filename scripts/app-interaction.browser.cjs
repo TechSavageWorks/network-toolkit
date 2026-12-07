@@ -347,13 +347,13 @@ async function terminalMenuParity(folders) {
      const vlan = '10   Staff WiFi    active';
      const prompt = 'Lab-Access-01(config)# show vlan';
      assert.equal(header.indexOf('SysName'),lldp.indexOf('LAB SW'));
-     const rows = [header, '---------------------------------', lldp, '', 'VLAN Name          Status', vlan, prompt];
+     const rows = [header, '---------------------------------', lldp, '', 'VLAN Name          Status', vlan, prompt, '', 'VLAN', '-------------------', 'Storage - Lab'];
      await page.evaluate(lines => new Promise(resolve => {
       const term = currentTerminal().xterm;
       term.reset();
       term.write(lines.join('\r\n'), resolve);
      }), rows);
-     for (const [row, value] of [[2, 'A3'], [2, '001122-aabbcc'], [2, 'LAB SW'], [5, 'Staff WiFi'], [6, 'Lab-Access-01']]) {
+     for (const [row, value] of [[2, 'A3'], [2, '001122-aabbcc'], [2, 'LAB SW'], [5, '10'], [5, 'Staff WiFi'], [6, 'Lab-Access-01'], [10, 'Storage - Lab']]) {
       const cell = {row, col:rows[row].indexOf(value), value};
       await page.waitForFunction(({row,col,value}) => {
        const entry = currentTerminal(), term = entry?.xterm;

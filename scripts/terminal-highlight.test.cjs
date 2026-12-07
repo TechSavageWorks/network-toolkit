@@ -438,3 +438,24 @@ test('port recognition retains the header at the end of a 48-port switch table',
   assert.equal(h.controller.tokensAtRow(49).find(t => t.kind==='port-value')?.text,'A48');
  } finally { h.dispose(); }
 });
+
+test('VLAN names and valid IDs are separate contextual copy targets', async () => {
+ const h = harness({underlines:true},{cols:96,rows:25});
+ const rows = [
+  'VLAN', '------------------------', 'DEFAULT_VLAN', 'Storage - Lab', 'Guest_WiFi',
+  '',
+  'VLAN Name               Status    Ports', '20   Staff Wireless     active    Eth1',
+  '',
+  'VLAN ID: 100', 'VLAN ID: 4095', 'vlan 42', 'plain 9001', 'VLAN: \x1b[8mHidden Staff\x1b[0m',
+  '',
+  'VLAN                     | IP Address', 'VOICE_NET                | 192.0.2.1',
+ ];
+ try {
+  await h.write(rows.join('\r\n'));
+  const vlan = row => [...new Set(h.controller.tokensAtRow(row).filter(t=>t.kind.startsWith('vlan-')).map(t=>t.kind+':'+t.text))];
+  for(const [i,want] of [[2,['vlan-name:DEFAULT_VLAN']],[3,['vlan-name:Storage - Lab']],[4,['vlan-name:Guest_WiFi']],[7,['vlan-id:20','vlan-name:Staff Wireless']],[9,['vlan-id:100']],[11,['vlan-id:42']],[16,['vlan-name:VOICE_NET']]]) {
+   assert.deepEqual(vlan(i).sort(),want.sort(),rows[i]);
+  }
+  for(const i of [0,1,5,6,8,10,12,13,14,15]) assert.deepEqual(vlan(i),[],rows[i]);
+ } finally { h.dispose(); }
+});
