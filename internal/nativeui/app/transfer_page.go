@@ -329,7 +329,16 @@ func (ps *rbPanes) update() {
 	ps.remote.update()
 }
 
-func (ps *rbPanes) Measure(_ *ui.Ctx, avail ui.Size) ui.Size { return ui.Size{W: avail.W, H: 260} }
+func (ps *rbPanes) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
+	if math.IsInf(avail.W, 1) {
+		return ui.Size{W: avail.W, H: 260}
+	}
+	available := math.Max(0, avail.W-8)
+	left := math.Round(available * ps.v.c.cfg.Split / 100)
+	local := ui.MeasureOf(x, ps.local, ui.Size{W: left, H: math.Inf(1)})
+	remote := ui.MeasureOf(x, ps.remote, ui.Size{W: available-left, H: math.Inf(1)})
+	return ui.Size{W: avail.W, H: math.Max(260, math.Max(local.H, remote.H))}
+}
 func (ps *rbPanes) Layout(x *ui.Ctx, r ui.Rect) {
 	ps.Bounds = r
 	const sw = 8.0

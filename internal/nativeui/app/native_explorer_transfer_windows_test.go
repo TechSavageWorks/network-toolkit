@@ -64,9 +64,21 @@ func TestHostedExplorerToTransferWindow(t *testing.T) {
 					w.Close()
 					return
 				}
+				// The client may scroll at a small work area; bring the first
+				// file row into view just as a user can, then require a real hit.
+				scroll := client.view.mainScroll
+				top := b.Y - scroll.Bounds.Y + scroll.Offset
+				scroll.ScrollTo(page.x, top, top+30)
+				b = client.remote.lists[0].Bounds
+				drop := ui.Point{X: b.X + b.W/2, Y: b.Y + 24}
+				if page.x.PointerTarget(drop) != client.remote.lists[0] {
+					t.Errorf("remote pane is covered at %+v: list=%+v scroll=%+v", drop, b, scroll.Bounds)
+					w.Close()
+					return
+				}
 				started = true
 				point := func(v float64) string { return strconv.Itoa(int(math.Round(v * w.Scale()))) }
-				x, y := point(b.X+b.W/2), point(b.Y+b.H/2)
+				x, y := point(drop.X), point(drop.Y)
 				handle := strconv.FormatUint(uint64(w.HWND()), 10)
 				go func() {
 					cmd := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", f.Script,

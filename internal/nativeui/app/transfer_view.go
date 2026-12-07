@@ -24,6 +24,7 @@ type rbView struct {
 	sideScrl  *ui.Scroll
 	sideDiv   *dragBar
 	main      *ui.Box
+	mainScroll *ui.Scroll
 	explorer  *ui.Box
 	actDiv    *dragBar
 	activity  *ui.Box
@@ -173,7 +174,8 @@ func newRBView(c *rbClient) *rbView {
 		v.c.page.layout()
 	}}
 	v.main = ui.VBox(0, v.explorer, v.actDiv, v.activity)
-	v.Children = []ui.Widget{v.rail, v.sidebar, v.sideDiv, v.main}
+	v.mainScroll = ui.NewScroll(v.main)
+	v.Children = []ui.Widget{v.rail, v.sidebar, v.sideDiv, v.mainScroll}
 	v.update()
 	if first {
 		c.refreshCredentials()
@@ -1183,33 +1185,12 @@ func (v *rbView) Layout(x *ui.Ctx, r ui.Rect) {
 		mainW -= side + gap
 	}
 	mainW = math.Max(200, mainW)
-	xs := r.X
-	place := func(w ui.Widget, width float64) {
-		w.Layout(x, ui.Rect{X: xs, Y: r.Y, W: width, H: r.H})
-		xs += width + gap
-	}
-	if l.Side == "right" {
-		place(v.main, mainW)
-		if !l.Collapsed {
-			v.sideDiv.Layout(x, ui.Rect{X: xs - gap, Y: r.Y, W: gap, H: r.H})
-			place(v.sidebar, side)
-		}
-		place(v.rail, railW)
-	} else {
-		place(v.rail, railW)
-		if !l.Collapsed {
-			place(v.sidebar, side)
-			v.sideDiv.Layout(x, ui.Rect{X: xs - gap, Y: r.Y, W: gap, H: r.H})
-		}
-		place(v.main, mainW)
-	}
 	// Activity height (preferences().activityHeight, else 180 px).
 	h := float64(l.ActivityHeight)
 	if h == 0 {
 		h = 180
 	}
-	h = math.Max(120, math.Min(h, v.main.Bounds.H-280))
-	v.activity.FixedH = h
+
 	// The session tools sit above or below the panes (positionSessionTools).
 	if v.sessionPosition() == "bottom" {
 		v.inner.Children = []ui.Widget{v.toolbar, v.panes, v.session}
@@ -1217,7 +1198,32 @@ func (v *rbView) Layout(x *ui.Ctx, r ui.Rect) {
 		v.inner.Children = []ui.Widget{v.toolbar, v.session, v.panes}
 	}
 	v.position.Value = v.sessionPosition()
-	v.main.Layout(x, v.main.Bounds)
+	// Reserve the controls and file rows at their measured widths. When
+	// the window is shorter than both panels, the right side scrolls so the
+	// activity log cannot collapse either file list into a zero-height target.
+	avail := ui.Size{W: mainW, H: math.Inf(1)}
+	panesH := ui.MeasureOf(x, v.explorer, avail).H + ui.MeasureOf(x, v.actDiv, avail).H
+	v.activity.FixedH = math.Max(120, math.Min(h, r.H-panesH))
+	xs := r.X
+	place := func(w ui.Widget, width float64) {
+		w.Layout(x, ui.Rect{X: xs, Y: r.Y, W: width, H: r.H})
+		xs += width + gap
+	}
+	if l.Side == "right" {
+		place(v.mainScroll, mainW)
+		if !l.Collapsed {
+			v.sideDiv.Layout(x, ui.Rect{X: xs - gap, Y: r.Y, W: gap, H: r.H})
+			place(v.sidebar, side)
+		}
+		place(v.rail, railW)
+	} else {
+		place(v.rail, railW)
+		if !l.Collapsed {
+			place(v.sidebar, side)
+			v.sideDiv.Layout(x, ui.Rect{X: xs - gap, Y: r.Y, W: gap, H: r.H})
+		}
+		place(v.mainScroll, mainW)
+	}
 }
 
 func (v *rbView) Paint(x *ui.Ctx, c ui.Canvas)  { ui.PaintChildren(x, c, &v.Node) }
