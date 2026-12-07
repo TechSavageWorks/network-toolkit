@@ -1,3 +1,7 @@
+## Update banners, copy appearance, and startup mode
+
+PR #359 batches the sidebar mode switch, the automatic Native update notice, and the Open Updates recovery button with the scoped terminal copy and mode-labelled splash changes from #360 and #361. Preserve both Win32 focus and cursor paths when merging. 1.21.150 Stable was signed and verified before staging 1.21.151. The Classic confirmation fixture now supplies the real sidebar registration and Windows state; verify both exact release gates. Keep update opt-in and download/install consent, and do not claim personal Windows verification.
+
 ## Takeover brief: batch the remaining Native parity fixes (#355)
 
 The full 1.21.150 release combines Native Editor **Save copy** (#342, PR #356) with the terminal-focus parity fix and shared-settings regression coverage (#327, PR #357). Save copy writes the current snapshot without replacing the open document or clearing its unsaved state. Terminal-focused Ctrl+Shift+P now sends the same input as Classic; the palette remains available when focus is outside the terminal.

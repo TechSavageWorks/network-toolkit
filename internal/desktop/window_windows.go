@@ -197,6 +197,7 @@ type hostWindow struct {
 	startup          startupGate
 	startupNotice    startupNotification
 	startupTimer     uintptr
+	splashDPI        uintptr
 	splash           *splashWindow
 	statusTitle      string
 	statusText       string
@@ -329,7 +330,7 @@ func Run(ctx context.Context, cfg Config) error {
 		wndSendMessage.Call(w.runtimeButton, 0x0030, w.font, 1)
 	}
 	w.layout()
-	w.splash, err = newSplashWindow(w, instance, work)
+	w.splash, err = newSplashWindow(w, instance, work, StartupClassic, nil)
 	if err != nil {
 		return err
 	}
@@ -693,7 +694,7 @@ func (w *hostWindow) layout() {
 }
 
 func (w *hostWindow) scale(value int32) int32 {
-	dpi := uintptr(96)
+	dpi := max(w.splashDPI, 96)
 	if w.hwnd != 0 && wndGetDPIForWindow.Find() == nil {
 		if got, _, _ := wndGetDPIForWindow.Call(w.hwnd); got != 0 {
 			dpi = got

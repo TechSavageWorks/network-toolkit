@@ -56,6 +56,7 @@ const (
 	CursorNotAllowed
 	CursorMove
 	CursorCross
+	CursorCopy
 )
 
 // measureFixed applies a node's fixed and limit sizes to a measured size.

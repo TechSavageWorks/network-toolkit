@@ -361,7 +361,7 @@ func (s *settingsDialog) buildGeneral() {
 		// The running interface does not change unless the restart completes.
 		mode.Value = "native"
 		if v == "classic" {
-			s.confirmInterfaceRestart(v)
+			e.confirmInterfaceRestart(v, s.dlg.Close)
 		}
 	})
 	mode.Disabled = e.shell.OnInterfaceRestart == nil
@@ -430,15 +430,16 @@ func (e *env) applyAccent(preview string) {
 
 // confirmInterfaceRestart uses the Editor's restart safeguards. The
 // engine additionally guards active connections and detached windows.
-func (s *settingsDialog) confirmInterfaceRestart(mode string) {
-	e := s.e
-	if e.shell.OnInterfaceRestart == nil {
+func (e *env) confirmInterfaceRestart(mode string, closeOrigin func()) {
+	if e.shell.OnInterfaceRestart == nil || lastCtx == nil || mode != "classic" {
 		return
 	}
 	var dlg *ui.Dialog
 	restart := ui.NewButton("Restart in Classic", "refresh", ui.BtnPrimary, func() {
 		dlg.Close()
-		s.dlg.Close()
+		if closeOrigin != nil {
+			closeOrigin()
+		}
 		review := (&updater{e: e})
 		review.prepareInstall(func() {
 			if reason := review.installBlock(); reason != "" {
