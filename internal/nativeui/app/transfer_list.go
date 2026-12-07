@@ -22,13 +22,14 @@ type fileList struct {
 	grab   float64
 	// OnOpen opens a folder (or previews a file); OnMenu shows the context
 	// menu at a point; OnKey handles F2, Delete and the copy keys.
-	OnOpen     func(e rbEntry)
-	OnMenu     func(at ui.Rect)
-	OnKey      func(k ui.Key, ctrl bool) bool
-	OnSelect   func()
-	OnDrop     func([]string)
-	dropTarget ui.Widget // enclosing pane for a client-side drop
-	empty      string
+	OnOpen        func(e rbEntry)
+	OnMenu        func(at ui.Rect)
+	OnKey         func(k ui.Key, ctrl bool) bool
+	OnSelect      func()
+	OnDrop        func([]string)
+	dropTarget    ui.Widget // enclosing pane for a client-side drop
+	DropAvailable func() bool
+	empty         string
 	// bare paints only the empty message, without the table header, while
 	// the list has not loaded (the page's <p class="muted"> placeholder).
 	bare bool
@@ -331,6 +332,10 @@ func (l *fileList) selectRow(i int, ctrl, shift bool) {
 	if l.OnSelect != nil {
 		l.OnSelect()
 	}
+}
+
+func (l *fileList) FileDropInterest() (bool, bool) {
+	return l.OnDrop != nil, l.OnDrop != nil && l.DropAvailable != nil && l.DropAvailable()
 }
 
 func (l *fileList) Event(x *ui.Ctx, e *ui.Event) bool {

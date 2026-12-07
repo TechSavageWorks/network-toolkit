@@ -20,6 +20,10 @@ func (e *Editor) acceptsFileDrop(x *ui.Ctx, at ui.Point) bool {
 	return target != nil && target == ui.HitTest(e.body, at)
 }
 
+func (e *Editor) FileDropInterest() (bool, bool) {
+	return true, !e.fileDropBusy && !e.fileDropBlocked() && len(e.docs) < editorDropLimit
+}
+
 func (e *Editor) fileDropBlocked() bool {
 	return e.closing || e.handoverBusy() || e.dialogOpen() || e.tabDrag != nil || e.away != nil
 }

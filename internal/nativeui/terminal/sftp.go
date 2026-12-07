@@ -88,32 +88,32 @@ type sftpUI struct {
 	// and they are never asked again (a second channel can close a switch's
 	// whole connection). yesSFTP holds those that offered it, so their tab
 	// shows from the start whatever their server software.
-	noSFTP   map[string]bool
-	yesSFTP  map[string]bool
-	clip     *sftpClip
-	shown    string // session the browser was built for
-	rowsSig  string // what the rows were built from
-	panel    *ui.Box
-	check    *ui.Box
-	checkMsg *ui.Label
-	browser  *ui.Box
-	title    *ui.Label
-	who      *ui.Label
-	address  *ui.TextField
-	filter   *ui.TextField
-	note     *ui.Box
-	noteText *ui.Label
-	list     *ui.Box
-	scroll   *ui.Scroll
-	status   *ui.Label
-	foot     *ui.Label
+	noSFTP    map[string]bool
+	yesSFTP   map[string]bool
+	clip      *sftpClip
+	shown     string // session the browser was built for
+	rowsSig   string // what the rows were built from
+	panel     *ui.Box
+	check     *ui.Box
+	checkMsg  *ui.Label
+	browser   *ui.Box
+	title     *ui.Label
+	who       *ui.Label
+	address   *ui.TextField
+	filter    *ui.TextField
+	note      *ui.Box
+	noteText  *ui.Label
+	list      *ui.Box
+	scroll    *ui.Scroll
+	status    *ui.Label
+	foot      *ui.Label
 	writeOnly []*btn
-	free     []*btn // disabled while busy
-	needFile []*btn // need a selection
-	editor   *btn
-	edit     *btn
-	newFile  *btn
-	expand   *btn
+	free      []*btn // disabled while busy
+	needFile  []*btn // need a selection
+	editor    *btn
+	edit      *btn
+	newFile   *btn
+	expand    *btn
 }
 
 var unsafeSFTPName = regexp.MustCompile(`[\\/\x00\r\n]`)
@@ -674,6 +674,11 @@ func sftpEmpty(text string) ui.Widget {
 type sftpList struct {
 	*ui.Box
 	f *sftpUI
+}
+
+func (l *sftpList) FileDropInterest() (bool, bool) {
+	m := l.f.current()
+	return true, m != nil && l.f.uploadTarget(m, m.folder, m.gen)
 }
 
 func (l *sftpList) Event(x *ui.Ctx, e *ui.Event) bool {

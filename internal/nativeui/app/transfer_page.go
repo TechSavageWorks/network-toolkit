@@ -437,6 +437,15 @@ func (pv *rbPaneView) Layout(x *ui.Ctx, r ui.Rect) {
 
 // Classic attaches file drop to the visible pane, not only its rows. A drop
 // on the address bar or on an empty folder is still a copy to the open folder.
+func (pv *rbPaneView) FileDropInterest() (bool, bool) {
+	c, p := pv.v.c, pv.p
+	available := c.page.x != nil && !c.busy && !c.connecting && p.loaded && !p.loading && p.path != ""
+	if p.side == "remote" {
+		available = available && c.k == "ssh" && c.connected
+	}
+	return true, available
+}
+
 func (pv *rbPaneView) Event(x *ui.Ctx, e *ui.Event) bool {
 	if e.Kind != ui.FileDrop || !x.PointerWithin(pv, e.Pos) {
 		return false

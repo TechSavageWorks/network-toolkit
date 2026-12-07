@@ -118,10 +118,12 @@ type Overlay struct {
 
 // UI is one window's interface: a root widget plus overlays.
 type UI struct {
-	Ctx      Ctx
-	Root     Widget
-	overlays []*Overlay
-	size     Size
+	Ctx        Ctx
+	Root       Widget
+	overlays   []*Overlay
+	size       Size
+	fileDrag   bool
+	fileDragAt Point
 
 	focus      Widget
 	hover      Widget
@@ -206,6 +208,7 @@ func (u *UI) Paint(c Canvas) {
 		}
 		o.Widget.Paint(x, c)
 	}
+	u.paintFileDrop(c, win)
 	if u.tooltip != "" {
 		paintTooltip(x, c, u.tooltip, u.tooltipAt, win)
 	}

@@ -1,4 +1,4 @@
-param([Parameter(Mandatory=$true)][string]$SourceDirectory,[Parameter(Mandatory=$true)][long]$WindowHandle,[Parameter(Mandatory=$true)][uint32]$OwnerProcessID,[switch]$NativeTransfer,[int]$ClientX,[int]$ClientY)
+param([Parameter(Mandatory=$true)][string]$SourceDirectory,[Parameter(Mandatory=$true)][long]$WindowHandle,[Parameter(Mandatory=$true)][uint32]$OwnerProcessID,[switch]$NativeTransfer,[int]$ClientX,[int]$ClientY,[string]$HoverDirectory)
 # Hosted test only: operates on one caller-created synthetic Explorer folder and
 # the caller's exact native fixture HWND. No clipboard or arbitrary UI access.
 $ErrorActionPreference='Stop'
@@ -23,6 +23,7 @@ public static class ExplorerDropMouse {
  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y);
  [DllImport("user32.dll")] public static extern void mouse_event(uint flags,uint dx,uint dy,uint data,UIntPtr extra);
+ [DllImport("user32.dll")] public static extern void keybd_event(byte key,byte scan,uint flags,UIntPtr extra);
 }
 '@
 $native=[IntPtr]$WindowHandle
@@ -67,7 +68,15 @@ try {
   do{$element=[System.Windows.Automation.AutomationElement]::FromHandle($handle).FindFirst([System.Windows.Automation.TreeScope]::Descendants,$condition);if(!$element){Start-Sleep -Milliseconds 100}}while(!$element -and [DateTime]::UtcNow -lt $until)
   if(!$element){throw ('UIA element absent: '+$name)};return $element
  }
- function Drag-SelectedFile {
+ function Wait-NativeHover([string]$phase) {
+  $request=Join-Path $HoverDirectory 'phase'
+  [System.IO.File]::WriteAllText($request,$phase)
+  $accepted=Join-Path $HoverDirectory $phase
+  $until=[DateTime]::UtcNow.AddSeconds(6)
+  do {if([System.IO.File]::Exists($accepted)){Write-Output ('Observed Native Explorer hover '+$phase);return};Start-Sleep -Milliseconds 60} while([DateTime]::UtcNow -lt $until)
+  throw ('Actual Native Explorer hover not observed: '+$phase)
+ }
+ function Drag-SelectedFile([string]$gesture='') {
   [void][ExplorerDropMouse]::SetForegroundWindow($explorer)
   $element=Find-Element $explorer $file.Name
   $r=$element.Current.BoundingRectangle
@@ -75,7 +84,19 @@ try {
   $x=[int]($r.Left+[Math]::Min(45,$r.Width/2));$y=[int]($r.Top+$r.Height/2)
   [void][ExplorerDropMouse]::SetCursorPos($x,$y)
   [ExplorerDropMouse]::mouse_event(0x0002,0,0,0,[UIntPtr]::Zero)
-  try{for($i=1;$i -le 24;$i++){[void][ExplorerDropMouse]::SetCursorPos([int]($x+(250-$x)*$i/24),[int]($y+(200-$y)*$i/24));Start-Sleep -Milliseconds 30}}finally{[ExplorerDropMouse]::mouse_event(0x0004,0,0,0,[UIntPtr]::Zero)}
+  try {
+   for($i=1;$i -le 24;$i++){[void][ExplorerDropMouse]::SetCursorPos([int]($x+(250-$x)*$i/24),[int]($y+(200-$y)*$i/24));Start-Sleep -Milliseconds 30}
+   if($gesture -eq 'cancel'){
+    Wait-NativeHover 'enter'
+    [void][ExplorerDropMouse]::SetCursorPos($x,$y)
+    Wait-NativeHover 'leave'
+    [void][ExplorerDropMouse]::SetCursorPos(250,200)
+    Wait-NativeHover 'reenter'
+    [ExplorerDropMouse]::keybd_event(0x1b,0,0,[UIntPtr]::Zero)
+    [ExplorerDropMouse]::keybd_event(0x1b,0,2,[UIntPtr]::Zero)
+    Wait-NativeHover 'cancel'
+   } elseif($gesture -eq 'deliver'){Wait-NativeHover 'drop-enter'}
+  } finally {[ExplorerDropMouse]::mouse_event(0x0004,0,0,0,[UIntPtr]::Zero)}
  }
  $file=$window.Document.Folder.ParseName('synthetic-drop107.txt')
  if($NativeTransfer){
@@ -84,7 +105,11 @@ try {
   $point.X=250; $point.Y=200
   if([ExplorerDropMouse]::WindowFromPoint($point) -ne $native){throw 'Actual transfer pane drop point is covered'}
   $window.Document.SelectItem($file,29)
-  Drag-SelectedFile
+  if($HoverDirectory){
+   Drag-SelectedFile 'cancel'
+   $window.Document.SelectItem($file,29)
+   Drag-SelectedFile 'deliver'
+  }else{Drag-SelectedFile}
   Write-Output 'Delivered actual Explorer mouse drag to the native transfer pane'
   return
  }
