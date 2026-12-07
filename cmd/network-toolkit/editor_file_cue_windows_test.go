@@ -12,8 +12,8 @@ import (
 	"time"
 )
 
-func (h *nativeEditorFixture) editorFileCueInput(view string) error {
-	state, err := h.command(view, nativeEditorCommand{Action: "cue-plan"})
+func (h *nativeEditorFixture) editorFileCueInput(view, source, label string) error {
+	state, err := h.command(view, nativeEditorCommand{Action: "cue-plan", Destination: source})
 	if err != nil {
 		return err
 	}
@@ -28,7 +28,7 @@ func (h *nativeEditorFixture) editorFileCueInput(view string) error {
 	// The driver's HWND lookup is PID/executable/class scoped. Pass zero here
 	// and have it resolve that one known Classic host itself.
 	plan["hwnd"] = 0
-	out := filepath.Join(h.output, "editor-held")
+	out := filepath.Join(h.output, label)
 	if err := os.MkdirAll(out, 0700); err != nil {
 		return err
 	}

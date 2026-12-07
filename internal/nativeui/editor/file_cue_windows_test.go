@@ -143,7 +143,9 @@ func TestEditorFilesHeldCueWindows(t *testing.T) {
 						first = ui.Point{X: b.X + 60, Y: b.Y + 100}
 						second := ui.Point{X: first.X + 60, Y: first.Y + 60}
 						if !ed.acceptsFileDrop(&w.UI.Ctx, first) {
-							t.Fatal("document target not hit-testable")
+							t.Error("document target not hit-testable")
+							w.Close()
+							return
 						}
 						point := func(p ui.Point) map[string]int {
 							return map[string]int{"x": int(p.X * w.Scale()), "y": int(p.Y * w.Scale())}

@@ -13,6 +13,7 @@ public static class EditorCueInput {
  [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr h,StringBuilder s,int n);
  public static IntPtr Find(uint pid,string cls){var found=new List<IntPtr>();EnumWindows((h,p)=>{uint owner;GetWindowThreadProcessId(h,out owner);var s=new StringBuilder(256);GetClassName(h,s,256);if(owner==pid&&IsWindowVisible(h)&&s.ToString()==cls)found.Add(h);return true;},IntPtr.Zero);if(found.Count!=1)throw new Exception("Expected one exact fixture HWND");return found[0];}
  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+ [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h,IntPtr after,int x,int y,int w,int z,uint flags);
  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y);
  [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h,ref POINT p);
  [DllImport("user32.dll")] public static extern void mouse_event(uint f,uint x,uint y,uint d,UIntPtr e);
@@ -40,6 +41,9 @@ function Observe([string]$phase,[bool]$held){
  & powershell.exe @args | Set-Content -LiteralPath (Join-Path $Evidence ($phase+'.json')) -Encoding UTF8
  if($LASTEXITCODE -ne 0){throw 'Exact fixture capture failed'}
 }
+# Keep the entire synthetic source row above the hosted taskbar. The default
+# cascade position can put the remote listing below the visible desktop.
+[void][EditorCueInput]::SetWindowPos($handle,[IntPtr]::Zero,0,0,0,0,0x0041)
 [void][EditorCueInput]::SetForegroundWindow($handle)
 Start-Sleep -Milliseconds 200
 try{

@@ -105,7 +105,12 @@ if($NativeTransfer){
  # Move the synthetic window as a whole so that both the remote row and a
  # strip of the actual Explorer Items View remain exposed on a 1024px runner.
  $left=if($CueDirectory){$work.Left}else{$work.Left-100}
- $top=if($CueDirectory){$work.Top-100}else{$work.Top}
+ $top=$work.Top
+ if($CueDirectory){
+  $size=New-Object SFTPDirectInput+RECT
+  if(![SFTPDirectInput]::GetWindowRect($owner,[ref]$size)){throw 'Cannot size Native fixture'}
+  $top=$work.Bottom-160-($size.Bottom-$size.Top)
+ }
  if(![SFTPDirectInput]::SetWindowPos($owner,[IntPtr]::Zero,$left,$top,0,0,0x0041)){throw 'Cannot position the Native fixture'}
 }
 $source=Client-Point $owner $FromX $FromY $FromWidth $FromHeight
@@ -114,8 +119,9 @@ function Capture-Cue([string]$phase,[bool]$held){
  $args=@('-NoProfile','-NonInteractive','-File',(Join-Path $PSScriptRoot 'native-file-cue-capture.ps1'),'-OwnerProcessID',$OwnerProcessID,'-ExecutablePath',$ExecutablePath,'-WindowClass',$fixtureClass,'-OutputFile',(Join-Path $CueDirectory ($phase+'.png')))
  if($held){$args+='-Held'}
  $capture=& powershell.exe @args
- if($LASTEXITCODE -ne 0){throw ('Cue capture failed: '+$phase)}
+ $captureExit=$LASTEXITCODE
  $capture | Set-Content -LiteralPath (Join-Path $CueDirectory ($phase+'.json')) -Encoding UTF8
+ if($captureExit -ne 0){throw ('Cue capture failed: '+$phase)}
 }
 $timeline=New-Object System.Collections.Generic.List[object]
 function Mark-Input([string]$kind){$timeline.Add(@{kind=$kind;tickMS=[SFTPDirectInput]::GetTickCount64()})}
@@ -218,7 +224,7 @@ try{
  $to=New-Object SFTPDirectInput+POINT
  if($right-$left -ge 12){$to.X=[int](($left+$right)/2);$to.Y=[int]($bounds.Top+$bounds.Height*.55)}
  elseif($CueDirectory -and $bounds.Bottom-20 -gt $ownerBounds.Bottom+12){$to.X=[int]($bounds.Left+$bounds.Width*.55);$to.Y=[int](($ownerBounds.Bottom+8+$bounds.Bottom-20)/2)}
- else{throw 'Explorer file content has no exposed drop area outside source'}
+ else{throw ('Explorer file content has no exposed drop area outside source: owner='+($ownerBounds|ConvertTo-Json -Compress)+' items='+$bounds+' work='+$work)}
  Raise-Fixture $explorer;Raise-Fixture $owner;[void][SFTPDirectInput]::SetForegroundWindow($owner);Start-Sleep -Milliseconds 100;Visible-Point $owner $source;Visible-Point $explorer $to
  $hit=[System.Windows.Automation.AutomationElement]::FromPoint((New-Object System.Windows.Point($to.X,$to.Y)))
  $targetVerified=$false
@@ -239,13 +245,13 @@ try{
   if($Mode -ne 'BaselineSaveDialog'){Wait-NativeDropAccepted $to.X $to.Y}
   Capture-Cue 'held-ole-copy' $true
   if($CueDirectory){
-   # The source title bar has no file-drop receiver. OLE, not our notice,
+   # The source non-client border has no file-drop receiver. OLE, not our notice,
    # must switch to no-drop, then back to Explorer's Copy feedback.
    # A point on the source's non-client border is not an accepting OLE target.
-   [void][SFTPDirectInput]::SetCursorPos(($ownerBounds.Right-3),[int](($ownerBounds.Bottom+[Math]::Max(0,$ownerBounds.Top))/2))
+   [void][SFTPDirectInput]::SetCursorPos(($ownerBounds.Left+3),[int](($ownerBounds.Bottom+[Math]::Max(0,$ownerBounds.Top))/2))
    $until=[DateTime]::UtcNow.AddSeconds(5)
    do{Start-Sleep -Milliseconds 30;Read-NativeDrag}while($drag.effect -ne 0 -and [DateTime]::UtcNow -lt $until)
-   if($drag.effect -ne 0){throw 'Windows did not report no-drop over the source title bar'}
+   if($drag.effect -ne 0){throw 'Windows did not report no-drop over the source border'}
    Capture-Cue 'held-ole-no-drop' $true
    [void][SFTPDirectInput]::SetCursorPos($to.X,$to.Y);Wait-NativeDropAccepted $to.X $to.Y
   }

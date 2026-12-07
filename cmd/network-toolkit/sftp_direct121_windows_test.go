@@ -73,6 +73,11 @@ func TestNativeSFTPDirect121InstalledWebView2(t *testing.T) {
 		}
 	}
 	contents := map[string][]byte{"one.txt": []byte("SYNTHETIC DIRECT121 FILE\n"), "tree/nested/two.txt": []byte("SYNTHETIC DIRECT121 TREE\n"), "slow.bin": bytes.Repeat([]byte("SYNTHETIC DIRECT121 SLOW\n"), 400000)}
+	if cueOnly {
+		if err = os.WriteFile(filepath.Join(local, "one.txt"), contents["one.txt"], 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for name, data := range contents {
 		if err = os.WriteFile(filepath.Join(source, filepath.FromSlash(name)), data, 0600); err != nil {
 			t.Fatal(err)
@@ -481,7 +486,13 @@ func TestNativeSFTPDirect121InstalledWebView2(t *testing.T) {
 					if _, e := h.command(view, nativeEditorCommand{Action: "verify-cue-cleared"}); e != nil {
 						return e
 					}
-					if e := h.editorFileCueInput(view); e != nil {
+					if e := h.editorFileCueInput(view, "/one.txt", "editor-remote"); e != nil {
+						return e
+					}
+					if _, e := h.command(view, nativeEditorCommand{Action: "setup-local-cue", Destination: local}); e != nil {
+						return e
+					}
+					if e := h.editorFileCueInput(view, filepath.Join(local, "one.txt"), "editor-local"); e != nil {
 						return e
 					}
 					continue
