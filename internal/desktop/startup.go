@@ -72,3 +72,23 @@ func splashBounds(work Rect, width, height int32) Rect {
 	y := work.Top + (work.Bottom-work.Top-height)/2
 	return Rect{x, y, x + width, y + height}
 }
+
+// StartupInterface is the renderer actively being launched, not the saved
+// preference. The fallback enters its own Classic startup path.
+type StartupInterface uint8
+
+const (
+	StartupClassic StartupInterface = iota
+	StartupNative
+)
+
+func (mode StartupInterface) splashLabel(preparing bool) string {
+	name := "Classic"
+	if mode == StartupNative {
+		name = "Native"
+	}
+	if preparing {
+		return "Preparing " + name + " workspace..."
+	}
+	return "Starting " + name + " mode..."
+}

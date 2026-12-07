@@ -77,3 +77,20 @@ func TestStartupNotificationRequiresReadyVisibleNonclosingWindow(t *testing.T) {
 		t.Fatalf("startup must acknowledge once, including reentrant callbacks: %d", calls)
 	}
 }
+
+func TestStartupSplashNamesTheActiveRenderer(t *testing.T) {
+	for _, c := range []struct {
+		mode      StartupInterface
+		preparing bool
+		want      string
+	}{
+		{StartupNative, false, "Starting Native mode..."},
+		{StartupNative, true, "Preparing Native workspace..."},
+		{StartupClassic, false, "Starting Classic mode..."},
+		{StartupClassic, true, "Preparing Classic workspace..."},
+	} {
+		if got := c.mode.splashLabel(c.preparing); got != c.want {
+			t.Fatalf("mode %v is loading: got %q, want %q", c.mode, got, c.want)
+		}
+	}
+}
