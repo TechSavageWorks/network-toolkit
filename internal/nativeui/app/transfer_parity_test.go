@@ -57,8 +57,19 @@ func TestNativeFileClipboardCopiesAcrossPanesAndRejectsStaleRemote(t *testing.T)
 				})
 			}
 			if tc.stale {
-				if len(h.ui.Overlays()) != 0 || c.busy {
-					t.Fatal("paste would use a disconnected clipboard source")
+				for _, overlay := range h.ui.Overlays() {
+					if overlay.Modal {
+						t.Fatal("stale clipboard opened transfer confirmation")
+					}
+				}
+				if c.busy || !strings.Contains(c.note, "different connection") {
+					t.Fatalf("stale paste was not rejected: busy %v, status %q", c.busy, c.note)
+				}
+				for _, posted := range h.posts() {
+					switch posted["action"] {
+					case "upload", "download", "copy":
+						t.Fatal("stale clipboard reached a file operation")
+					}
 				}
 				return
 			}
