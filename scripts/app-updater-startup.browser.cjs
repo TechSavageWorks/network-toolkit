@@ -93,11 +93,15 @@ const pause=()=>{let resolve;const promise=new Promise(r=>resolve=r);return {pro
       await h.settings();assert.match(await h.page.locator('[data-app-update-schedule]').innerText(),/Last automatic attempt.*Update available: 1.17.62.*Next automatic check/s);
       await h.page.evaluate(()=>closeModal());assert.match(await h.notice(),/1.17.62 is available/);
     });
-    await scenario('Classic footer mode switch opens restart confirmation directly',{},async h=>{
+    await scenario('Classic footer mode switch opens directly; Cancel preserves the workspace',{},async h=>{
+      await h.page.waitForFunction(()=>window.__networkToolkitStartupState===1);
+      await h.page.evaluate(()=>{state.utilityTab='mac';navigate('subnet');});
+      const before=await h.page.evaluate(()=>({page:state.activePage,tab:state.utilityTab,mode:state.interfaceMode}));
       await h.page.locator('#interfaceModeButton').click();
       await h.page.getByRole('button',{name:'Restart in Native',exact:true}).waitFor();
       await h.page.getByRole('button',{name:'Cancel',exact:true}).click();
       assert.equal(h.requests.includes('/api/shutdown'),false);
+      assert.deepEqual(await h.page.evaluate(()=>({page:state.activePage,tab:state.utilityTab,mode:state.interfaceMode})),before);
       await h.page.locator('#interfaceModeButton').waitFor({state:'visible'});
       assert.equal(await h.page.locator('#appUpdateSettings').isVisible(),false);
       const footer=await h.page.locator('.app-utility-actions').boundingBox(),button=await h.page.locator('#interfaceModeButton').boundingBox();

@@ -1,0 +1,9 @@
+Network Toolkit 1.21.155
+
+What's New
+- Toolkit reopens the same tool when you switch between Native and Classic or restart. File Transfer also remembers the protocol and client/server view.
+- Text Editor reopens kept tabs and the active document when Restore session is enabled. Connections and running tasks are not restarted automatically.
+
+Additional details
+- Existing close and unsaved-work safeguards are unchanged.
+- This full release is available on the Stable update channel.

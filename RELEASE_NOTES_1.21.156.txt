@@ -1,0 +1,9 @@
+Network Toolkit 1.21.156
+
+What's New
+- In Native, drop desktop files onto the visible Editor or File Transfer pane, including the folder address area and empty file lists. Transfers still use the open folder and show review before copying.
+- When dragging files from Windows Explorer over an eligible Native destination, it highlights and shows Copy. The highlight clears when you leave the target or cancel.
+
+Additional details
+- Explorer drops into Native Editor open imported copies without changing the source file. Direct Explorer drops to FTP/FTPS stay blocked; explicit FTP transfer controls remain available.
+- This full release is available on the Stable update channel.

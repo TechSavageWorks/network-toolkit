@@ -185,7 +185,7 @@ func TestSharedAccentNativeWindow(t *testing.T) {
 func TestNativeInterfaceSwitchConfirmsBeforeRequestingRestart(t *testing.T) {
 	h := newSVGHarness(t, fakeEngine(t, settingsRoutes()))
 	e := envOf(h.shell)
-	h.shell.Show("overview")
+	h.shell.Show("subnet")
 	h.pump(func() bool { h.painted(); return lastCtx != nil && e.app.State.Loaded() })
 	var requested []string
 	var closeRequested []bool
@@ -219,11 +219,15 @@ func TestNativeInterfaceSwitchConfirmsBeforeRequestingRestart(t *testing.T) {
 		}
 		return d
 	}
+	e.app.State.Set("utilityTab", "mac")
 	field.Value = "classic"
 	field.OnChange("classic")
 	dialog().Foot[0].(*ui.Button).OnClick()
 	if len(requested) != 0 || field.Value != "native" {
 		t.Fatal("Cancel changed the interface or launched the app")
+	}
+	if h.shell.Active != "subnet" || e.app.State.String("activePage", "") != "subnet" || e.app.State.String("utilityTab", "") != "mac" {
+		t.Fatal("Cancel changed the current tool, its saved route, or its subview")
 	}
 	field.OnChange("classic")
 	d := dialog()
