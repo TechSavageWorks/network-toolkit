@@ -24,7 +24,9 @@ func updateSelectRevealedItem(parent, child uintptr) error {
 	}
 	defer updateShellCall(collection, 2)
 	deadline := time.Now().Add(5 * time.Second)
+	confirmed := 0
 	for {
+		selected := false
 		var count int32
 		if int32(updateShellCall(collection, 7, uintptr(unsafe.Pointer(&count)))) >= 0 {
 			for index := int32(0); index < count; index++ {
@@ -38,13 +40,25 @@ func updateSelectRevealedItem(parent, child uintptr) error {
 					hr = updateShellCall(collection, 8, 3, 0, uintptr(index), 0, uintptr(unsafe.Pointer(&window)))
 				}
 				if int32(hr) >= 0 && window != 0 {
-					matched, err := updateSelectInShellWindow(window, parent, child)
+					exact, err := updateSelectInShellWindow(window, parent, child)
 					updateShellCall(window, 2)
-					if matched {
+					if err != nil {
 						return err
+					}
+					if exact {
+						selected = true
+						break
 					}
 				}
 			}
+		}
+		if selected {
+			confirmed++
+			if confirmed == 2 {
+				return nil
+			}
+		} else {
+			confirmed = 0
 		}
 		if time.Now().After(deadline) {
 			return fmt.Errorf("The folder opened, but Windows could not select the preserved file")
@@ -91,12 +105,38 @@ func updateSelectInShellWindow(window, parent, child uintptr) (bool, error) {
 	if equal == 0 {
 		return false, nil
 	}
+	if updateShellSelectionIs(folderView, child) {
+		return true, nil
+	}
 	// SELECT | DESELECTOTHERS | ENSUREVISIBLE | FOCUSED. No edit/open action.
 	hr := updateShellCall(view, 14, child, 0x1|0x4|0x8|0x10)
 	if int32(hr) < 0 {
-		return true, fmt.Errorf("Windows could not select the preserved file (0x%08x)", uint32(hr))
+		return false, fmt.Errorf("Windows could not select the preserved file (0x%08x)", uint32(hr))
 	}
-	return true, nil
+	// A newly opened view can discard selection while its enumeration finishes.
+	// Poll its real selected PIDL on later turns before reporting completion.
+	return false, nil
+}
+
+func updateShellSelectionIs(view, child uintptr) bool {
+	var count int32
+	if int32(updateShellCall(view, 7, 1, uintptr(unsafe.Pointer(&count)))) < 0 || count != 1 {
+		return false
+	}
+	iid := updateShellGUID("000214F2-0000-0000-C000-000000000046") // IEnumIDList
+	var items uintptr
+	if int32(updateShellCall(view, 8, 1, uintptr(unsafe.Pointer(&iid)), uintptr(unsafe.Pointer(&items)))) < 0 || items == 0 {
+		return false
+	}
+	defer updateShellCall(items, 2)
+	var selected uintptr
+	var fetched uint32
+	if int32(updateShellCall(items, 3, 1, uintptr(unsafe.Pointer(&selected)), uintptr(unsafe.Pointer(&fetched)))) < 0 || selected == 0 {
+		return false
+	}
+	defer syscall.NewLazyDLL("ole32.dll").NewProc("CoTaskMemFree").Call(selected)
+	equal, _, _ := syscall.NewLazyDLL("shell32.dll").NewProc("ILIsEqual").Call(child, selected)
+	return fetched == 1 && equal != 0
 }
 
 func updateShellGUID(value string) syscall.GUID {
