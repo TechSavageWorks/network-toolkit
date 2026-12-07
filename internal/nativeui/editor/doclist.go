@@ -144,6 +144,10 @@ func (l *docList) choose(r *docRow) {
 	l.focus_ = r.d.UID
 	l.e.activate(r.d)
 	l.render()
+	if l.e.sidebar.drawer() {
+		l.e.sidebar.toggle()
+		l.e.focusIn(l.e.view)
+	}
 }
 
 func (l *docList) key(x *ui.Ctx, r *docRow, e *ui.Event) bool {
@@ -172,6 +176,9 @@ func (l *docList) key(x *ui.Ctx, r *docRow, e *ui.Event) bool {
 		l.choose(r)
 		return true
 	case e.Key == ui.KeyEscape:
+		if l.e.sidebar.drawer() {
+			l.e.sidebar.toggle()
+		}
 		l.e.focusIn(l.e.view)
 		return true
 	default:

@@ -1,0 +1,10 @@
+Network Toolkit 1.21.144
+
+## What's New
+
+- Native Text Editor keeps the New document button, split view and Find available before you open a file.
+- More > Text colors lets you customize the background, text and syntax colors. The panel scrolls in short windows so you can still see the document.
+
+## Additional Details
+
+- The seven color choices use the same saved preferences as Classic. Hosted Windows tests cover the 640 × 400 layout, reaching the last color, rejecting invalid input and restoring colors after reopening.

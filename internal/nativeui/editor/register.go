@@ -17,6 +17,9 @@ func init() {
 		FullBleed: true, Footer: true,
 		Build: func(s *app.Shell) ui.Widget {
 			e := NewEditor(EngineBackend{Client: s.Engine}, s.Post)
+			if s.App() == "" && s.Standalone() == "" && s.View() == nil {
+				e.enableHandover(s.Engine.Do, true)
+			}
 			e.UsePreferences(appstate.Of(s.Engine, appstate.Poster(s.Post)).State)
 			editors[s] = e
 			e.onClosed = func(path string) { s.RecordClosed(closedEditorLocal, path) }
@@ -57,7 +60,7 @@ func init() {
 	// Its Files and Connections panels stay with the main window.
 	app.RegisterView(app.ViewEditor, func(s *app.Shell) ui.Widget {
 		e := NewEditor(EngineBackend{Client: s.Engine}, s.Post)
-		e.UsePreferences(appstate.Of(s.Engine, appstate.Poster(s.Post)).State)
+		e.useEditorPreferences(appstate.Of(s.Engine, appstate.Poster(s.Post)).State)
 		editors[s] = e
 		e.attachFiles(s, true)
 		e.win = newWindowSync(e, s, s.View().ID)

@@ -2,7 +2,7 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),{test}=require('node:test');
 global.self=global;const {Terminal}=require('../web/assets/xterm.js');
 function harness(options,dimensions={},runtime={}){
- const timers=new Map(),decorations=[],refreshes=[],frames=[],painted=new Map();let next=0,clock=0,renders=0;const context={setTimeout:fn=>{timers.set(++next,fn);return next;},clearTimeout:id=>timers.delete(id),performance:{now:()=>clock+=runtime.clockStep||0}};
+ const timers=new Map(),decorations=[],refreshes=[],frames=[],painted=new Map();let next=0,clock=0,renders=0;const context={TextEncoder,setTimeout:fn=>{timers.set(++next,fn);return next;},clearTimeout:id=>timers.delete(id),performance:{now:()=>clock+=runtime.clockStep||0}};
  vm.createContext(context);
  for(const name of ['terminal-shell-syntax.js','terminal-syntax-rules.js','terminal-highlight.js'])vm.runInContext(fs.readFileSync(name==='terminal-highlight.js'&&process.env.TOOLKIT_HIGHLIGHT_SOURCE?process.env.TOOLKIT_HIGHLIGHT_SOURCE:require.resolve('../web/assets/'+name),'utf8'),context);
  const term=new Terminal({cols:80,rows:8,scrollback:100,allowProposedApi:true,...dimensions});Object.defineProperty(term,'element',{value:{getClientRects:()=>[{}]}});
@@ -371,4 +371,29 @@ test('a keyword rule set colors terminal output with the scheme colors and under
  assert(!h.decorations.filter(d=>!d.disposed).some(d=>d.options.foregroundColor==='#ff6060'),'old rule-set colors remained');
  assert(h.controller.tokensAtRow(0).some(token=>token.kind==='address'),'device highlighting did not return');
  h.dispose();
+});
+
+test('copy targets include the whole LLDP MAC, SysName, VLAN name and prompt hostname', async () => {
+ const h = harness({underlines: true});
+ try {
+  const lines = [
+   'LocalPort | ChassisId      PortId PortDescr SysName',
+   '----------+-------------------------------------------',
+   'A3          001122-aabbcc  22     22        LAB CABINET 2',
+   '',
+   'VLAN Name               Status    Ports',
+   '10   Staff Wireless     active    Eth1',
+   'Lab-Access-01(config)# show vlan',
+   'System Name: \x1b[8mNOT COPIED\x1b[0m',
+  ];
+  await h.write(lines.join('\r\n'));
+  const value = (row, word) => h.controller.tokenAt(lines[row].indexOf(word) + 1, row)?.text;
+  assert.equal(value(2, '001122-aabbcc'), '001122-aabbcc');
+  assert.equal(value(2, 'LAB CABINET 2'), 'LAB CABINET 2');
+  assert.equal(value(5, 'Staff Wireless'), 'Staff Wireless');
+  assert.notEqual(value(5, 'active'), 'Staff Wireless');
+  assert.equal(value(6, 'Lab-Access-01'), 'Lab-Access-01');
+  assert.notEqual(value(6, 'config'), 'Lab-Access-01');
+  assert.equal(h.controller.tokensAtRow(7).some(t => t.kind === 'system-name'), false);
+ } finally { h.dispose(); }
 });

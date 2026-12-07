@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	ui "networktoolkit/internal/nativeui"
+	"networktoolkit/internal/nativeui/nativeuitest"
 )
 
 type memStore struct {
@@ -76,5 +77,48 @@ func TestCtrlWheelZoomsTheText(t *testing.T) {
 	}
 	if e.view.FontSize != 10 || string(s.values[prefKey]) == "" {
 		t.Fatal("zoom out did not stop at 10 or was not kept")
+	}
+}
+
+func TestEmptyEditorTabAndCustomPalette(t *testing.T) {
+	e, u, _, _, _ := newTestEditor(t, ui.Dark)
+	size := ui.Size{W: 640, H: 400}
+	u.Resize(size)
+	if e.tabs.Hidden || e.buttons["find"].Disabled || e.message.Text != "Ready to open a document." {
+		t.Fatal("empty editor must show the New document tab and Find action")
+	}
+	e.buttons["split"].OnClick()
+	if !e.split || e.grid.Hidden {
+		t.Fatal("empty split panes are not visible")
+	}
+	e.toggleSplit()
+	store := &memStore{values: map[string]json.RawMessage{}, subs: map[string][]func(){}}
+	e.UsePreferences(store)
+	e.palette.OnChange("custom")
+	u.Layout()
+	if e.colorPanel.Hidden || len(e.colorInputs) != 7 {
+		t.Fatal("selecting Custom did not open all seven color roles")
+	}
+	if e.colorPanel.Bounds.H <= 0 || e.empty.Bounds.H < 45 || e.colorPanel.Bounds.Bottom() > e.body.Bounds.Y {
+		t.Fatalf("custom colors must leave the document workspace visible: palette=%+v workspace=%+v", e.colorPanel.Bounds, e.empty.Bounds)
+	}
+	nativeuitest.Render(t, u, size, "editor-compact-custom-palette")
+	// The roles below the viewport remain reachable using the inline scrollbar.
+	last := e.colorInputs["property"].hex
+	before := last.Bounds.Bottom()
+	u.Dispatch(&ui.Event{Kind: ui.MouseWheel, Pos: ui.Point{X: e.colorPanel.Bounds.Right() - 5, Y: e.colorPanel.Bounds.Y + 25}, Wheel: -3})
+	if before <= e.colorPanel.Bounds.Bottom() || last.Bounds.Bottom() > e.colorPanel.Bounds.Bottom() || e.colorPanel.Offset == 0 {
+		t.Fatal("palette scroll did not expose the final color role")
+	}
+	e.setCustomColor("keyword", "bad")
+	if !e.colorInputs["keyword"].hex.Invalid || e.customColors["keyword"] != "" {
+		t.Fatal("invalid input changed the saved color")
+	}
+	e.setCustomColor("keyword", "#3366AA")
+	e.toggleColorPanel()
+	reopened, _, _, _, _ := newTestEditor(t, ui.Light)
+	reopened.UsePreferences(store)
+	if e.palette.Value != "custom" || reopened.customColors["keyword"] != "#3366aa" || reopened.colorInputs["keyword"].hex.Value != "#3366aa" {
+		t.Fatal("custom color did not survive reopening the editor")
 	}
 }

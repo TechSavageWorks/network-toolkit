@@ -197,7 +197,7 @@ func TestDetachedWindowRestoresAndReturns(t *testing.T) {
 	f.snapshot, _ = json.Marshal(snap)
 	f.state, f.revision = "opening", 3
 
-	w, _, settle2 := engineWorkspace(t, f)
+	w, u, settle2 := engineWorkspace(t, f)
 	_ = settle
 	for id := range w.sessions {
 		delete(w.sessions, id)
@@ -216,6 +216,7 @@ func TestDetachedWindowRestoresAndReturns(t *testing.T) {
 	if !w.single() || !w.tabs.Hidden || w.layout().Kind != "single" {
 		t.Fatal("one-session window chrome")
 	}
+	checkTerminalShortcutFocus(t, w, u, "a")
 	if !strings.Contains(screenText(a), "ping 192.0.2.1") || a.lastSeq != 4 || w.dv.feedAfter != 4 {
 		t.Fatalf("screen %q seq %d", screenText(a), a.lastSeq)
 	}
