@@ -68,6 +68,8 @@ Settings → Appearance → **Syntax highlighting** chooses how terminal output 
 
 **Colors:** click any color in the legend under the menu to change it for that profile; **Reset colors** goes back to the scheme's colors. In Customize, the color square beside each rule does the same for any rule set.
 
+Terminal tabs and the split-pane picker use a name you set in Saved or Recent, then a recognized device prompt name, then its address. A name learned in a detached workspace returns with the session. Use **Rename** on the tab to set your own name or **Use automatic name** to resume detection.
+
 **Device prompt name:** choose how the device's name in its prompt (`user@host` in `user@host:~$`, `switch` in `switch#`) is colored, with its color beside the choice. *Color it unless the device does* is the default; *Always my color* uses your color even when the device colors its own prompt (such as the green Linux prompt); *No color* shows the name as plain text. It works with every profile.
 
 **Underlines:** *Underline highlighted text* and *Underline URLs and network paths* are separate switches, so links can stay underlined when other highlights are color only.

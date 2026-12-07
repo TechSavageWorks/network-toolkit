@@ -333,6 +333,16 @@ jobs:
           TOOLKIT_NATIVE_TIMING_LABEL: 127-focused
           TOOLKIT_NATIVE_TEST_OUTPUT: ${{ runner.temp }}/network-toolkit-native127
         run: go test -mod=vendor ./cmd/network-toolkit -run '^TestNativeTerminalTransferInstalledWebView2$' -count=1 -timeout=6m -v
+      - name: Render the Native prompt-label fixtures beside the Classic captures
+        env:
+          GOTOOLCHAIN: local
+          NTK_PREVIEW_GDI: '1'
+          NTK_PREVIEW: ${{ runner.temp }}/network-toolkit-native127/prompt-labels
+        run: |
+          New-Item -ItemType Directory -Force -Path $env:NTK_PREVIEW | Out-Null
+          go test -mod=vendor ./internal/nativeui/terminal -run '^TestNativePaintsClassicTerminalLabels$' -count=1 -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (@(Get-ChildItem -LiteralPath $env:NTK_PREVIEW -Filter '*.png').Count -ne 6) { throw 'The six native GDI label captures are missing.' }
       - name: Retain native127 terminal acceptance evidence
         uses: actions/upload-artifact@v7
         if: always()

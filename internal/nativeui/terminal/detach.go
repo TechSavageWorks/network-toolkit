@@ -70,6 +70,7 @@ type viewState struct {
 
 // screenSnapshot is terminalScreenSnapshot.
 type screenSnapshot struct {
+	PromptName string `json:"promptName,omitempty"`
 	OutputBlocks *outputBlocks   `json:"outputBlocks,omitempty"`
 	Fresh        bool            `json:"fresh,omitempty"`
 	Data         string          `json:"data"`
@@ -293,7 +294,7 @@ func (w *Workspace) capture(s *session) (screenSnapshot, error) {
 	cfg := s.cfg
 	cfg.CredentialID = ""
 	p := s.out.prefs
-	snap := screenSnapshot{Data: data, Emulator: state, Cols: cols, Rows: rows, ViewportY: s.view.viewportY(), After: w.dv.feedAfter, Config: &cfg,
+	snap := screenSnapshot{PromptName: s.promptDisplayName, Data: data, Emulator: state, Cols: cols, Rows: rows, ViewportY: s.view.viewportY(), After: w.dv.feedAfter, Config: &cfg,
 		OutputBlocks: &outputBlocks{Version: 1, Choice: s.out.choice, Settings: outputSettings{AutoPager: p.autoPager, AutoScroll: p.autoScroll, PasteReview: p.pasteReview, IncludeCommands: p.include, PagerKey: p.pagerKey}, Blocks: json.RawMessage("[]")}}
 	if s.lastSeq > snap.After {
 		snap.After = s.lastSeq
@@ -327,6 +328,9 @@ func (w *Workspace) restore(s *session, snap screenSnapshot) error {
 		if oneOf(st.PagerKey, "auto", "space", "enter") {
 			s.out.prefs.pagerKey = st.PagerKey
 		}
+	}
+	if name := validDisplayHost(snap.PromptName); name != "" {
+		s.promptDisplayName = name
 	}
 	s.lastSeq = snap.After
 	s.outRev++
@@ -940,6 +944,7 @@ func (w *Workspace) acceptReturned(v viewInfo) {
 			for _, s := range entries {
 				s.awaiting, s.busy = false, false
 				w.refit(s)
+				w.saveDisplayName(s)
 			}
 			if len(state) > 0 {
 				w.receiveViewState(state)
