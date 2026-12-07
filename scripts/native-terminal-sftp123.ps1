@@ -105,7 +105,8 @@ if($NativeTransfer){
  # Move the synthetic window as a whole so that both the remote row and a
  # strip of the actual Explorer Items View remain exposed on a 1024px runner.
  $left=if($CueDirectory){$work.Left}else{$work.Left-100}
- if(![SFTPDirectInput]::SetWindowPos($owner,[IntPtr]::Zero,$left,$work.Top,0,0,0x0041)){throw 'Cannot position the Native fixture'}
+ $top=if($CueDirectory){$work.Top-100}else{$work.Top}
+ if(![SFTPDirectInput]::SetWindowPos($owner,[IntPtr]::Zero,$left,$top,0,0,0x0041)){throw 'Cannot position the Native fixture'}
 }
 $source=Client-Point $owner $FromX $FromY $FromWidth $FromHeight
 function Capture-Cue([string]$phase,[bool]$held){
@@ -213,8 +214,11 @@ try{
  $bounds=$items.Current.BoundingRectangle;$ownerBounds=New-Object SFTPDirectInput+RECT
  if(![SFTPDirectInput]::GetWindowRect($owner,[ref]$ownerBounds)){throw 'Cannot locate source owner bounds'}
  $left=[Math]::Max($bounds.Left+20,$ownerBounds.Right+20);$right=$bounds.Right-20
- if($right-$left -lt 12 -or $bounds.Height -lt 50){throw 'Explorer file content has no exposed drop area outside source'}
- $to=New-Object SFTPDirectInput+POINT;$to.X=[int](($left+$right)/2);$to.Y=[int]($bounds.Top+$bounds.Height*.55)
+ if($bounds.Height -lt 50){throw 'Explorer Items View is too short'}
+ $to=New-Object SFTPDirectInput+POINT
+ if($right-$left -ge 12){$to.X=[int](($left+$right)/2);$to.Y=[int]($bounds.Top+$bounds.Height*.55)}
+ elseif($CueDirectory -and $bounds.Bottom-20 -gt $ownerBounds.Bottom+12){$to.X=[int]($bounds.Left+$bounds.Width*.55);$to.Y=[int](($ownerBounds.Bottom+8+$bounds.Bottom-20)/2)}
+ else{throw 'Explorer file content has no exposed drop area outside source'}
  Raise-Fixture $explorer;Raise-Fixture $owner;[void][SFTPDirectInput]::SetForegroundWindow($owner);Start-Sleep -Milliseconds 100;Visible-Point $owner $source;Visible-Point $explorer $to
  $hit=[System.Windows.Automation.AutomationElement]::FromPoint((New-Object System.Windows.Point($to.X,$to.Y)))
  $targetVerified=$false
@@ -237,7 +241,8 @@ try{
   if($CueDirectory){
    # The source title bar has no file-drop receiver. OLE, not our notice,
    # must switch to no-drop, then back to Explorer's Copy feedback.
-   [void][SFTPDirectInput]::SetCursorPos([int](($ownerBounds.Left+$ownerBounds.Right)/2),($ownerBounds.Top+10))
+   # A point on the source's non-client border is not an accepting OLE target.
+   [void][SFTPDirectInput]::SetCursorPos(($ownerBounds.Right-3),[int](($ownerBounds.Bottom+[Math]::Max(0,$ownerBounds.Top))/2))
    $until=[DateTime]::UtcNow.AddSeconds(5)
    do{Start-Sleep -Milliseconds 30;Read-NativeDrag}while($drag.effect -ne 0 -and [DateTime]::UtcNow -lt $until)
    if($drag.effect -ne 0){throw 'Windows did not report no-drop over the source title bar'}

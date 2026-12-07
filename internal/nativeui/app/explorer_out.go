@@ -35,7 +35,7 @@ type explorerOut struct {
 	id        string
 	err       error
 	// Presentation only: separate from pointer capture and Windows feedback.
-	notice    func() func()
+	notice func() func()
 }
 
 func (d *explorerOut) move(at ui.Point) {

@@ -35,14 +35,20 @@ func TestFileRowSourceNoticeSurvivesOLEAndClears(t *testing.T) {
 				if !visible() || h.ui.Ctx.PointerTarget(at) != l || len(c.local.chosen()) != 1 {
 					t.Fatal("OLE capture transition hid the source notice or changed selection/hit testing")
 				}
-				if result == "error" { return "", errors.New("fixture failure") }
-				if result == "unavailable" { return "", nil }
+				if result == "error" {
+					return "", errors.New("fixture failure")
+				}
+				if result == "unavailable" {
+					return "", nil
+				}
 				return result, nil
 			})
 			h.ui.Dispatch(&ui.Event{Kind: ui.MouseDown, Button: ui.ButtonLeft, Pos: at})
 			h.ui.Dispatch(&ui.Event{Kind: ui.MouseMove, Pos: ui.Point{X: h.shell.Bounds.Right() + 20, Y: at.Y}})
 			h.settle("OLE outcome", func() bool { return ran })
-			if visible() { t.Fatal("source notice survived terminal outcome") }
+			if visible() {
+				t.Fatal("source notice survived terminal outcome")
+			}
 			for _, p := range h.posts() {
 				if p["action"] == "upload" || p["action"] == "download" || p["action"] == "copy" {
 					t.Fatal("presentation started a destination write")

@@ -26,7 +26,9 @@ public static class FileCueCapture {
  [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h,ref POINT p);
  [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int key);
  [DllImport("user32.dll")] public static extern bool GetCursorInfo(ref CURSORINFO info);
- [DllImport("user32.dll")] public static extern bool DrawIconEx(IntPtr dc,int x,int y,IntPtr icon,int w,int h,uint step,IntPtr brush,uint flags);
+ [DllImport("user32.dll",SetLastError=true)] public static extern bool DrawIconEx(IntPtr dc,int x,int y,IntPtr icon,int w,int h,uint step,IntPtr brush,uint flags);
+ [DllImport("user32.dll",SetLastError=true)] public static extern IntPtr CopyIcon(IntPtr icon);
+ [DllImport("user32.dll")] public static extern bool DestroyIcon(IntPtr icon);
  [StructLayout(LayoutKind.Sequential)] public struct RECT {public int Left,Top,Right,Bottom;}
  [StructLayout(LayoutKind.Sequential)] public struct POINT {public int X,Y;}
  [StructLayout(LayoutKind.Sequential)] public struct CURSORINFO {public int cbSize; public int flags; public IntPtr cursor; public POINT point;}
@@ -54,12 +56,18 @@ try {
 $cursor=New-Object FileCueCapture+CURSORINFO
 $cursor.cbSize=[Runtime.InteropServices.Marshal]::SizeOf($cursor)
 if(![FileCueCapture]::GetCursorInfo([ref]$cursor)){throw 'Cannot observe Windows cursor'}
+@{held=$down;windowClass=$WindowClass;capture='visible exact fixture client crop';clip=@($clip.X,$clip.Y,$clip.Width,$clip.Height);cursor=@($cursor.point.X,$cursor.point.Y);cursorVisible=($cursor.flags -band 1) -ne 0;cursorHandle=$cursor.cursor.ToInt64()}|ConvertTo-Json -Compress
+if($cursor.cursor -eq [IntPtr]::Zero -or ($cursor.flags -band 1) -eq 0){
+ if($OutputFile -match 'held-ole-'){throw 'Windows OLE cursor was not visible'}
+ exit
+}
+$icon=[FileCueCapture]::CopyIcon($cursor.cursor)
+if($icon -eq [IntPtr]::Zero){throw ('Cannot copy observed cursor: '+[Runtime.InteropServices.Marshal]::GetLastWin32Error())}
 $bitmap=New-Object Drawing.Bitmap(48,48)
 $graphics=[Drawing.Graphics]::FromImage($bitmap)
 try {
  $graphics.Clear([Drawing.Color]::White)
  $dc=$graphics.GetHdc()
- try {if(![FileCueCapture]::DrawIconEx($dc,4,4,$cursor.cursor,32,32,0,[IntPtr]::Zero,3)){throw 'Cannot draw observed Windows cursor'}}finally{$graphics.ReleaseHdc($dc)}
+ try {if(![FileCueCapture]::DrawIconEx($dc,4,4,$icon,32,32,0,[IntPtr]::Zero,3)){throw ('Cannot draw observed Windows cursor: '+[Runtime.InteropServices.Marshal]::GetLastWin32Error())}}finally{$graphics.ReleaseHdc($dc)}
  $bitmap.Save(($OutputFile+'.cursor.png'),[Drawing.Imaging.ImageFormat]::Png)
-} finally {$graphics.Dispose();$bitmap.Dispose()}
-@{held=$down;windowClass=$WindowClass;capture='visible exact fixture client crop';clip=@($clip.X,$clip.Y,$clip.Width,$clip.Height);cursor=@($cursor.point.X,$cursor.point.Y);cursorVisible=($cursor.flags -band 1) -ne 0}|ConvertTo-Json -Compress
+} finally {$graphics.Dispose();$bitmap.Dispose();[void][FileCueCapture]::DestroyIcon($icon)}

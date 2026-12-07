@@ -256,7 +256,9 @@ func TestNativeSFTPDirect121InstalledWebView2(t *testing.T) {
 				return e
 			}
 			modes := []bool{false, true}
-			if cueOnly { modes = []bool{false} }
+			if cueOnly {
+				modes = []bool{false}
+			}
 			for _, childMode := range modes {
 				view, label := "", "main"
 				if childMode {
@@ -330,7 +332,9 @@ func TestNativeSFTPDirect121InstalledWebView2(t *testing.T) {
 					}
 					tests = append(tests, gestureCase{"folder", "folder", "/tree", "tree/nested/two.txt", "Copy", "Normal"}, gestureCase{"cancel-before", "cancel-before", "/one.txt", "", "CancelBefore", "Normal"}, gestureCase{"cancel-during", "cancel-during", "/slow.bin", "", "CancelDuring", "Normal"})
 				}
-				if cueOnly { tests = []gestureCase{{"cancel-before", "cancel-before", "/one.txt", "", "CancelBefore", "Normal"}} }
+				if cueOnly {
+					tests = []gestureCase{{"cancel-before", "cancel-before", "/one.txt", "", "CancelBefore", "Normal"}}
+				}
 				capturedFailure := false
 				for _, test := range tests {
 					name := label + "-" + test.name
@@ -474,7 +478,12 @@ func TestNativeSFTPDirect121InstalledWebView2(t *testing.T) {
 					}
 				}
 				if cueOnly {
-					if _, e := h.command(view, nativeEditorCommand{Action: "verify-cue-cleared"}); e != nil { return e }
+					if _, e := h.command(view, nativeEditorCommand{Action: "verify-cue-cleared"}); e != nil {
+						return e
+					}
+					if e := h.editorFileCueInput(view); e != nil {
+						return e
+					}
 					continue
 				}
 				activeCase.Store(label + "-row-to-editor")
@@ -576,7 +585,10 @@ func TestNativeSFTPDirect121InstalledWebView2(t *testing.T) {
 	err = desktop.Run(ctx, desktop.Config{Title: "Network Toolkit synthetic SFTP121 acceptance", URL: server.URL + "/", SessionToken: a.token, DataDir: filepath.Join(private, "webview"), Stop: cancel, NativeFileDragObserver: func(event desktop.NativeFileDragObservation) {
 		if cueOnly {
 			file, e := os.OpenFile(filepath.Join(traceDir122, "classic.jsonl"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
-			if e == nil { _ = json.NewEncoder(file).Encode(event); file.Close() }
+			if e == nil {
+				_ = json.NewEncoder(file).Encode(event)
+				file.Close()
+			}
 		}
 		mu.Lock()
 		if len(nativeTrace) < 4096 {
