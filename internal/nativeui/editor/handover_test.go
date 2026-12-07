@@ -25,6 +25,9 @@ type handoverTestBackend struct {
 	*fakeBackend
 	loading    atomic.Bool
 	promotions atomic.Int32
+	loseBefore atomic.Bool
+	loseAfter  atomic.Bool
+	transferAfter atomic.Bool
 }
 
 func (b *handoverTestBackend) Buffer(ctx context.Context, uid string, req Request, out any) error {
@@ -45,14 +48,20 @@ func (b *handoverTestBackend) Views(ctx context.Context, method, path string, bo
 	if err := roundTrip(body, &req); err != nil {
 		return err
 	}
+	if b.loseBefore.Swap(false) {
+		return errors.New("lost before promotion")
+	}
 	d := req.Document
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if got := b.docs[d.UID]; got != nil {
+		if req.Lease != got.lease || got.path != d.Path {
+			return &engine.Error{Status: 409, Message: "changed ownership"}
+		}
 		return roundTrip(map[string]any{"lease": got.lease, "disk": true}, out)
 	}
 	if req.Lease != 0 || d.Disk || len(b.docs) >= 12 {
-		return errors.New("invalid fresh promotion")
+		return &engine.Error{Status: 409, Message: "invalid fresh promotion"}
 	}
 	buffer, err := editorbuffer.FromHistory(ctx, "", d.EditRevision, d.Content, d.Saved, d.Undo, d.Redo)
 	if err != nil {
@@ -60,6 +69,12 @@ func (b *handoverTestBackend) Views(ctx context.Context, method, path string, bo
 	}
 	b.docs[d.UID] = &fakeDoc{imp: &editorbuffer.Imported{Buffer: buffer, Hash: d.Hash, Format: editorbuffer.Format{Encoding: d.Encoding, BOM: d.BOM, EOL: d.EOL}}, path: d.Path, lease: 1}
 	b.promotions.Add(1)
+	if b.loseAfter.Swap(false) {
+		if b.transferAfter.Load() {
+			b.docs[d.UID].lease++
+		}
+		return errors.New("lost successful promotion reply")
+	}
 	return roundTrip(map[string]any{"lease": 1, "disk": true}, out)
 }
 
@@ -148,6 +163,37 @@ func receiveHandoverTest(t *testing.T, e *Editor, l *loop, items []handoverItem)
 		t.Fatal(err)
 	}
 	return got
+}
+
+func TestNativeHandoverReconcilesFreshLeaseAfterLostPromotion(t *testing.T) {
+	for _, when := range []string{"before", "after"} {
+		t.Run(when, func(t *testing.T) {
+			e, l, b := newHandoverTestEditor(t)
+			b.loseBefore.Store(when == "before")
+			b.loseAfter.Store(when == "after")
+			item := handoverDraft("lost", "Pending.cfg", "exact unsaved text\n")
+			got := receiveHandoverTest(t, e, l, []handoverItem{item})
+			if !got[0].OK || b.promotions.Load() != 1 || len(e.docs) != 1 || e.docs[0].Lease != 1 || b.engineText(e.docs[0].UID) != item.Text {
+				t.Fatal("lost reply lost or duplicated the adopted buffer", got)
+			}
+		})
+	}
+}
+
+func TestNativeHandoverReconciliationKeepsTransferredLease(t *testing.T) {
+	e, _, b := newHandoverTestEditor(t)
+	b.loseAfter.Store(true)
+	b.transferAfter.Store(true)
+	item := handoverDraft("lost", "Pending.cfg", "another owner keeps this")
+	id := Identity{UID: "fixture-uid", ID: "localDraft:fixture", Path: item.Name, Untitled: true, Binding: Binding{Kind: "localDraft"}}
+	if _, _, err := e.handover.prepare(context.Background(), id, item); err == nil {
+		t.Fatal("accepted a grant belonging to another lease")
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if got := b.docs[id.UID]; got == nil || got.lease != 2 || b.promotions.Load() != 1 {
+		t.Fatal("rollback released or replaced the other owner's buffer")
+	}
 }
 
 func TestNativeHandoverReceivesClassicDraftWithHistoryFormatAndKeptSession(t *testing.T) {

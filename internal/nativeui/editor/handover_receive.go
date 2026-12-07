@@ -336,19 +336,37 @@ func (h *documentHandover) prepare(ctx context.Context, id Identity, item handov
 	var result struct {
 		Lease uint64 `json:"lease"`
 	}
-	body := map[string]any{"document": snapshot, "lease": 0}
-	err := h.e.backend.Views(ctx, "POST", "/buffers/promote", body, &result)
+	body := map[string]any{"document": snapshot, "lease": uint64(0)}
+	promote := func(ctx context.Context, lease uint64) error {
+		body["lease"] = lease
+		return h.e.backend.Views(ctx, "POST", "/buffers/promote", body, &result)
+	}
+	err := promote(ctx, 0)
 	var refusal *engine.Error
-	if err != nil && !errors.As(err, &refusal) && ctx.Err() == nil {
-		// Promotion is idempotent for this newly generated UID. Reconcile
-		// a lost reply before declaring the recipient unavailable.
-		err = h.e.backend.Views(ctx, "POST", "/buffers/promote", body, &result)
+	if err != nil && !errors.As(err, &refusal) {
+		// A fresh promotion allocates lease 1. Replay against that lease
+		// first; an unprocessed request has no such lease and returns 409.
+		if ctx.Err() == nil {
+			err = promote(ctx, 1)
+			if errors.As(err, &refusal) && refusal.Status == 409 {
+				err = promote(ctx, 0)
+				if err != nil && ctx.Err() == nil {
+					// The original may have finished between the two requests.
+					err = promote(ctx, 1)
+				}
+			}
+		}
+		if err != nil {
+			// Verify ownership and binding before releasing any buffer.
+			// Reconciliation with lease 1 can never allocate a new one.
+			cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			if promote(cleanup, 1) == nil && result.Lease == 1 {
+				_ = h.e.backend.Release(cleanup, id.UID, result.Lease)
+			}
+			cancel()
+		}
 	}
 	if err != nil {
-		// Only this fresh UID is eligible for cleanup, never a reused tab.
-		cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		_ = h.e.backend.Release(cleanup, id.UID, 1)
-		cancel()
 		return 0, false, err
 	}
 	if result.Lease == 0 {
