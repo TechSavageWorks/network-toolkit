@@ -1,3 +1,7 @@
+# 1.21.136 Beta 1 - Universal terminal highlighting
+
+PR 320 integrates the reviewed native and Classic highlighting changes with the 1.21.135 window placement release and PR 129. Synthetic regression coverage includes 17 configuration variants, quoted values, custom colors and remote ANSI output. Hosted release checks apply to the final integration commit.
+
 # Takeover brief (read first; updated 2026-12-06)
 
 For Claude Code, ChatGPT/Codex and other development tools. Read AGENTS.md and the shared Cloud agent handoff standard first. Resume the existing PR branch, read its Resume here checkpoint, and verify the exact pushed head before editing. One writer owns each branch; the release coordinator integrates changes one at a time.

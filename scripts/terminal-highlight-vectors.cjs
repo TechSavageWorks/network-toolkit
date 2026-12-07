@@ -12,6 +12,7 @@ for (const name of ['terminal-shell-syntax.js', 'terminal-syntax-rules.js', 'ter
 const H = context.NTTerminalHighlight, R = context.NTKTerminalSyntaxRules, S = context.NTKTerminalShellSyntax;
 
 const lines = new Set();
+for (const line of fs.readFileSync(path.join(__dirname,'fixtures/terminal-universal-config.txt'),'utf8').trimEnd().split(/\r?\n/)) lines.add(line);
 for (const name of ['terminal-highlight.test.cjs', 'terminal-highlight-universal.test.cjs', 'terminal-shell-syntax.test.cjs', 'terminal-syntax-rules.test.cjs', 'terminal-local-shells.test.cjs']) {
   const source = fs.readFileSync(path.join(__dirname, name), 'utf8');
   for (const m of source.matchAll(/'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)"/g)) {
@@ -70,7 +71,7 @@ const configs = [
   { name: 'custom-words', custom: { name: 'Words', regex: false, caseSensitive: true, rules: { red: 'ERROR,failed, not found', green: 'OK,up', yellow: '', blue: 'vlan', magenta: '', cyan: 'show ip', underline: '' } } },
   { name: 'powershell', language: 'powershell' }, { name: 'cmd', language: 'cmd' },
 ];
-const out = { lines: corpus, configs: [] };
+const out = { lines: corpus, configs: [], palettes: Object.fromEntries(['dark','light'].map(theme => [theme, Object.fromEntries(H.legend(theme).map(item=>[item.kind,item.color]))])) };
 for (const c of configs) {
   const set = c.ruleset ? R.builtIn(c.ruleset) : c.custom ? R.normalize(c.custom) : null;
   const matcher = set ? R.compile(set) : null;
