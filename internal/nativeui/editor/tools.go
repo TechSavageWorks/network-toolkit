@@ -380,7 +380,7 @@ func (e *Editor) updateProgress(label string, v float64) {
 // toolEnabled is the menu's rule for a tool on the active document.
 func (e *Editor) toolEnabled(t *textTool) bool {
 	d := e.active
-	editable := d != nil && !d.Loading && !d.Binary && !d.locked
+	editable := d != nil && !d.Loading && !d.Binary && !d.locked && !d.frozen
 	switch t.id {
 	case "format":
 		return e.formatAvailable(d)
@@ -514,6 +514,10 @@ func (e *Editor) toolOptions(t *textTool, done func(ToolOptions)) {
 // startTool runs t in the engine over [from, to) of d (the selection;
 // empty for the whole document). part is set for Decode the part before it.
 func (e *Editor) startTool(d *Document, t *textTool, o ToolOptions, from, to int64, part *toolOffer) {
+	if blocked := e.toolBlocked(d); blocked != "" {
+		e.setMessage(blocked, true)
+		return
+	}
 	run := &toolRun{d: d, t: t}
 	e.tools.running = run
 	d.locked = true

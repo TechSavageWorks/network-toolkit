@@ -38,6 +38,25 @@ func (b *handoverTestBackend) Buffer(ctx context.Context, uid string, req Reques
 }
 
 func (b *handoverTestBackend) Views(ctx context.Context, method, path string, body, out any) error {
+	if method == "POST" && strings.HasPrefix(path, "/documents/") && strings.HasSuffix(path, "/release") {
+		uid := strings.TrimSuffix(strings.TrimPrefix(path, "/documents/"), "/release")
+		var req struct{ Lease, ExpectedRevision uint64 }
+		if err := roundTrip(body, &req); err != nil {
+			return err
+		}
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		d := b.docs[uid]
+		if d == nil {
+			return nil
+		}
+		if d.lease != req.Lease || d.imp.Buffer.Metadata().Revision != req.ExpectedRevision {
+			return &engine.Error{Status: 409, Message: "The source changed"}
+		}
+		d.imp.Buffer.Close()
+		delete(b.docs, uid)
+		return nil
+	}
 	if method != "POST" || path != "/buffers/promote" {
 		return b.fakeBackend.Views(ctx, method, path, body, out)
 	}
@@ -429,6 +448,14 @@ func TestNativeHandoverSenderReleasesOnlyAcknowledgedDocumentsAndFallsBackForRem
 	if len(sent) != 2 || sent[0].Text != "accepted.cfg\n" || len(sent[0].Undo) != 1 || !docs[0].frozen || !docs[1].frozen || finished {
 		t.Fatal("source was not frozen with its exact text/history", sent)
 	}
+	if e.find.writeBlocked(docs[0]) == "" || e.toolBlocked(docs[0]) == "" {
+		t.Fatal("Replace All or Text Tools were enabled while the snapshot was in flight")
+	}
+	refusedReplace := false
+	e.find.replaceIn(docs[0], nil, "late", nil, func(_, _, _ int64, err error) { refusedReplace = err != nil })
+	if !refusedReplace || b.engineText(docs[0].UID) != "accepted.cfg\n" {
+		t.Fatal("Replace All changed a frozen source")
+	}
 	e.closeDoc(docs[0])
 	e.CloseAll()
 	e.setFormat(func(f *Format) { f.EOL = "CR" })
@@ -459,7 +486,7 @@ func TestNativeHandoverSenderReleasesOnlyAcknowledgedDocumentsAndFallsBackForRem
 }
 
 func TestNativeHandoverSenderKeepsOriginalsOnMissingInvalidAndExpiredAcknowledgement(t *testing.T) {
-	for _, state := range []string{"start lost", "invalid IDs", "expired", "wrong request", "not answering"} {
+	for _, state := range []string{"start lost", "invalid IDs", "expired", "wrong request", "not answering", "source changed"} {
 		t.Run(state, func(t *testing.T) {
 			e, l, b := newHandoverTestEditor(t)
 			e.NewNamed("Original.cfg")
@@ -480,6 +507,13 @@ func TestNativeHandoverSenderKeepsOriginalsOnMissingInvalidAndExpiredAcknowledge
 				}
 				reply := handoverReply{RequestID: "expected", State: "done", Items: []handoverResult{{ID: d.UID, OK: true}}}
 				switch state {
+				case "source changed":
+					// A pre-existing engine operation finishes after the snapshot.
+					// UI metadata is deliberately unchanged until that job reports.
+					var result any
+					if err := b.Buffer(ctx, d.UID, Request{Lease: d.Lease, Action: "edit", Revision: before.Revision, From: 0, To: 0, Text: "new "}, &result); err != nil {
+						t.Error(err)
+					}
 				case "invalid IDs":
 					reply.Items[0].ID = "another-tab"
 				case "expired":
@@ -500,7 +534,15 @@ func TestNativeHandoverSenderKeepsOriginalsOnMissingInvalidAndExpiredAcknowledge
 				finished = true
 			})
 			l.pump(t, func() bool { return finished })
-			if len(e.docs) != 1 || e.docs[0] != d || d.frozen || d.Meta != before || b.engineText(d.UID) != "unsaved\n" {
+			want := "unsaved\n"
+			if state == "source changed" {
+				want = "new " + want
+				l.pump(t, func() bool { return !d.Busy() && d.Meta.Revision > before.Revision })
+				if got, _ := d.Line(0); got != "new unsaved" {
+					t.Fatal("the retained edit is missing from the source viewport", got)
+				}
+			}
+			if len(e.docs) != 1 || e.docs[0] != d || d.frozen || state != "source changed" && d.Meta != before || b.engineText(d.UID) != want {
 				t.Fatal("an unconfirmed hand-over lost or changed the source")
 			}
 		})

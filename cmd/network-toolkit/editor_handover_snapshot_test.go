@@ -49,3 +49,25 @@ func TestEditorHandoverSnapshotIsBoundedReadOnlyAndLeaseScoped(t *testing.T) {
 		t.Fatal("taking a hand-over snapshot wrote the file", err)
 	}
 }
+
+func TestEditorHandoverConditionalReleaseKeepsLateEdits(t *testing.T) {
+	a, _, _, lease := diskFixture(t)
+	route := "/api/editor-views/documents/"+editorFixtureUID+"/release"
+	release := func(l, revision uint64) int {
+		return editorHTTP(a, a.token, route, map[string]uint64{"lease": l, "expectedRevision": revision}).Code
+	}
+	if r := diskCall(a, a.token, lease, map[string]any{"action": "edit", "revision": 1, "from": 0, "to": 0, "text": "late "}); r.Code != 200 {
+		t.Fatal(r.Body.String())
+	}
+	if release(lease, 1) != 409 || release(lease+1, 2) != 409 {
+		t.Fatal("a stale snapshot or lease released the buffer")
+	}
+	r := diskCall(a, a.token, lease, map[string]any{"action": "handover-snapshot", "revision": 2, "limit": 512, "kind": "history"})
+	var snap editorbuffer.TransferSnapshot
+	if r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &snap) != nil || snap.Content != "late before\nλ😀\n" {
+		t.Fatalf("the editor lost the newer text: %s", r.Body.String())
+	}
+	if release(lease, 2) != 200 || release(lease, 2) != 200 {
+		t.Fatal("exact-revision release or its retry failed")
+	}
+}

@@ -185,7 +185,7 @@ func (e *Editor) moveDocuments(list []*Document, destination string, all bool, d
 
 type handoverSource struct {
 	d                          *Document // returned to the window thread; never read by the worker
-	uid                        string
+	uid, stamp                 string
 	lease                      uint64
 	revision                   uint64
 	kind, path, name, language string
@@ -311,7 +311,7 @@ func (h *documentHandover) move(list []*Document, done func([]*Document, error))
 	}
 	sources := make([]handoverSource, 0, len(list))
 	for _, d := range list {
-		sources = append(sources, handoverSource{d: d, uid: d.UID, lease: d.Lease, revision: d.Meta.Revision, kind: d.Kind, path: d.Path, name: d.Name(), language: d.Language, untitled: d.Untitled, dirty: d.Dirty(), binary: d.Binary, format: d.Format})
+		sources = append(sources, handoverSource{d: d, uid: d.UID, stamp: stamp(d), lease: d.Lease, revision: d.Meta.Revision, kind: d.Kind, path: d.Path, name: d.Name(), language: d.Language, untitled: d.Untitled, dirty: d.Dirty(), binary: d.Binary, format: d.Format})
 		d.frozen = true
 	}
 	h.busy = true
@@ -321,6 +321,7 @@ func (h *documentHandover) move(list []*Document, done func([]*Document, error))
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
 		moved, stayed, noHistory := map[string]bool{}, map[string]bool{}, map[string]bool{}
+		changed := map[string]Metadata{}
 		note := ""
 		var found handoverReply
 		if err := h.request(ctx, "GET", "receiver", nil, &found); err == nil && found.Available {
@@ -381,6 +382,19 @@ func (h *documentHandover) move(list []*Document, done func([]*Document, error))
 				}
 			}
 		}
+		for _, source := range sources {
+			if moved[source.uid] {
+				if err := h.releaseAcknowledged(ctx, source); err != nil {
+					delete(moved, source.uid)
+					stayed[source.uid] = true
+					var status Status
+					if h.e.backend.Buffer(ctx, source.uid, Request{Lease: source.lease, Action: "status"}, &status) == nil && status.Metadata.Revision > source.revision {
+						changed[source.uid] = status.Metadata
+					}
+					note = "The source copy was kept. " + err.Error()
+				}
+			}
+		}
 		e.post(func() {
 			rest, lost := []*Document{}, 0
 			for _, s := range sources {
@@ -389,11 +403,15 @@ func (h *documentHandover) move(list []*Document, done func([]*Document, error))
 					continue
 				}
 				d.frozen = false
+				if meta, ok := changed[s.uid]; ok && meta.Revision > d.Meta.Revision {
+					d.replaced(&meta, nil)
+				}
 				if moved[s.uid] {
 					if noHistory[s.uid] {
 						lost++
 					}
-					e.drop(d) // Close this engine's buffer only after a confirmed receipt.
+					d.moved = true // The exact acknowledged buffer was already released.
+					e.drop(d)
 				} else if !stayed[s.uid] {
 					rest = append(rest, d)
 				}
@@ -417,6 +435,32 @@ func (h *documentHandover) move(list []*Document, done func([]*Document, error))
 			done(rest, nil)
 		})
 	}()
+}
+
+// Check UI-only state on the window thread, then atomically release the
+// captured engine revision. Older acknowledgements cannot close newer edits.
+func (h *documentHandover) releaseAcknowledged(ctx context.Context, source handoverSource) error {
+	valid := make(chan bool, 1)
+	h.e.post(func() {
+		d := source.d
+		valid <- h.e.docByUID(source.uid) == d && d.frozen && !d.locked && !d.formatting && !d.Busy() && d.Lease == source.lease && stamp(d) == source.stamp
+	})
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case ok := <-valid:
+		if !ok {
+			return errors.New("The document changed during transfer.")
+		}
+	}
+	path := "/documents/" + url.PathEscape(source.uid) + "/release"
+	body := map[string]uint64{"lease": source.lease, "expectedRevision": source.revision}
+	err := h.e.backend.Views(ctx, "POST", path, body, nil)
+	var refusal *engine.Error
+	if err != nil && ctx.Err() == nil && !errors.As(err, &refusal) {
+		err = h.e.backend.Views(ctx, "POST", path, body, nil)
+	}
+	return err
 }
 
 // encodeResults is shared by the native receiver and its parity fixtures.
