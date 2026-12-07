@@ -34,6 +34,8 @@ For Claude Code, ChatGPT/Codex and other development tools. Read AGENTS.md and t
 
 **Current work and next steps.** The PR or issue checkpoint is the live record; historical release sections below are snapshots.
 
+- **1.21.141 candidate.** Integrates terminal identity copying and compact feedback (#348) with Discovery's viewport scrollbar and removed explanatory footer (#349). Both component heads passed hosted Windows parity. Check both ordinary events and Windows parity on the combined candidate before merging; verify signed Windows assets after publication. No live network devices are used.
+
 - Terminal empty state (#340): session checkboxes use a neutral disabled appearance. Paired 1280 x 800 fixtures exercise pointer and keyboard input, including the always-available Position control, in both themes.
 
 - [PR 323](https://github.com/TechSavageWorks/network-toolkit/pull/323) brings Native tab and pane labels in line with Classic. Saved and Recent names take priority, then a trusted prompt name, then the endpoint. A returned window hands the learned name back to its owner. Long tab labels expand to the Classic maximum. Paired full fixtures capture normal, split and detached workspaces in both themes.

@@ -287,6 +287,35 @@ async function terminalMenuParity(folders) {
      await pair.screenshot({path:path.join(pairDir,file)});
      }
     } finally { await pair.close(); }
+    if (mode === 'split' && theme === 'dark') {
+     const header = 'LocalPort ChassisId         SysName';
+     const lldp = 'A3        001122-aabbcc  22 LAB SW';
+     const vlan = '10   Staff WiFi    active';
+     const prompt = 'Lab-Access-01(config)# show vlan';
+     assert.equal(header.indexOf('SysName'),lldp.indexOf('LAB SW'));
+     const rows = [header, '---------------------------------', lldp, '', 'VLAN Name          Status', vlan, prompt];
+     await page.evaluate(lines => new Promise(resolve => {
+      const term = currentTerminal().xterm;
+      term.reset();
+      term.write(lines.join('\r\n'), resolve);
+     }), rows);
+     for (const [row, value] of [[2, '001122-aabbcc'], [2, 'LAB SW'], [5, 'Staff WiFi'], [6, 'Lab-Access-01']]) {
+      const cell = {row, col:rows[row].indexOf(value), value};
+      await page.waitForFunction(({row,col,value}) => {
+       const entry = currentTerminal(), term = entry?.xterm;
+       return term && col >= 0 && row < term.rows &&
+        entry.highlighter?.tokenAt(col, term.buffer.active.viewportY + row)?.text === value;
+      }, cell).catch(error => { throw new Error('No complete copy target for '+value, {cause:error}); });
+      const position = await page.evaluate(({row,col}) => {
+       const term = currentTerminal().xterm, rect = term.element.querySelector('.xterm-screen').getBoundingClientRect();
+       return {x:rect.left+(col+.4)*rect.width/term.cols, y:rect.top+(row+.5)*rect.height/term.rows};
+      }, cell);
+      await page.mouse.move(position.x,position.y);
+      await hint.waitFor();
+      await page.mouse.click(position.x,position.y);
+      await page.waitForFunction(async text => (await navigator.clipboard.readText()) === text, value);
+     }
+    }
     pass(mode+' '+theme+': menu rendered in both interfaces and Classic copied the fixture line');
    } finally { await context.close(); }
   }

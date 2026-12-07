@@ -187,7 +187,7 @@ func TestContextMenuInSplitAndDetachedWindows(t *testing.T) {
 				s.view.CopyOnClick = true
 				s.view.SetColoring(Coloring{On: true, Colors: map[string]ui.Color{"address": theme.Accent}})
 				u.Dispatch(&ui.Event{Kind: ui.MouseMove, Pos: p})
-				if svg := nativeuitest.SVG(u, size); !strings.Contains(svg, "Click to copy IP / CIDR") {
+				if svg := nativeuitest.SVG(u, size); !strings.Contains(svg, "Copy") {
 					t.Fatalf("copy hint missing: target=%T hovered=%v value=%q pane=%+v point=%+v top=%d", u.Ctx.PointerTarget(p), u.Ctx.Hovered(s.view), s.view.valueAt(p).text, s.view.Bounds, p, s.view.top)
 				}
 				u.Dispatch(&ui.Event{Kind: ui.MouseDown, Button: ui.ButtonLeft, Pos: p})
