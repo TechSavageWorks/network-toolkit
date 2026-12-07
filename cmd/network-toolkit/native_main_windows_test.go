@@ -230,7 +230,7 @@ func startWindowsInterface(t *testing.T, want, override, savedMode string, nativ
 		hydrated := strings.Contains(appLog(), "Classic WebView2 workspace ready")
 		if native && !hasChromiumChild || !native && hasChromiumChild && hydrated {
 			if !native {
-				addr := regexp.MustCompile(`(?m)^http://(127\.0\.0\.1:[0-9]+)\r?$`).FindStringSubmatch(appLog())
+				addr := regexp.MustCompile(`(?m)^http://(127\.0\.0\.1:[0-9]+)/\r?$`).FindStringSubmatch(appLog())
 				if len(addr) != 2 {
 					t.Fatalf("hydrated Classic did not report the isolated loopback listener\n%s", appLog())
 				}
