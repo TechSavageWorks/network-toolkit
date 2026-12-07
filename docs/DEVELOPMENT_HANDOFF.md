@@ -1,3 +1,7 @@
+# 1.21.139 Beta 1 - Terminal and editor improvements
+
+Release the verified integration at 5f78c69f as a beta. Remaining parity work continues separately. Required release checks, signing, and updater verification apply to this candidate.
+
 # Unreleased integration - Classic editor CSS invalidation guard (PR #178)
 
 Resumed the original PR on current main (cb0e6e3f). The obsolete graph-run-details styles were still present even though the control is no longer rendered. Removing them prevents their bare div selector after :has() from broadening Chromium's style invalidation work during editor input.
@@ -11,6 +15,10 @@ The pre-integration checkpoint used release metadata 1.21.134. The two Node styl
 # 1.21.136 Beta 1 - Universal terminal highlighting
 
 PR 320 integrates the reviewed native and Classic highlighting changes with the 1.21.135 window placement release and PR 129. Synthetic regression coverage includes 17 configuration variants, quoted values, custom colors and remote ANSI output. Hosted release checks apply to the final integration commit.
+
+# Terminal copy feedback parity (#330)
+
+Native and Classic show a pointer-local hint on highlighted copy targets and a themed pane-local confirmation. Hosted verification is pending on the integration branch.
 
 # Takeover brief (read first; updated 2026-12-06)
 

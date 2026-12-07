@@ -1,3 +1,8 @@
+## 1.21.139 Beta 1 - Terminal copy hints and confirmation
+
+- Hover over a highlighted IP address or subnet to see “Click to copy” beside the pointer. After copying, a themed checkmark appears in the same terminal pane.
+- Native terminal tabs show learned device names, and the terminal context menu follows the choices used in Classic.
+
 ## 1.21.138 Beta 1 - Native terminal hover and copy
 
 - Native terminal highlights the row under the pointer. Click a highlighted address, interface or status value to copy it. A brief Copied notice appears in the pane where the copy succeeded.

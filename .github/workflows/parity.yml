@@ -13,6 +13,10 @@ on:
       - .github/workflows/parity.yml
       - scripts/parity-shots.browser.cjs
       - scripts/app-interaction.browser.cjs
+      - internal/nativeui/terminal/copy.go
+      - internal/nativeui/terminal/copy_test.go
+      - web/assets/terminal-copy.css
+      - web/assets/terminal-copy.js
       - internal/nativeui/terminal/context_menu.go
       - internal/nativeui/terminal/context_menu_test.go
       - internal/nativeui/terminal/consolebar_test.go
