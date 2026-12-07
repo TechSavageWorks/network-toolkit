@@ -58,7 +58,7 @@ APP_GROUP = 'APP'
 
 
 def version_info(description=PROGRAMS[0][1], original=PROGRAMS[0][2]):
-    fixed = struct.pack('<13I', 0xFEEF04BD, 0x00010000, 0x00010015, 0x009a0000, 0x00010015, 0x009a0000, 0x3F, 0, 0x40004, 1, 0, 0, 0)
+    fixed = struct.pack('<13I', 0xFEEF04BD, 0x00010000, 0x00010015, 0x009b0000, 0x00010015, 0x009b0000, 0x3F, 0, 0x40004, 1, 0, 0, 0)
     strings = {
         'FileDescription': description,
         'FileVersion': '1.21.155.0',
