@@ -1,3 +1,10 @@
+## 1.21.157 - Cleanup recovery and clearer everyday controls
+
+- Recover preserved update files with Show file in folder, Retry cleanup and limited automatic retries while keeping the current app and rollback copy.
+- Native file-row drags show a pointer-following in-app copy hint that clears on cancellation or release.
+- A disconnected Native Terminal's S shortcut opens Save session for review, matching Classic.
+- Both interfaces show a magnifier for Search in the compact navigation rail.
+
 ## 1.21.156 - Classic startup default and clearer Native file drop targets
 
 - Toolkit on Windows starts in Classic if no interface choice is saved. Existing choices and the mode switch are unchanged.
