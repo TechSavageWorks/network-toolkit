@@ -225,6 +225,15 @@ func TestNativePaintsClassicTerminalLabels(t *testing.T) {
 					}
 				}
 			}
+			shortWidth := w.tabs.TabRect(w.x, 0).W
+			info := infos[3]
+			info.NameExplicit, info.ManualName, info.LabelSource = true, "An unusually long manual label for the fourth terminal", "manual"
+			w.upsert(info)
+			longWidth := w.tabs.TabRect(w.x, 3).W
+			if shortWidth != 200 || longWidth <= shortWidth || longWidth > 255 {
+				t.Fatalf("%s %s: terminal tab widths short=%v long=%v", theme.Name, mode, shortWidth, longWidth)
+			}
+			w.upsert(infos[3])
 			nativeuitest.Render(t, u, size, "terminal-prompt-labels-"+mode+"-"+theme.Name)
 		}
 	}
