@@ -14,8 +14,10 @@ import (
 	"time"
 
 	ui "networktoolkit/internal/nativeui"
+	"networktoolkit/internal/nativeui/editor"
 	"networktoolkit/internal/nativeui/engine"
 	"networktoolkit/internal/nativeui/nativeuitest"
+	"networktoolkit/internal/nativeui/terminal"
 )
 
 // paritySpec is one screen drawn by both interfaces from the same engine
@@ -232,6 +234,23 @@ func TestParityScreens(t *testing.T) {
 				if s.native != nil && !strings.HasPrefix(s.Name, "results-") {
 					s.native(h, e)
 					h.settle(400 * time.Millisecond)
+				}
+				// These workspaces register outside the tools package. A shell
+				// placeholder can otherwise pass the screenshot existence checks.
+				if s.Page == "terminal" || s.Page == "editor" {
+					found := false
+					ui.Walk(h.ui.Root, func(w ui.Widget) bool {
+						switch w.(type) {
+						case *editor.Editor:
+							found = found || s.Page == "editor"
+						case *terminal.Workspace:
+							found = found || s.Page == "terminal"
+						}
+						return true
+					})
+					if !found {
+						t.Fatalf("the real %s workspace was not mounted", s.Page)
+					}
 				}
 				nativeuitest.Render(t, h.ui, ui.Size{W: 1280, H: 800}, s.Name+"-"+th.Name)
 				if os.Getenv("NTK_PARITY_DUMP") != "" {
