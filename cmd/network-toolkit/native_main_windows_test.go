@@ -79,6 +79,12 @@ func (w nativeWindowRun) closeAndWait(t *testing.T) {
 }
 
 func startNativeWindow(t *testing.T, want string, args ...string) nativeWindowRun {
+	t.Helper()
+	return startWindowsInterface(t, want, "", "", true, args...)
+}
+
+func startWindowsInterface(t *testing.T, want, override, savedMode string, native bool, args ...string) nativeWindowRun {
+	t.Helper()
 	if os.Getenv("NETWORK_TOOLKIT_NATIVE_MAIN_TEST") != "1" {
 		t.Skip("set NETWORK_TOOLKIT_NATIVE_MAIN_TEST=1 to start the Windows app")
 	}
