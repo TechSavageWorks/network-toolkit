@@ -14,7 +14,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const root=path.resolve(__dirname,'..'),version=require('../package.json').version,out=process.env.NTK_BROWSER_OUTPUT_DIR||process.env.TOOLKIT_TEST_OUTPUT,origin='https://standalone-apps.toolkit.test';
 const report={passed:false,checks:[],errors:[],screenshots:[],scope:'Synthetic production-asset browser acceptance in Chromium. Not native Windows WebView2 acceptance.'};
 const pass=text=>{report.checks.push(text);console.log('PASS '+text);};
-const session={id:'s1',label:'lab-switch-01',type:'ssh',host:'192.0.2.10',port:22,username:'operator',state:'connected',cols:100,rows:28};
+const session={id:'s1',label:'lab-switch-01',type:'ssh',host:'192.0.2.10',port:22,username:'operator',state:'connected',sftpLikely:true,cols:100,rows:28};
 let browser,page,fixture;
 async function shot(name){if(!out)return;const file='standalone-apps-'+name+'.png';await page.screenshot({path:path.join(out,file)});report.screenshots.push(file);}
 
