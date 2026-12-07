@@ -52,5 +52,5 @@ func updateRevealPath(path string) error {
 	if int32(hr) < 0 {
 		return fmt.Errorf("Windows could not select the preserved file (0x%08x)", uint32(hr))
 	}
-	return nil
+	return updateSelectRevealedItem(parent, child)
 }
