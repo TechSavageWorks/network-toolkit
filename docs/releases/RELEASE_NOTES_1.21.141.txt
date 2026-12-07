@@ -1,0 +1,10 @@
+Network Toolkit 1.21.141
+
+## What's New
+
+- Click to copy LLDP MAC addresses and system names, VLAN names, and terminal prompt hostnames. Native has a smaller hover hint and a compact checkmark confirmation.
+- Network Discovery keeps the horizontal scrollbar within reach while you scroll through results. The long scan explanation no longer takes up space under the table.
+
+## Additional Details
+
+- Both interfaces keep the scan data. Native keeps both scroll positions when the results redraw. Clipboard fixtures cover whole names with spaces and preserve the exact visible MAC address.

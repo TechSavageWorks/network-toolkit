@@ -208,7 +208,8 @@ func (e *Editor) setSidebarPanel(name string, on bool) {
 	s := e.sidebar
 	s.shown[name] = on
 	if on {
-		s.prefs.Panel, s.prefs.Collapsed = name, false
+		s.prefs.Panel = name
+		s.setOpen(true)
 		s.remember()
 	}
 	s.sync()

@@ -22,8 +22,11 @@ func TestDetachedWindowAsksForSFTPAccess(t *testing.T) {
 	s.filesBody = &ui.Box{}
 	s.newAccessCard()
 	// The SFTP side of Files shows the request card.
-	s.prefs.Panel, s.prefs.Side, s.prefs.Collapsed = "files", "remote", false
-	s.sync()
+	s.prefs.Side = "remote"
+	s.open("files")
+	if !s.drawer() || !s.needsAccess() {
+		t.Fatal("opening Files should show the compact SFTP access drawer")
+	}
 	l.pump(t, func() bool { return !s.access.checking })
 	if len(s.filesBody.Children) != 1 || s.filesBody.Children[0] != s.access.card || s.access.msg.Text != accessIntro {
 		t.Fatalf("card %q", s.access.msg.Text)

@@ -1,3 +1,25 @@
+## 1.21.143 Beta 1 - Text Editor on small windows
+
+- In narrow Native Text Editor windows, Docs, Connect and Files open over the document like Classic. Widen the window to get your previous sidebar layout back.
+
+## 1.21.142 Beta 1 - Edit from a detached SFTP window
+
+- Detached Native SFTP opens remote files in the main Text Editor. Expired edit requests no longer leave an unusable tab; unsaved work in other tabs is preserved.
+
+## 1.21.141 Beta 1 - Copy terminal names and scroll Discovery results
+
+- Terminal copies LLDP MAC addresses and system names, VLAN names and prompt hostnames. Native has a smaller hover hint and copied badge.
+- Discovery keeps the horizontal bar within reach and removes the inline methodology footer. Saved result data is unchanged.
+
+## 1.21.140 Beta 1 - Terminal controls before connecting
+
+- Native Terminal matches Classic’s disabled session controls in both themes. The Position selector remains available before connecting.
+
+## 1.21.139 Beta 1 - Terminal copy hints and confirmation
+
+- Hover over a highlighted IP address or subnet to see “Click to copy” beside the pointer. After copying, a themed checkmark appears in the same terminal pane.
+- Native terminal tabs show learned device names, and the terminal context menu follows the choices used in Classic.
+
 ## 1.21.138 Beta 1 - Native terminal hover and copy
 
 - Native terminal highlights the row under the pointer. Click a highlighted address, interface or status value to copy it. A brief Copied notice appears in the pane where the copy succeeded.

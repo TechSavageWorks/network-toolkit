@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	ui "networktoolkit/internal/nativeui"
+	"networktoolkit/internal/nativeui/nativeuitest"
 )
 
 type memStore struct {
@@ -81,6 +82,8 @@ func TestCtrlWheelZoomsTheText(t *testing.T) {
 
 func TestEmptyEditorTabAndCustomPalette(t *testing.T) {
 	e, u, _, _, _ := newTestEditor(t, ui.Dark)
+	size := ui.Size{W: 640, H: 400}
+	u.Resize(size)
 	if e.tabs.Hidden || e.buttons["find"].Disabled || e.message.Text != "Ready to open a document." {
 		t.Fatal("empty editor must show the New document tab and Find action")
 	}
@@ -96,6 +99,10 @@ func TestEmptyEditorTabAndCustomPalette(t *testing.T) {
 	if e.colorPanel.Hidden || len(e.colorInputs) != 7 {
 		t.Fatal("selecting Custom did not open all seven color roles")
 	}
+	if e.colorPanel.Bounds.H <= 0 || e.body.Bounds.H <= 28 || e.colorPanel.Bounds.Bottom() > e.body.Bounds.Y {
+		t.Fatalf("custom colors must leave the document workspace visible: palette=%+v workspace=%+v", e.colorPanel.Bounds, e.body.Bounds)
+	}
+	nativeuitest.Render(t, u, size, "editor-compact-custom-palette")
 	e.setCustomColor("keyword", "bad")
 	if !e.colorInputs["keyword"].hex.Invalid || e.customColors["keyword"] != "" {
 		t.Fatal("invalid input changed the saved color")
