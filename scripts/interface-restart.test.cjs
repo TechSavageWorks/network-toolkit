@@ -6,15 +6,15 @@ const begin=html.indexOf('let interfaceRestartBusy=false;');
 const end=html.indexOf('\nfunction uiScaleSettingHTML',begin);
 assert(begin>=0&&end>begin);
 function fixture(confirmed) {
- const launches=[], prompts=[];
- const c={OFFLINE:false,online:true,closeApp:async mode=>{launches.push(mode);return true;},
-  window:{NetworkToolkitDialogs:{confirm:options=>{prompts.push(options);return confirmed;}}}};
+ const launches=[], prompts=[], cleanup=[];
+ const c={OFFLINE:false,online:true,closeApp:async (mode,closeActivities)=>{launches.push(mode);cleanup.push(closeActivities);return true;},
+  window:{NetworkToolkitDialogs:{form:options=>{prompts.push(options);return confirmed;}}}};
  vm.createContext(c);
  vm.runInContext(html.slice(begin,end),c);
- return {c,launches,prompts};
+ return {c,launches,prompts,cleanup};
 }
 test('selecting Native in Classic confirms a restart; cancellation is a no-op',async()=>{
- const {c,launches,prompts}=fixture(false);
+ const {c,launches,prompts}=fixture(null);
  assert.equal(await c.switchInterface('classic'),false);
  assert.equal(await c.switchInterface('native'),false);
  assert.equal(prompts[0].acceptLabel,'Restart in Native');
@@ -25,8 +25,17 @@ test('confirming a Classic-to-Native switch uses the guarded close only once',as
  const {c,launches,prompts}=fixture(new Promise(resolve=>confirm=resolve));
  const switching=c.switchInterface('native');
  assert.equal(await c.switchInterface('native'),false);
- confirm(true);
+ confirm({closeActivities:false});
  assert.equal(await switching,true);
  assert.deepEqual(launches,['native']);
  assert.equal(prompts.length,1);
+});
+
+test('connection cleanup is forwarded only from the selected restart option',async()=>{
+ const {c,launches,prompts,cleanup}=fixture({closeActivities:true});
+ assert.equal(await c.switchInterface('native'),true);
+ assert.match(prompts[0].body,/type="checkbox" name="closeActivities"/);
+ assert.equal(/checked/.test(prompts[0].body),false);
+ assert.deepEqual(launches,['native']);
+ assert.deepEqual(cleanup,[true]);
 });
