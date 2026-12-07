@@ -95,7 +95,7 @@ Settings → **Features** sets:
 - **Word delimiters:** the characters that end a word when you double-click to select.
 - **Show scrollbar** and **Bracketed paste** (programs that ask for it can tell pasted text from typing).
 - **Advanced:** *Implicit CR in every LF* and *Implicit LF in every CR* fix devices whose lines overlap or run together; they change only what is shown, not transcripts or saved output. *Answerback to ^E* is sent automatically whenever a device asks for it, so never put a password there.
-- **After a session ends:** press R to reconnect or S to save the session. Optionally, any other key closes the ended session's tab.
+- **After a session ends:** choose **Reconnect** on **Start a terminal**, or press **R** with that pane focused when reconnect keys are enabled. **View output** keeps the previous session’s output available. Classic also supports **S** to save and an optional setting to close an ended tab on other keys.
 
 ## Paste warnings
 Before text is pasted, the terminal checks it for commands that download and run a script (`curl … | sh`), changes to shell startup files, archives unpacked into system folders, look-alike, hidden or typographic characters, and plain-HTTP or shortened links. If any are found, the paste review opens, even for one line, and lists them. You can edit the text or send it anyway. Turn each kind off in Settings → Mouse & keyboard → **Warn before pasting**.

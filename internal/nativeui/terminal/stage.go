@@ -105,7 +105,7 @@ func (w *Workspace) tabMenu(x *ui.Ctx, id string, at ui.Rect) {
 		{Text: "Rename", Icon: "edit", Action: func() { w.rename(s) }},
 		{Text: "Duplicate", Icon: "duplicate", Action: func() { w.duplicate(s) }},
 		{Divider: true},
-		{Text: "Reconnect", Icon: "refresh", Disabled: live(s.info.State), Action: func() { w.reconnect(s) }},
+		{Text: "Reconnect", Icon: "refresh", Disabled: !w.canReconnect(s), Action: func() { w.reconnect(s) }},
 		{Text: "Disconnect", Icon: "power", Disabled: !live(s.info.State), Action: func() { w.disconnect(s) }},
 		{Text: "Close", Icon: "close", Action: func() { w.closeTab(id) }},
 	}, 190)
@@ -123,7 +123,7 @@ func (w *Workspace) welcomeKey() string {
 }
 
 // welcomeCard is terminalWelcomeHTML.
-func (w *Workspace) welcomeCard(pane int, compact bool) *ui.Box {
+func (w *Workspace) welcomeCard(pane int, compact, tiny, veryNarrow bool, ended *session) *ui.Box {
 	light := func(x *ui.Ctx) bool { return x.Theme.Name == "light" }
 	iconBox := &ui.Fixed{PaintFn: func(x *ui.Ctx, c ui.Canvas, r ui.Rect) {
 		bg, bd, fg := ui.Hex("#141f30"), ui.Hex("#27364d"), ui.Hex("#7aafff")
@@ -152,7 +152,7 @@ func (w *Workspace) welcomeCard(pane int, compact bool) *ui.Box {
 	var btns []ui.Widget
 	for i, tp := range types {
 		kind := tp[0]
-		b := &welcomeBtn{btn: newBtn(tp[1], tp[2], kindDefault, func() { w.connectPane = pane; w.openConnect(kind, nil) }), primary: i == 0}
+		b := &welcomeBtn{btn: newBtn(tp[1], tp[2], kindDefault, func() { w.connectPane = pane; w.openConnect(kind, nil) }), primary: i == 0 && ended == nil}
 		b.PadV, b.PadH, b.H = 7, 10, 36
 		if compact {
 			b.PadV, b.PadH, b.H, b.Font = 5, 7, 29, 10
@@ -166,10 +166,60 @@ func (w *Workspace) welcomeCard(pane int, compact bool) *ui.Box {
 	// The standalone Terminal and linked windows have no separate window.
 	sep.Hidden = w.shell.Standalone() != "" || w.detached()
 	sep.Tooltip = "Open an empty terminal in its own window"
+	children := []ui.Widget{iconBox, title, sub, ui.HBox(7, btns...), sep}
+	gap, padding := 10.0, ui.Sym(18, 14)
 	if compact {
 		iconBox.Hidden = true
 	}
-	card := &ui.Box{Node: ui.Node{Children: []ui.Widget{iconBox, title, sub, ui.HBox(7, btns...), sep}}, Axis: ui.AxisColumn, Gap: 10, Align: ui.AlignCenter, Justify: ui.AlignCenter, Style: ui.Style{Padding: ui.Sym(18, 14)}}
+	if ended != nil {
+		primary := "Reconnect"
+		if ended.reconnectBusy {
+			primary = "Reconnecting..."
+		}
+		retry := &welcomeBtn{btn: newBtn(primary, "refresh", kindDefault, func() { w.reconnect(ended) }), primary: true}
+		retry.Disabled = !w.canReconnect(ended)
+		if !retry.Disabled && w.behavior().ReconnectKeys {
+			retry.Tooltip = "Reconnect using the previous settings (R)"
+		}
+		output := &welcomeBtn{btn: newBtn("View output", "terminal", kindGhost, func() {
+			ended.showEndedOutput = true
+			w.sync()
+			w.shell.Relayout(w.x)
+			if w.x != nil {
+				w.x.Focus(ended.view)
+			}
+		})}
+		output.Disabled = ended.reconnectBusy
+		actions := ui.HBox(7, retry, output)
+		if w.single() {
+			sub.text = "This session is disconnected."
+			children = []ui.Widget{iconBox, title, sub, actions}
+		} else if compact {
+			// Leave room for the primary action even in a short split.
+			children = []ui.Widget{title, actions, ui.HBox(7, btns...)}
+		} else {
+			children = []ui.Widget{iconBox, title, sub, actions, ui.HBox(7, btns...), sep}
+		}
+		if compact {
+			for _, b := range []*welcomeBtn{retry, output} {
+				b.PadV, b.PadH, b.H, b.Font = 5, 7, 29, 10
+			}
+			gap, padding = 5, ui.Sym(6, 6)
+		}
+		if tiny {
+			// Short stacked panes only have a single row below their header.
+			// Keep both actions clickable instead of clipping the second row.
+			for _, b := range []*welcomeBtn{retry, output} {
+				b.PadV, b.PadH, b.H, b.Font = 3, 5, 24, 10
+			}
+			gap, padding = 0, ui.Sym(0, 3)
+			children = []ui.Widget{actions}
+			if !veryNarrow {
+				children = []ui.Widget{ui.HBox(8, title, actions)}
+			}
+		}
+	}
+	card := &ui.Box{Node: ui.Node{Children: children}, Axis: ui.AxisColumn, Gap: gap, Align: ui.AlignCenter, Justify: ui.AlignCenter, Style: ui.Style{Padding: padding}}
 	card.Grow = 1
 	return card
 }

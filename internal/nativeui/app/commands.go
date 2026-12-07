@@ -46,5 +46,10 @@ func (s *Shell) Shortcut(x *nativeui.Ctx, e *nativeui.Event) bool {
 	if !x.Focused(nil) {
 		return false
 	}
+	if page, ok := s.built[s.Active].(interface {
+		UnfocusedShortcut(*nativeui.Ctx, *nativeui.Event) bool
+	}); ok && !s.drawer && page.UnfocusedShortcut(x, e) {
+		return true
+	}
 	return s.Event(x, e)
 }

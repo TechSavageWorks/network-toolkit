@@ -36,6 +36,7 @@ on:
       - scripts/parity-text-widths.browser.cjs
       - scripts/terminal-initial-size.browser.cjs
       - internal/nativeui/terminal/connect_size_test.go
+      - internal/nativeui/terminal/reconnect_screen_test.go
 
 permissions:
   contents: read
@@ -97,7 +98,8 @@ jobs:
           PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-parity/node_modules/playwright
           TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/parity/terminal-grid
         run: |
-          go test -mod=vendor ./internal/nativeui/terminal -run '^TestFirstConnectionPromptUsesBottomRow$' -count=1 -v
+          mkdir -p "$RUNNER_TEMP/parity/terminal-grid/native"
+          NTK_PREVIEW="$RUNNER_TEMP/parity/terminal-grid/native" go test -mod=vendor ./internal/nativeui/terminal -run '^(TestFirstConnectionPromptUsesBottomRow|TestDisconnectShowsStartScreenAndReconnectsOriginalSession)$' -count=1 -v
           node scripts/terminal-initial-size.browser.cjs
       - name: Measure the same text in Chromium
         continue-on-error: true

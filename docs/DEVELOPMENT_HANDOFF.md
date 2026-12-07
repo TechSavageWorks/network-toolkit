@@ -1,3 +1,7 @@
+## Active: restore Reconnect and Windows SFTP drag-out (#350)
+
+Baseline: Network Toolkit 1.21.147 Beta, `fc3d715e`. Its hosted Windows quick check passed Explorer-to-Native upload but intermittently failed Native-to-Explorer. The candidate keeps native window message and paint storage valid during Windows callbacks and retains both real Explorer byte checks. The Terminal uses the existing Start a terminal card after disconnect, with Reconnect, R and View output. Use fixture-only testing in both interfaces. The open PR is the live checkpoint for exact heads and checks.
+
 # 1.21.139 Beta 1 - Terminal and editor improvements
 
 Release the verified integration at 5f78c69f as a beta. Remaining parity work continues separately. Required release checks, signing, and updater verification apply to this candidate.
@@ -33,6 +37,8 @@ For Claude Code, ChatGPT/Codex and other development tools. Read AGENTS.md and t
 **Release rules.** Existing approval to merge and publish betas remains in force. Required quick checks are check, dependency-security and windows-browser-window on the exact branch and PR head; full checks run nightly or by dispatch. Resolve real failures. Before a versioned merge, inspect current main, tags, published releases and active release work, then use the next unused version. Do not reserve future numbers, reuse a published version, or overwrite published assets. Release runs through the existing signed workflow. Physical-device acceptance is reported honestly and is not a prerequisite for an already authorized beta.
 
 **Current work and next steps.** The PR or issue checkpoint is the live record; historical release sections below are snapshots.
+
+**Disconnected Terminal (#350).** Native and Classic return to the Start a terminal screen, with a reconnect action for the existing session and a separate View output action. R uses the existing shared preference and does not override focused fields or active connections. Native widget and Classic browser fixtures exercise the screen and reconnect paths; hosted Windows verification remains the release gate.
 
 **Compact tools and terminal geometry (#314).** Validate SFTP shared-file actions at 960 × 600, long Reports cells, and the initial terminal grid in single and split layouts. Keep the Discovery footer removal, reachable scrollbar, and existing approval checks. Fixture-based Windows parity does not certify real devices.
 
