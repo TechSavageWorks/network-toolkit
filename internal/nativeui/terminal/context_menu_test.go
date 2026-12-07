@@ -171,6 +171,7 @@ func TestContextMenuInSplitAndDetachedWindows(t *testing.T) {
 					w.dv.sessionID = "a"
 					w.dv.ready = true
 					w.dv.views.Owners = map[string]viewOwner{"a": {ViewID: "fixture-window", Revision: 3}}
+					w.applyViewMode()
 				}
 				w.showInPane("a")
 				w.sync()
@@ -179,12 +180,15 @@ func TestContextMenuInSplitAndDetachedWindows(t *testing.T) {
 				if s == nil || s.info.ID != "a" || !w.shown(s) {
 					t.Fatal("fixture did not show the intended session")
 				}
+				// Send the fixture output after the destination has its final grid.
+				s.view.Write(&u.Ctx, []byte("\x1b[2J\x1b[HIP 192.0.2.5"))
+				nativeuitest.SVG(u, size)
 				p := copyPoint(s.view, 0, 4)
 				s.view.CopyOnClick = true
 				s.view.SetColoring(Coloring{On: true, Colors: map[string]ui.Color{"address": theme.Accent}})
 				u.Dispatch(&ui.Event{Kind: ui.MouseMove, Pos: p})
 				if svg := nativeuitest.SVG(u, size); !strings.Contains(svg, "Click to copy IP / CIDR") {
-					t.Fatal("copy hint missing over the address")
+					t.Fatalf("copy hint missing: target=%T hovered=%v value=%q pane=%+v point=%+v top=%d", u.Ctx.PointerTarget(p), u.Ctx.Hovered(s.view), s.view.valueAt(p).text, s.view.Bounds, p, s.view.top)
 				}
 				u.Dispatch(&ui.Event{Kind: ui.MouseDown, Button: ui.ButtonLeft, Pos: p})
 				u.Dispatch(&ui.Event{Kind: ui.MouseUp, Button: ui.ButtonLeft, Pos: p})
