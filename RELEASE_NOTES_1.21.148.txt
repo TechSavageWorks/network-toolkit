@@ -1,0 +1,11 @@
+Network Toolkit 1.21.148
+
+## What's New
+
+- Disconnected terminals return to Start a terminal. Choose Reconnect or press R in the pane to try again, or choose View output to see the previous session.
+- Improved reliability when dragging a file from Native SFTP to Windows Explorer.
+
+## Additional Details
+
+- The reconnect shortcut honors your existing terminal shortcut setting. Reconnect uses the previous connection settings and keeps the console output. It does not intercept typing in an active session or text field.
+- Hosted Windows fixtures exercised drag-and-drop with Explorer in both directions using loopback SFTP and checked the complete file contents. Live devices were not used.

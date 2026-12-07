@@ -1,3 +1,8 @@
+## 1.21.148 Beta 1 - Reconnect and Windows Explorer transfers
+
+- Native and Classic return to Start a terminal after disconnect. Choose Reconnect or press R in the pane, or choose View output to inspect the previous session.
+- Hardened Native SFTP drag-out to Windows Explorer and kept real transfer checks in both directions.
+
 ## 1.21.147 Beta 1 - Compact transfer controls and terminal sizing
 
 - Native SFTP shared-file actions stay reachable in small windows. Reports cells wrap copied values, and Overview has fewer unused controls.
