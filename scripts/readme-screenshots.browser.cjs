@@ -5,6 +5,7 @@
 // The packet capture shot imports a small synthetic PCAP into that build so its real analysis is shown;
 // without NTK_APP_EXECUTABLE it is skipped. A Linux build works: go build -mod=vendor -o /tmp/ntk ./cmd/network-toolkit
 // SHOTS=hero,terminal limits the run to the named images.
+// CHROMIUM_EXECUTABLE optionally selects an already installed Chromium binary.
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const {handleEditorActivityMetadata}=require('./editor-activity-fixture.cjs');
@@ -115,32 +116,7 @@ const discover=done('discover','192.0.2.0/25',{summary:'10 of 126 addresses resp
 
 // Terminal: two SSH sessions to fictional switches, output delivered through the normal terminal event feed.
 const b64=text=>Buffer.from(text.replace(/\n/g,'\r\n')).toString('base64');
-const termOut=`Last login: Mon Nov  2 08:52:11 2026 from 192.0.2.60
-
-switch-core# show interface brief
-Interface    Admin  Oper  Speed   VLAN  Description
------------  -----  ----  ------  ----  ----------------------
-1/1/1        up     up    1G      10    uplink-gateway
-1/1/2        up     up    1G      10    nas-01
-1/1/3        up     down  auto    20    spare
-1/1/4        up     up    1G      30    printer-2f
-1/1/5        up     up    1G      40    ap-floor2
-1/1/48       up     up    10G     --    trunk-to-switch-2
-switch-core# show ip route
-Codes: C - connected, S - static
-
-S    0.0.0.0/0        via 192.0.2.1, vlan10
-C    192.0.2.0/24     is directly connected, vlan10
-C    10.20.30.0/24    is directly connected, vlan30
-C    10.20.40.0/24    is directly connected, vlan40
-switch-core# ping 192.0.2.10 count 3
-PING 192.0.2.10: 56 data bytes
-64 bytes from 192.0.2.10: icmp_seq=1 ttl=64 time=0.412 ms
-64 bytes from 192.0.2.10: icmp_seq=2 ttl=64 time=0.388 ms
-64 bytes from 192.0.2.10: icmp_seq=3 ttl=64 time=0.401 ms
---- 192.0.2.10 ping statistics ---
-3 packets transmitted, 3 received, 0% packet loss
-switch-core# `;
+const termOut=fs.readFileSync(path.join(__dirname,'fixtures/terminal-universal-config.txt'),'utf8').trimEnd().replaceAll('lab-access','switch-core').replaceAll('LAB-ACCESS','SWITCH-CORE')+' ';
 const termSessions=[{id:'readme-term-1',type:'ssh',host:'192.0.2.5',port:22,username:'operator',label:'switch-core',state:'connected',cols:120,rows:32,profileId:'tp-core'},{id:'readme-term-2',type:'ssh',host:'192.0.2.6',port:22,username:'operator',label:'switch-2',state:'connected',cols:120,rows:32,profileId:'tp-2'},{id:'readme-term-3',type:'serial',serialPort:'COM3',label:'Console COM3',state:'connected',cols:120,rows:32}];
 const termProfiles=[{id:'tp-core',name:'switch-core',type:'ssh',host:'192.0.2.5',port:22,username:'operator',authMethod:'key'},{id:'tp-2',name:'switch-2',type:'ssh',host:'192.0.2.6',port:22,username:'operator',authMethod:'key'},{id:'tp-fw',name:'firewall-edge',type:'ssh',host:'192.0.2.2',port:22,username:'admin',authMethod:'password'},{id:'tp-ap',name:'ap-floor2',type:'telnet',host:'192.0.2.40',port:23,username:''},{id:'tp-con',name:'Console COM3',type:'serial',serialPort:'COM3',baudRate:9600}];
 const remoteFiles=folder=>({path:folder,parent:folder==='/'?'':folder.replace(/\/[^/]+$/,'')||'/',entries:folder==='/backups'?[{name:'2026-10',path:'/backups/2026-10',directory:true,modified:'2026-10-31T23:10:00Z'},{name:'2026-11',path:'/backups/2026-11',directory:true,modified:'2026-11-02T06:00:00Z'},...['switch-core','switch-2','firewall-edge','ap-floor2','gateway'].flatMap((n,i)=>[{name:n+'-2026-11-02.cfg',path:'/backups/'+n+'-2026-11-02.cfg',directory:false,size:8200+i*1733,modified:'2026-11-02T06:0'+i+':00Z'},{name:n+'-2026-11-01.cfg',path:'/backups/'+n+'-2026-11-01.cfg',directory:false,size:8150+i*1730,modified:'2026-11-01T06:0'+i+':00Z'}]),{name:'firmware-notes.txt',path:'/backups/firmware-notes.txt',directory:false,size:1204,modified:'2026-10-28T14:12:00Z'}]:[]});
@@ -181,7 +157,7 @@ shots['terminal']=async p=>{
   if(name==='/api/terminals/events'){if(delivered)return {sessions:termSessions,events:[],next:2};delivered=true;return {sessions:termSessions,events:[{seq:1,sessionId:'readme-term-1',type:'output',data:b64(termOut)},{seq:2,sessionId:'readme-term-2',type:'output',data:b64('switch-2# ')}],next:2};}
   if(method==='POST'&&name.startsWith('/api/terminals/'))return {ok:true};
  };
- await p.evaluate(({termProfiles})=>{setTheme('dark');state.terminalProfiles=termProfiles;state.terminalSidebarTab='saved';navigate('terminal');},{termProfiles});
+ await p.evaluate(({termProfiles})=>{setTheme('dark');state.terminalProfiles=termProfiles;state.terminalSidebarTab='saved';state.terminalFontSize=15;state.terminalAppearance={...state.terminalAppearance,highlightUnderlines:false};navigate('terminal');},{termProfiles});
  await p.waitForFunction(()=>terminalSessions.get('readme-term-1')?.xterm);await settle(p,1500);
 };
 shots['file-transfer']=async p=>{
@@ -254,7 +230,7 @@ shots['text-editor-compare']=async p=>{
 shots['settings-updates']=async p=>{await p.evaluate(()=>setTheme('dark'));await p.locator('#settingsButton').click();await settle(p,500);await p.locator('[data-settings-section="updates"]').click();await settle(p,700);};
 
 (async()=>{
- fs.mkdirSync(out,{recursive:true});browser=await chromium.launch({headless:true,ignoreDefaultArgs:['--hide-scrollbars'],args:['--no-sandbox']});
+ fs.mkdirSync(out,{recursive:true});browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_EXECUTABLE||undefined,ignoreDefaultArgs:['--hide-scrollbars'],args:['--no-sandbox']});
  for(const [name,fn] of Object.entries(shots)){
   if(only.length&&!only.includes(name))continue;
   if(name.startsWith('packet-')&&!liveApp){if(!process.env.NTK_APP_EXECUTABLE){console.log('Skipped '+name+': set NTK_APP_EXECUTABLE to a Network Toolkit build (it analyses the capture)');continue;}liveApp=await startLiveApp();}
