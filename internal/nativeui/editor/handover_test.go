@@ -327,7 +327,7 @@ func TestNativeHandoverSenderReleasesOnlyAcknowledgedDocumentsAndFallsBackForRem
 	e.win = newWindowSync(e, nil, "")
 	e.win.available = true
 	var docs []*Document
-	for _, name := range []string{"accepted.cfg", "refused.cfg", "remote.cfg"} {
+	for _, name := range []string{"accepted.cfg", "refused.cfg", "remote.cfg", "network.cfg"} {
 		e.NewNamed(name)
 		l.pump(t, func() bool { return e.active != nil && !e.active.Loading && !e.active.Busy() })
 		d := e.active
@@ -338,6 +338,12 @@ func TestNativeHandoverSenderReleasesOnlyAcknowledgedDocumentsAndFallsBackForRem
 		docs = append(docs, d)
 	}
 	docs[2].Kind, docs[2].SessionID = "terminal", "synthetic-session"
+	// UNC files keep the connected lease, including unsaved edits. No real
+	// share is opened, and its path must never enter an independent request.
+	docs[3].Kind, docs[3].Path, docs[3].Untitled = "local", "//server/share/network.cfg", false
+	b.mu.Lock()
+	b.docs[docs[3].UID].imp.Hash = strings.Repeat("a", 64)
+	b.mu.Unlock()
 	var started atomic.Bool
 	release := make(chan struct{})
 	var releaseOnce sync.Once
@@ -380,7 +386,7 @@ func TestNativeHandoverSenderReleasesOnlyAcknowledgedDocumentsAndFallsBackForRem
 	e.closeDoc(docs[0])
 	e.CloseAll()
 	e.setFormat(func(f *Format) { f.EOL = "CR" })
-	if len(e.docs) != 3 || e.beforeClose(func() {}, func() {}) || e.installBlock() == "" {
+	if len(e.docs) != 4 || e.beforeClose(func() {}, func() {}) || e.installBlock() == "" {
 		t.Fatal("pending hand-over allowed destructive close or install")
 	}
 	var saveErr, reloadErr error
@@ -392,12 +398,16 @@ func TestNativeHandoverSenderReleasesOnlyAcknowledgedDocumentsAndFallsBackForRem
 	releaseReply()
 	l.pump(t, func() bool { return finished })
 	l.pump(t, func() bool { b.mu.Lock(); defer b.mu.Unlock(); return b.docs[docs[0].UID] == nil })
-	if e.docByUID(docs[0].UID) != nil || e.docByUID(docs[1].UID) != docs[1] || docs[1].frozen || !docs[2].frozen {
+	if e.docByUID(docs[0].UID) != nil || e.docByUID(docs[1].UID) != docs[1] || docs[1].frozen || !docs[2].frozen || !docs[3].frozen {
 		t.Fatal("acknowledgement did not release only its own document")
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if len(b.views.order) != 1 || b.views.transfers[b.views.order[0]].info.Batch.Documents[0].UID != docs[2].UID {
+	if len(b.views.order) != 1 {
+		t.Fatal("expected one connected window for ineligible tabs")
+	}
+	connected := b.views.transfers[b.views.order[0]].info.Batch.Documents
+	if len(connected) != 2 || connected[0].UID != docs[2].UID || connected[1].UID != docs[3].UID || !connected[1].Dirty || connected[1].Path != docs[3].Path {
 		t.Fatal("remote document did not use its connected lease transfer")
 	}
 }

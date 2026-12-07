@@ -10,13 +10,13 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
 
+	"networktoolkit/internal/editorpath"
 	"networktoolkit/internal/nativeui/engine"
 )
 
@@ -144,7 +144,7 @@ func validateHandover(items []handoverItem) error {
 		}
 		switch item.Kind {
 		case "file":
-			if !filepath.IsAbs(item.Path) || len(item.Path) > 4096 || strings.ContainsFunc(item.Path, unicode.IsControl) || !handoverHash.MatchString(item.Hash) || item.Name != "" {
+			if editorpath.CheckHandover(item.Path) != nil || !handoverHash.MatchString(item.Hash) || item.Name != "" {
 				return errors.New("A local document's identity is invalid.")
 			}
 			if item.Dirty {
@@ -211,7 +211,10 @@ func (h *documentHandover) sourceItem(ctx context.Context, s handoverSource, bud
 	dirty := s.dirty || st.Metadata.Dirty || s.format != st.Format
 	if s.untitled && s.kind == "localDraft" {
 		item.Kind, item.Name, item.Dirty = "untitled", s.name, dirty
-	} else if !s.untitled && filepath.IsAbs(s.path) && handoverHash.MatchString(st.Hash) {
+	} else if !s.untitled && handoverHash.MatchString(st.Hash) {
+		if err := editorpath.CheckHandover(s.path); err != nil {
+			return item, false, err
+		}
 		item.Kind, item.Path, item.Hash, item.Dirty = "file", s.path, st.Hash, dirty
 	} else {
 		return item, false, errors.New("The document has no unchanged local file to reopen.")

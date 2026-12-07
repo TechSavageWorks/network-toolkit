@@ -7,11 +7,12 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"networktoolkit/internal/editorpath"
 )
 
 // Document hand-over (owner decision): when the user pops the Text Editor out
@@ -69,7 +70,6 @@ const (
 	peerHandoverItemLimit = 12                  // the editor's own tab limit
 	peerHandoverTextLimit = peerEditorTextLimit // unsaved text per request
 	peerHandoverNameRunes = 255
-	peerHandoverPathBytes = 4096
 	// JSON can spend six bytes on one character; paths and names are small.
 	peerHandoverBodyLimit = 6*peerHandoverTextLimit + 256<<10
 	// A main page that stopped asking leaves its hand-over behind this long.
@@ -83,7 +83,6 @@ const (
 
 var (
 	peerHandoverLanguage = regexp.MustCompile(`^[A-Za-z0-9._+-]{1,64}$`)
-	peerHandoverDrive    = regexp.MustCompile(`^[A-Za-z]:[\\/]`)
 )
 
 // peerHandoverFormat is a page-held document's encoding, byte order mark and
@@ -169,31 +168,6 @@ func peerHandoverCarried(f *peerHandoverFormat) bool {
 	return false
 }
 
-// peerHandoverLocalPath accepts an absolute path on this computer only.
-func peerHandoverLocalPath(p string) error {
-	invalid := errors.New("A tab's file path is not a path on this computer.")
-	if p == "" || len(p) > peerHandoverPathBytes || !utf8.ValidString(p) || strings.ContainsFunc(p, unicode.IsControl) {
-		return invalid
-	}
-	if runtime.GOOS == "windows" {
-		// A drive letter, and no other colon (no alternate data stream).
-		if !peerHandoverDrive.MatchString(p) || strings.Contains(p[2:], ":") {
-			return invalid
-		}
-	} else if !strings.HasPrefix(p, "/") || strings.HasPrefix(p, "//") {
-		return invalid
-	}
-	for _, element := range strings.FieldsFunc(p, func(r rune) bool { return r == '/' || r == '\\' }) {
-		if element == "." || element == ".." {
-			return invalid
-		}
-	}
-	if peerHandoverRemoteDrive(p) {
-		return errors.New("A file on a network drive stays with " + appName + ".")
-	}
-	return nil
-}
-
 func peerHandoverName(name string) bool {
 	trimmed := strings.TrimSpace(name)
 	return trimmed != "" && utf8.ValidString(name) && utf8.RuneCountInString(name) <= peerHandoverNameRunes && !strings.ContainsFunc(name, unicode.IsControl) && !strings.ContainsAny(name, `/\`)
@@ -237,7 +211,7 @@ func validatePeerHandover(items []peerHandoverItem) error {
 			if item.Name != "" {
 				return errors.New("A file tab carries its path, not a name.")
 			}
-			if err := peerHandoverLocalPath(item.Path); err != nil {
+			if err := editorpath.CheckHandover(item.Path); err != nil {
 				return err
 			}
 			if !editorHash.MatchString(item.Hash) {
