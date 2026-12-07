@@ -15,6 +15,7 @@ on:
       - scripts/app-interaction.browser.cjs
       - internal/nativeui/terminal/context_menu.go
       - internal/nativeui/terminal/context_menu_test.go
+      - internal/nativeui/app/transfer_list.go
       - internal/nativeui/tools/parity_test.go
       - internal/nativeui/win32/textwidth_windows_test.go
       - scripts/parity-text-widths.browser.cjs

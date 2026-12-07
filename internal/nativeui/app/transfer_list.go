@@ -18,6 +18,7 @@ type fileList struct {
 	offset float64
 	hx     float64
 	drag   bool
+	dragX  bool
 	grab   float64
 	// OnOpen opens a folder (or previews a file); OnMenu shows the context
 	// menu at a point; OnKey handles F2, Delete and the copy keys.
@@ -67,9 +68,12 @@ func (l *fileList) actionRects(measure func(ui.Font, string) ui.Size, th ui.Them
 }
 
 const (
-	fileRowH  = 25
-	fileHeadH = 27
-	fileMinW  = 420
+	fileRowH      = 25
+	fileHeadH     = 27
+	fileNameMinW  = 160
+	fileSizeW     = 80
+	fileModifiedW = 190
+	fileMinW      = fileNameMinW + fileSizeW + fileModifiedW
 )
 
 func (l *fileList) Measure(_ *ui.Ctx, avail ui.Size) ui.Size { return ui.Size{W: avail.W, H: 120} }
@@ -81,10 +85,7 @@ func (l *fileList) Layout(_ *ui.Ctx, r ui.Rect) {
 
 func (l *fileList) rows() []rbEntry { return l.pane.visible() }
 func (l *fileList) contentW() float64 {
-	if l.Actions != nil {
-		return math.Max(330+fileActionsW, l.Bounds.W-8)
-	}
-	return math.Max(fileMinW, l.Bounds.W-8)
+	return math.Max(fileMinW+l.actionW(), l.Bounds.W-8)
 }
 func (l *fileList) maxHX() float64 { return math.Max(0, l.contentW()-(l.Bounds.W-8)) }
 func (l *fileList) bodyH() float64 {
@@ -98,11 +99,25 @@ func (l *fileList) maxOffset() float64 {
 	return math.Max(0, float64(len(l.rows()))*fileRowH-l.bodyH())
 }
 
+// horizontalThumb maps the scrollable column width onto the visible track.
+func (l *fileList) horizontalThumb() ui.Rect {
+	track := l.Bounds.W - 8
+	w := math.Min(track, math.Max(24, track*track/l.contentW()))
+	return ui.Rect{X: l.Bounds.X + (track-w)*l.hx/l.maxHX(), Y: l.Bounds.Bottom() - 7, W: w, H: 6}
+}
+
+func (l *fileList) scrollHorizontalTo(px float64) {
+	travel := l.Bounds.W - 8 - l.horizontalThumb().W
+	if travel > 0 {
+		l.hx = math.Max(0, math.Min((px-l.Bounds.X-l.grab)/travel*l.maxHX(), l.maxHX()))
+	}
+}
+
 // widths: Name takes the rest; Size 80, Modified 190 (the page's columns).
 func (l *fileList) widths() [4]float64 {
 	w := l.contentW()
 	a := l.actionW()
-	return [4]float64{math.Max(160, w-80-190-a), 80, 190, a}
+	return [4]float64{w - fileSizeW - fileModifiedW - a, fileSizeW, fileModifiedW, a}
 }
 
 func (l *fileList) reveal(i int) {
@@ -133,15 +148,27 @@ func (l *fileList) Paint(x *ui.Ctx, c ui.Canvas) {
 	for i, key := range []string{"name", "size", "modified"} {
 		title := map[string]string{"name": "Name", "size": "Size", "modified": "Modified"}[key]
 		if l.pane.sort == key {
+			asc, desc := " ↑", " ↓"
+			if l.Actions != nil {
+				asc, desc = " ▲", " ▼"
+			}
 			if l.pane.reverse {
-				title += " ↓"
+				title += desc
 			} else {
-				title += " ↑"
+				title += asc
 			}
 		}
 		cell := ui.Rect{X: px, Y: r.Y, W: ws[i], H: fileHeadH}
 		c.PushClip(cell)
-		ui.TextCentered(c, hf, th.Muted, px+8, cell, title)
+		if l.Actions != nil {
+			// The shared file table presents its sortable headings as ghost buttons.
+			button := ui.Rect{X: px + 5, Y: cell.Y + 2, W: c.MeasureText(hf, title).W + 16, H: cell.H - 4}
+			c.FillRoundRect(button, 6, th.Panel)
+			c.StrokeRoundRect(button, 6, 1, th.Border)
+			ui.TextCentered(c, hf, th.Text, button.X+8, button, title)
+		} else {
+			ui.TextCentered(c, hf, th.Muted, px+8, cell, title)
+		}
 		c.PopClip()
 		if i > 0 {
 			c.FillRect(ui.Rect{X: px, Y: r.Y + 5, W: 1, H: fileHeadH - 10}, th.Line)
@@ -234,11 +261,8 @@ func (l *fileList) Paint(x *ui.Ctx, c ui.Canvas) {
 		ty := body.Y + (track-h)*l.offset/mo
 		c.FillRoundRect(ui.Rect{X: r.Right() - 7, Y: ty, W: 6, H: h}, 3, th.Border)
 	}
-	if mh := l.maxHX(); mh > 0 {
-		track := r.W - 8
-		w := math.Max(24, track*track/l.contentW())
-		tx := r.X + (track-w)*l.hx/mh
-		c.FillRoundRect(ui.Rect{X: tx, Y: r.Bottom() - 7, W: w, H: 6}, 3, th.Border)
+	if l.maxHX() > 0 {
+		c.FillRoundRect(l.horizontalThumb(), 3, th.Border)
 	}
 	if x.FocusVisible(l) {
 		c.StrokeRoundRect(r.Inset(ui.Uniform(1)), 0, 2, th.Accent)
@@ -324,6 +348,9 @@ func (l *fileList) Event(x *ui.Ctx, e *ui.Event) bool {
 				l.pending = 0
 			}
 		}
+		if l.dragX && l.maxHX() > 0 {
+			l.scrollHorizontalTo(e.Pos.X)
+		}
 		if l.drag {
 			track := l.bodyH()
 			total := float64(len(rows)) * fileRowH
@@ -335,7 +362,7 @@ func (l *fileList) Event(x *ui.Ctx, e *ui.Event) bool {
 		x.Invalidate()
 		return true
 	case ui.MouseUp:
-		l.drag = false
+		l.drag, l.dragX = false, false
 		if d := l.out; d != nil {
 			l.out = nil
 			d.release()
@@ -353,6 +380,18 @@ func (l *fileList) Event(x *ui.Ctx, e *ui.Event) bool {
 				l.pane.setSort(key)
 				x.Invalidate()
 			}
+			return true
+		}
+		if e.Button == ui.ButtonLeft && e.Pos.Y >= l.Bounds.Bottom()-8 && l.maxHX() > 0 {
+			thumb := l.horizontalThumb()
+			l.grab = e.Pos.X - thumb.X
+			if l.grab < 0 || l.grab > thumb.W {
+				l.grab = thumb.W / 2
+			}
+			l.scrollHorizontalTo(e.Pos.X)
+			l.dragX = true
+			x.Capture(l)
+			x.Invalidate()
 			return true
 		}
 		if e.Pos.X >= l.Bounds.Right()-8 && l.maxOffset() > 0 {
