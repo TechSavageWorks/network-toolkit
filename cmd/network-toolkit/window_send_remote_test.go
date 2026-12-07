@@ -15,6 +15,12 @@ import (
 // browser stays read-only for everything else, and the main window gains
 // nothing of the session but that one file.
 func TestWindowSendRemoteFileFromADetachedWorkspace(t *testing.T) {
+	for _, mode := range []string{"Classic", "Native"} {
+		t.Run(mode, func(t *testing.T) { exerciseWindowSendRemoteFile(t, mode == "Native") })
+	}
+}
+
+func exerciseWindowSendRemoteFile(t *testing.T, native bool) {
 	f := newTerminalSFTP123Fixture(t, true)
 	a := f.app
 	session := f.session.ID
@@ -30,10 +36,35 @@ func TestWindowSendRemoteFileFromADetachedWorkspace(t *testing.T) {
 	if r := main("read-text", "startup.cfg", nil); r.code != http.StatusConflict {
 		t.Fatalf("the main window read a detached session's file: %d %s", r.code, r.raw)
 	}
-	// Both windows' pages run.
-	for _, token := range []string{a.token, view} {
-		windowSendCall(t, a, token, "GET", "/api/window-send/inbox", nil)
-		windowSendCall(t, a, token, "POST", "/api/window-send/report", map[string]any{"targets": []any{}, "documents": []any{}})
+	poll := func(documents []string) (int, map[string]any) {
+		if native {
+			return windowSendCall(t, a, a.token, "POST", "/api/window-send/remote-inbox", map[string]any{"documents": documents})
+		}
+		return windowSendCall(t, a, a.token, "GET", "/api/window-send/inbox", nil)
+	}
+	report := func(ids []string) {
+		if native {
+			if code, out := poll(ids); code != 200 {
+				t.Fatal(code, out)
+			}
+			return
+		}
+		docs := []map[string]string{}
+		for _, id := range ids {
+			docs = append(docs, map[string]string{"id": id, "name": "startup.cfg"})
+		}
+		windowSendCall(t, a, a.token, "POST", "/api/window-send/report", map[string]any{"targets": []any{}, "documents": docs})
+	}
+	windowSendCall(t, a, view, "GET", "/api/window-send/inbox", nil)
+	windowSendCall(t, a, view, "POST", "/api/window-send/report", map[string]any{"targets": []any{}, "documents": []any{}})
+	if code, out := poll([]string{}); code != 200 {
+		t.Fatal(code, out)
+	}
+	report([]string{})
+	if native {
+		if code, _ := windowSendCall(t, a, view, "POST", "/api/window-send/remote-inbox", map[string]any{"documents": []string{}}); code != http.StatusNotFound {
+			t.Fatal("a detached token reached the Home-only inbox", code)
+		}
 	}
 	for _, tc := range []struct {
 		name, token string
@@ -56,9 +87,9 @@ func TestWindowSendRemoteFileFromADetachedWorkspace(t *testing.T) {
 		t.Fatalf("Edit from the workspace: %d %v", code, out)
 	}
 	id := out["requestId"].(string)
-	_, inbox := windowSendCall(t, a, a.token, "GET", "/api/window-send/inbox", nil)
+	_, inbox := poll([]string{})
 	request, _ := inbox["request"].(map[string]any)
-	if inbox["kind"] != "remote" || request["session"] != session || request["path"] != "startup.cfg" || request["text"] != "" {
+	if !native && inbox["kind"] != "remote" || request["session"] != session || request["path"] != "startup.cfg" || request["text"] != "" {
 		t.Fatalf("the main window's request: %v", inbox)
 	}
 	// The main window's own SFTP editor code now reads and saves that file.
@@ -136,12 +167,12 @@ func TestWindowSendRemoteFileFromADetachedWorkspace(t *testing.T) {
 	if _, out := windowSendCall(t, a, view, "GET", "/api/window-send/result?requestId="+id, nil); out["state"] != peerDone || out["outcome"] != "opened" {
 		t.Fatalf("result: %v", out)
 	}
-	windowSendCall(t, a, a.token, "POST", "/api/window-send/report", map[string]any{"targets": []any{}, "documents": []map[string]any{{"id": editorFixtureUID2, "name": "startup.cfg"}}})
+	report([]string{editorFixtureUID2})
 	if r := main("read-text", "startup.cfg", nil); r.code != 200 {
 		t.Fatalf("the open tab lost its file: %d %s", r.code, r.raw)
 	}
 	// LOW 2: closing the tab in the main window ends the grant, also for the disk path.
-	windowSendCall(t, a, a.token, "POST", "/api/window-send/report", map[string]any{"targets": []any{}, "documents": []any{}})
+	report([]string{})
 	if r := main("read-text", "startup.cfg", nil); r.code != http.StatusConflict {
 		t.Fatalf("a closed tab kept its grant: %d %s", r.code, r.raw)
 	}
@@ -155,7 +186,7 @@ func TestWindowSendRemoteFileFromADetachedWorkspace(t *testing.T) {
 	// A request the main page refused leaves no grant behind.
 	_, out = windowSendCall(t, a, view, "POST", "/api/window-send/send", map[string]any{"kind": "remote", "window": "main", "session": session, "path": "startup.cfg"})
 	refused := out["requestId"].(string)
-	windowSendCall(t, a, a.token, "GET", "/api/window-send/inbox", nil)
+	poll([]string{})
 	windowSendCall(t, a, a.token, "POST", "/api/window-send/ack", map[string]any{"requestId": refused, "ok": false, "error": "A dialog is open."})
 	if r := main("read-text", "startup.cfg", nil); r.code != http.StatusConflict {
 		t.Fatalf("a refused request kept its grant: %d %s", r.code, r.raw)

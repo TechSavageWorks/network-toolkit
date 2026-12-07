@@ -28,6 +28,22 @@ func editorOf(sh *app.Shell) *Editor {
 // (binding {kind:'terminal', sessionId, revision}, as terminal-sftp-sidebar.js
 // does), so it is read and saved through the engine's checks of that session.
 func editRemoteFile(sh *app.Shell, f terminal.RemoteFile) error {
+	if view := sh.View(); view != nil {
+		if view.Kind != app.ViewTerminal || sh.Engine == nil || f.Create || f.Path == "" || f.SessionID == "" {
+			return errors.New("Choose an existing file in the detached Terminal workspace.")
+		}
+		go func() {
+			err := sendRemoteEdit(sh.Engine, f)
+			sh.Post(func() {
+				if err != nil {
+					sh.Toast(err.Error(), "error")
+				} else {
+					sh.Toast("Opened "+f.Name+" in the main Text Editor.", "success")
+				}
+			})
+		}()
+		return nil
+	}
 	e := editorOf(sh)
 	if e == nil {
 		return errors.New("The Text Editor is not available.")
@@ -103,14 +119,29 @@ type boundFile struct {
 }
 
 func (e *Editor) openBound(f boundFile) {
+	e.openBoundFor(f, nil)
+}
+
+func (e *Editor) openBoundFor(f boundFile, receipt func(*Document, error)) {
+	done := func(d *Document, err error) {
+		if receipt != nil {
+			receipt(d, err)
+		}
+	}
 	for _, d := range e.docs {
 		if d.ID == f.id {
+			if receipt != nil {
+				done(nil, errors.New("This file is already open in the main editor. Its current tab and edits were kept."))
+				return
+			}
 			e.activate(d)
 			return
 		}
 	}
 	if len(e.docs) >= 12 {
-		e.setMessage("Close an editor tab before opening another file (12 maximum).", true)
+		err := errors.New("Close an editor tab before opening another file (12 maximum).")
+		e.setMessage(err.Error(), true)
+		done(nil, err)
 		return
 	}
 	d := newDocument(e.backend, e.post, e.refresh)
@@ -133,6 +164,7 @@ func (e *Editor) openBound(f boundFile) {
 		if err != nil {
 			e.setMessage("Cannot edit: "+err.Error(), true)
 			e.drop(d)
+			done(nil, err)
 			return
 		}
 		if d.Binary {
@@ -140,6 +172,11 @@ func (e *Editor) openBound(f boundFile) {
 		} else {
 			e.setMessage("Opened "+d.Path+".", false)
 		}
+		if receipt != nil && (e.docByUID(d.UID) != d || e.closing || e.dialogOpen()) {
+			done(nil, errors.New("The main Text Editor is busy or the tab closed."))
+			return
+		}
+		done(d, nil)
 		if e.x != nil && e.active == d {
 			e.view.focus(e.x)
 		}

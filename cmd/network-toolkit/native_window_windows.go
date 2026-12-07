@@ -15,6 +15,7 @@ import (
 	"networktoolkit/internal/nativeui"
 	"networktoolkit/internal/nativeui/app"
 	"networktoolkit/internal/nativeui/appstate"
+	"networktoolkit/internal/nativeui/editor"
 	"networktoolkit/internal/nativeui/engine"
 	"networktoolkit/internal/nativeui/win32"
 )
@@ -94,6 +95,8 @@ func loadNativeIcons() {
 }
 
 func runNativeShell(ctx context.Context, url, token string, stop context.CancelFunc, shell *app.Shell, spec nativeWindowSpec) error {
+	windowCtx, endWindow := context.WithCancel(ctx)
+	defer endWindow()
 	var window *win32.Window
 	var state *appstate.Store
 	// The saved theme and accent (shared with the other apps of the data
@@ -203,6 +206,16 @@ func runNativeShell(ctx context.Context, url, token string, stop context.CancelF
 		Ready: func(w *win32.Window) {
 			window = w
 			shell.SetPost(w.Post)
+			if shell.View() == nil && shell.App() == "" && shell.Standalone() == "" {
+				editor.StartRemoteEdits(windowCtx, shell, func() bool {
+					for _, overlay := range w.UI.Overlays() {
+						if overlay.Modal {
+							return true
+						}
+					}
+					return false
+				})
+			}
 			w.UI.Shortcut = shell.Shortcut
 			// Ctrl+wheel over anything that does not zoom its own text
 			// changes the Interface size one choice per notch and saves
