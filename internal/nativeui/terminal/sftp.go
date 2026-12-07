@@ -1190,18 +1190,27 @@ func (f *sftpUI) uploadLocalFiles(m *sftpModel, folder string, files []string) {
 	type counts struct{ ok, failed int }
 	app.Go(f.w.shell, func() (counts, error) {
 		var total counts
-		var last error
-		for _, local := range files {
+		// Reject a mixed or invalid selection before the first remote write.
+		names := make([]string, len(files))
+		for i, local := range files {
 			name, directory, err := app.LocalTransferEntry(local)
-			if err == nil && directory {
-				err = errors.New("Use the full File Transfer tool to upload folders")
+			if err != nil {
+				return total, err
 			}
-			if err == nil && !safeSFTPName(name) {
-				err = errors.New("Invalid local file name")
+			if directory {
+				return total, errors.New("Use the full File Transfer tool to upload folders")
 			}
-			if err == nil {
-				err = f.w.api.E.Post(ctx, "/api/remote-browser", map[string]any{"sessionId": id, "action": "upload", "path": sftpJoin(folder, name), "localPath": local, "overwrite": false}, nil)
+			if !safeSFTPName(name) {
+				return total, errors.New("Invalid local file name")
 			}
+			names[i] = name
+		}
+		var last error
+		for i, local := range files {
+			err := f.w.api.E.Post(ctx, "/api/remote-browser", map[string]any{
+				"protocol": "ssh", "sessionId": id, "action": "upload",
+				"path": sftpJoin(folder, names[i]), "localPath": local, "overwrite": false,
+			}, nil)
 			if err != nil {
 				total.failed++
 				last = err
@@ -1217,14 +1226,21 @@ func (f *sftpUI) uploadLocalFiles(m *sftpModel, folder string, files []string) {
 		}
 		if err != nil {
 			m.err = errMsg(err)
+			f.w.shell.Toast("SFTP upload: "+m.err, "error")
 		}
 		message := fmt.Sprintf("%d uploaded", total.ok)
 		if total.failed > 0 {
 			message += fmt.Sprintf(", %d failed", total.failed)
 		}
+		if total.ok > 0 {
+			f.w.shell.Toast(message, "info")
+		}
 		if f.current() == m {
-			f.message(message, total.failed > 0)
-			f.load(m, m.folder)
+			if total.ok > 0 {
+				f.load(m, m.folder)
+			} else if err != nil {
+				f.message(m.err, true)
+			}
 		}
 	})
 }

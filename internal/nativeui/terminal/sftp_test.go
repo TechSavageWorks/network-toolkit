@@ -373,6 +373,28 @@ func TestSFTPExplorerDropConfirmsAndPinsFolder(t *testing.T) {
 	if !strings.Contains(strings.Join(fake.actions(), "\n"), "upload /home/admin/new fixture.cfg") {
 		t.Fatal(fake.actions())
 	}
+	fake.mu.Lock()
+	requests := fake.requests
+	fake.requests = nil
+	fake.mu.Unlock()
+	var uploaded int
+	for _, req := range requests {
+		if req["action"] == "upload" {
+			uploaded++
+			if req["protocol"] != "ssh" || req["sessionId"] != f.current().id || req["overwrite"] != false || req["localPath"] != file {
+				t.Fatalf("wrong terminal-owned SFTP upload: %v", req)
+			}
+		}
+	}
+	if uploaded != 1 {
+		t.Fatalf("sent %d uploads", uploaded)
+	}
+	u.Dispatch(&ui.Event{Kind: ui.FileDrop, Pos: at, Files: []string{file, filepath.Dir(file)}})
+	accept()
+	settle()
+	if strings.Contains(strings.Join(fake.actions(), "\n"), "upload ") {
+		t.Fatal("mixed regular file and folder wrote a partial batch")
+	}
 }
 
 func TestSFTPBrowseChecksAnUnknownServerAndRemembersIt(t *testing.T) {
