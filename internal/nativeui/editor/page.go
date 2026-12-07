@@ -294,6 +294,8 @@ func (e *Editor) Layout(x *ui.Ctx, r ui.Rect) {
 	e.x = x
 	e.Bounds = r
 	e.sidebar.responsive(x)
+	// On short windows, scroll the optional colors instead of squeezing the text.
+	e.colorPanel.MaxH = min(160, r.H*0.24)
 	e.main.Layout(x, r)
 	if e.sidebar.drawer() {
 		width := min(360.0, max(0.0, r.W-28))
