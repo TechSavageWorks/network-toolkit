@@ -56,8 +56,22 @@ func TestSFTPStagedUploadNoReplaceAndCollision(t *testing.T) {
 				var length uint32
 				binary.Read(reader, binary.BigEndian, &length)
 				b := make([]byte, length)
-				io.ReadFull(reader, b)
+				if _, e := io.ReadFull(reader, b); e != nil || len(b) < 5 {
+					t.Fatalf("invalid fixture packet: %v", e)
+				}
 				kinds = append(kinds, b[0])
+				if b[0] == fxWrite {
+					payload := b[5:]
+					handle, e := sfGetString(&payload)
+					if e != nil || handle != "file" || len(payload) < 8 || binary.BigEndian.Uint64(payload[:8]) != 0 {
+						t.Fatalf("wrong write handle or offset: %q, %v", handle, e)
+					}
+					payload = payload[8:]
+					data, e := sfGetData(&payload)
+					if e != nil || !bytes.Equal(data, []byte("synthetic bytes")) || len(payload) != 0 {
+						t.Fatalf("wrong upload bytes: %q, %v", data, e)
+					}
+				}
 				if b[0] == fxOpen {
 					payload := b[5:]
 					name, _ := sfGetString(&payload)
@@ -66,6 +80,9 @@ func TestSFTPStagedUploadNoReplaceAndCollision(t *testing.T) {
 						t.Fatal("unsafe staging open")
 					}
 				}
+			}
+			if !bytes.Contains(kinds, []byte{fxWrite}) {
+				t.Fatal("missing write request")
 			}
 			if kinds[len(kinds)-1] != map[bool]byte{false: fxRename, true: fxRemove}[collision] {
 				t.Fatalf("wrong operations: %v", kinds)
@@ -161,5 +178,38 @@ func TestSFTPStagedFailedExclusiveOpenNeverRemovesUnownedPath(t *testing.T) {
 	first := int(binary.BigEndian.Uint32(b[:4])) + 4
 	if first != len(b) {
 		t.Fatalf("sent cleanup for unowned stage: %d extra bytes", len(b)-first)
+	}
+}
+
+func TestSFTPStagedDownloadWritesExactBytesAndProtectsDestination(t *testing.T) {
+	want := []byte{0, 128, 255, 'N', 'T', 'K', 0}
+	attr := append(append(sfU32(1|4), sfU64(uint64(len(want)))...), sfU32(0100600)...)
+	reply := stagedReply(fxAttrs, 1, attr)
+	reply = append(reply, stagedReply(fxHandle, 2, sfString("fixture"))...)
+	reply = append(reply, stagedReply(fxData, 3, sfBytes(want[:3]))...)
+	reply = append(reply, stagedReply(fxData, 4, sfBytes(want[3:]))...)
+	reply = append(reply, stagedStatus(5, sftpEOF)...)
+	reply = append(reply, stagedStatus(6, 0)...)
+	dest := filepath.Join(t.TempDir(), "target fixture.bin")
+	wire, _ := stagedWire(reply)
+	report := func(uint64, uint64) {}
+	written, err := wire.download(context.Background(), "/remote/fixture.bin", dest, false, report, int64(len(want)))
+	if err != nil || written != uint64(len(want)) {
+		t.Fatalf("download wrote %d bytes: %v", written, err)
+	}
+	got, err := os.ReadFile(dest)
+	if err != nil || !bytes.Equal(got, want) {
+		t.Fatalf("wrong downloaded bytes: %v, %v", got, err)
+	}
+	wire, out := stagedWire(stagedReply(fxAttrs, 1, attr))
+	if _, err = wire.download(context.Background(), "/remote/fixture.bin", dest, false, report); err == nil || !strings.Contains(err.Error(), "already exists") {
+		t.Fatalf("existing destination was not rejected: %v", err)
+	}
+	if out.Len() < 5 || out.Bytes()[4] != fxLstat || int(binary.BigEndian.Uint32(out.Bytes()[:4]))+4 != out.Len() {
+		t.Fatal("attempted to open remote data for an occupied destination")
+	}
+	got, err = os.ReadFile(dest)
+	if err != nil || !bytes.Equal(got, want) {
+		t.Fatalf("existing file was changed: %v, %v", got, err)
 	}
 }

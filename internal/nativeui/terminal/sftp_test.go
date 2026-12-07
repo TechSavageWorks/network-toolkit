@@ -3,11 +3,14 @@ package terminal
 import (
 	"encoding/json"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 
 	ui "networktoolkit/internal/nativeui"
+	"networktoolkit/internal/nativeui/app"
 )
 
 // fakeSFTP is /api/remote-browser over a tiny in-memory tree.
@@ -324,6 +327,77 @@ func TestSFTPSidebarUnsupportedAndClosedTerminal(t *testing.T) {
 	}
 }
 
+func TestSFTPExplorerDropConfirmsAndPinsFolder(t *testing.T) {
+	fake := newFakeSFTP()
+	w, u, settle := engineWorkspace(t, http.HandlerFunc(fake.serve))
+	likely(w)
+	w.sidebar.show("files")
+	settle()
+	f := w.files
+	file := filepath.Join(t.TempDir(), "new fixture.cfg")
+	if err := os.WriteFile(file, []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	accept := func() {
+		d := topDialog(u)
+		if d == nil {
+			t.Fatal("drop did not offer confirmation")
+		}
+		var accept *ui.Button
+		ui.Walk(d, func(el ui.Widget) bool {
+			if b, ok := el.(*ui.Button); ok && b.Text == "Upload" {
+				accept = b
+			}
+			return true
+		})
+		if accept == nil {
+			t.Fatal("missing upload action")
+		}
+		accept.OnClick()
+	}
+	in := f.scroll.Base().Bounds
+	at := ui.Point{X: in.X + 10, Y: in.Y + 10}
+	drop := func() { u.Dispatch(&ui.Event{Kind: ui.FileDrop, Pos: at, Files: []string{file}}) }
+	drop()
+	if strings.Contains(strings.Join(fake.actions(), "\n"), "upload ") {
+		t.Fatal("uploaded before consent")
+	}
+	f.current().gen++
+	accept()
+	settle()
+	if strings.Contains(strings.Join(fake.actions(), "\n"), "upload ") {
+		t.Fatal("stale confirmed drop reached the engine")
+	}
+	drop()
+	accept()
+	settle()
+	if !strings.Contains(strings.Join(fake.actions(), "\n"), "upload /home/admin/new fixture.cfg") {
+		t.Fatal(fake.actions())
+	}
+	fake.mu.Lock()
+	requests := fake.requests
+	fake.requests = nil
+	fake.mu.Unlock()
+	var uploaded int
+	for _, req := range requests {
+		if req["action"] == "upload" {
+			uploaded++
+			if req["protocol"] != "ssh" || req["sessionId"] != f.current().id || req["overwrite"] != false || req["localPath"] != file {
+				t.Fatalf("wrong terminal-owned SFTP upload: %v", req)
+			}
+		}
+	}
+	if uploaded != 1 {
+		t.Fatalf("sent %d uploads", uploaded)
+	}
+	u.Dispatch(&ui.Event{Kind: ui.FileDrop, Pos: at, Files: []string{file, filepath.Dir(file)}})
+	accept()
+	settle()
+	if strings.Contains(strings.Join(fake.actions(), "\n"), "upload ") {
+		t.Fatal("mixed regular file and folder wrote a partial batch")
+	}
+}
+
 func TestSFTPBrowseChecksAnUnknownServerAndRemembersIt(t *testing.T) {
 	standaloneBrowse(t)
 	fake := newFakeSFTP()
@@ -347,5 +421,199 @@ func TestSFTPBrowseChecksAnUnknownServerAndRemembersIt(t *testing.T) {
 	w.sync()
 	if w.sidebar.railBtn["files"].Hidden {
 		t.Fatal("a device that offered SFTP lost its tab")
+	}
+}
+
+func TestSFTPExplorerDropDetachedIsReadOnlyAndDragOutUsesTheFileName(t *testing.T) {
+	fake := newFakeSFTP()
+	var mu sync.Mutex
+	var exports []map[string]any
+	w, u, settle := engineWorkspace(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/explorer-transfer" {
+			fake.serve(w, r)
+			return
+		}
+		if r.Method == http.MethodGet {
+			_ = json.NewEncoder(w).Encode(map[string]any{"state": "finished", "message": "Fixture copy complete"})
+			return
+		}
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		mu.Lock()
+		exports = append(exports, body)
+		mu.Unlock()
+		_ = json.NewEncoder(w).Encode(map[string]any{"id": "fixture-drag", "ok": true})
+	}))
+	likely(w)
+	w.dv.view = &app.ViewInfo{Kind: app.ViewTerminal, ID: "v1"}
+	w.dv.workspace, w.dv.ready = true, true
+	delete(w.files.models, w.current().info.ID)
+	w.dv.views.Owners = map[string]viewOwner{"a": {ViewID: "v1", Revision: 7}}
+	w.noteOwners(json.RawMessage(`{"owners":{"a":{"revision":7}}}`))
+	oldEdit := EditRemoteFile
+	defer func() { EditRemoteFile = oldEdit }()
+	var opened RemoteFile
+	EditRemoteFile = func(_ *app.Shell, file RemoteFile) error { opened = file; return nil }
+	if w.app.Status == nil {
+		w.app.Status = map[string]json.RawMessage{}
+	}
+	w.app.Status["windowSend"] = json.RawMessage("true")
+	w.app.Status["windowSendRemote"] = json.RawMessage("true")
+	hostCalls := 0
+	w.shell.SetExplorerDrag(func() (string, error) { hostCalls++; return "copied", nil })
+	w.sidebar.show("files")
+	settle()
+	f := w.files
+	m := f.current()
+	if m == nil || !m.readOnly || !strings.Contains(f.foot.Text, "Read-only") {
+		t.Fatal("detached SFTP did not explain its read-only state")
+	}
+	for _, b := range f.writeOnly {
+		if !b.Hidden {
+			t.Fatal("detached write button is visible")
+		}
+	}
+	m.selected = "/home/admin/notes9.txt"
+	for _, action := range []string{"upload", "uploadWindows", "download", "paste", "delete", "rename", "new", "newFile", "permissions", "cut"} {
+		f.command(action)
+		if topDialog(u) != nil {
+			t.Fatalf("detached %s opened a mutation dialog", action)
+		}
+	}
+	if _, err := f.request(m, "write-text", map[string]any{"path": m.selected, "content": "fixture"}); err == nil {
+		t.Fatal("accepted a detached SFTP mutation request")
+	}
+	if f.uploadTarget(m, m.folder, m.gen) {
+		t.Fatal("accepted detached upload")
+	}
+	f.command("edit")
+	if opened.Path != m.selected || opened.SessionID != m.id || opened.Create {
+		t.Fatalf("explicit workspace Edit opened the wrong file: %+v", opened)
+	}
+	w.dv.workspace = false
+	if f.allows(m, "edit") {
+		t.Fatal("single-session view offered workspace Edit")
+	}
+	w.dv.workspace = true
+	var row *sftpRow
+	for _, w := range f.list.Children {
+		if r, ok := w.(*sftpRow); ok && r.e.Path == m.selected {
+			row = r
+		}
+	}
+	if row == nil {
+		t.Fatal("fixture file row missing")
+	}
+	u.Layout()
+	b := row.name.Bounds
+	at := ui.Point{X: b.X + 2, Y: b.Y + b.H/2}
+	if u.Ctx.PointerTarget(at) != row.name {
+		t.Fatal("fixture did not hit the actual file name")
+	}
+	u.Dispatch(&ui.Event{Kind: ui.MouseDown, Button: ui.ButtonLeft, Clicks: 1, Pos: at})
+	u.Dispatch(&ui.Event{Kind: ui.MouseMove, Pos: ui.Point{X: at.X + 8, Y: at.Y}})
+	settle()
+	u.Dispatch(&ui.Event{Kind: ui.MouseMove, Pos: ui.Point{X: w.shell.Bounds.Right() + 20, Y: at.Y}})
+	settle()
+	u.Dispatch(&ui.Event{Kind: ui.MouseUp, Button: ui.ButtonLeft, Pos: at})
+	mu.Lock()
+	calls := append([]map[string]any(nil), exports...)
+	mu.Unlock()
+	if hostCalls != 1 || len(calls) < 2 || calls[0]["action"] != "direct" || calls[1]["action"] != "arm" {
+		t.Fatalf("drag-out did not reach copy-only host: calls=%v host=%d", calls, hostCalls)
+	}
+	binding, _ := calls[0]["binding"].(map[string]any)
+	paths, _ := calls[0]["paths"].([]any)
+	if binding["kind"] != "terminal" || binding["sessionId"] != m.id || binding["revision"] != float64(7) || len(paths) != 1 || paths[0] != m.selected {
+		t.Fatalf("drag-out lost ownership or path: %+v", calls[0])
+	}
+	f.open(m, row.e)
+	settle()
+	if !strings.Contains(strings.Join(fake.actions(), "\n"), "preview "+m.selected) || topDialog(u) == nil {
+		t.Fatal("double-click in read-only SFTP did not preview the file")
+	}
+}
+
+func TestSFTPExplorerDropCompanionFileDialogs(t *testing.T) {
+	fake := newFakeSFTP()
+	var dirs []string
+	var dirMu sync.Mutex
+	w, u, settle := engineWorkspace(t, http.HandlerFunc(func(out http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/transfer/local-files" {
+			var req map[string]string
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req["action"] != "mkdir" {
+				http.Error(out, "unexpected local operation", http.StatusBadRequest)
+				return
+			}
+			dirMu.Lock()
+			dirs = append(dirs, req["path"])
+			dirMu.Unlock()
+			_ = json.NewEncoder(out).Encode(map[string]bool{"ok": true})
+			return
+		}
+		fake.serve(out, r)
+	}))
+	likely(w)
+	w.sidebar.show("files")
+	settle()
+	f := w.files
+	run := func(action, selected, dest string) {
+		t.Helper()
+		f.current().selected = selected
+		f.command(action)
+		d := topDialog(u)
+		if d == nil {
+			t.Fatalf("%s dialog did not open", action)
+		}
+		var path *ui.TextField
+		ui.Walk(d, func(widget ui.Widget) bool {
+			if input, ok := widget.(*ui.TextField); ok {
+				path = input
+			}
+			return true
+		})
+		if path == nil {
+			t.Fatal("missing local path input")
+		}
+		path.SetValue(dest)
+		path.OnEnter()
+		settle()
+		if msg := f.current().err; msg != "" {
+			t.Fatal(msg)
+		}
+	}
+	root := t.TempDir()
+	file := filepath.Join(root, "sample.cfg")
+	run("upload", "", file)
+	run("download", "/home/admin/notes9.txt", file)
+	run("download", "/home/admin/configs", root)
+	sub := localJoin(root, "configs")
+	dirMu.Lock()
+	defer dirMu.Unlock()
+	if len(dirs) != 1 || dirs[0] != sub {
+		t.Fatalf("unexpected local folder requests: %v", dirs)
+	}
+	want := map[string]string{
+		"upload /home/admin/sample.cfg": file,
+		"download /home/admin/notes9.txt": file,
+		"download /home/admin/configs/core.cfg": localJoin(sub, "core.cfg"),
+	}
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	for _, req := range fake.requests {
+		action, _ := req["action"].(string)
+		if action != "upload" && action != "download" {
+			continue
+		}
+		p, _ := req["path"].(string)
+		key := action + " " + p
+		dest, ok := want[key]
+		if !ok || req["localPath"] != dest || req["overwrite"] != false || req["protocol"] != "ssh" || req["sessionId"] != f.current().id {
+			t.Fatalf("unexpected transfer: %v", req)
+		}
+		delete(want, key)
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing expected transfers: %v", want)
 	}
 }
