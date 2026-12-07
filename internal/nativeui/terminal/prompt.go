@@ -238,7 +238,7 @@ func (w *Workspace) rename(s *session) {
 	if w.x == nil {
 		return
 	}
-	name, _ := tabLabels(s.info)
+	name, _ := w.sessionLabels(s)
 	f := ui.NewTextField("Automatic device name / address", nil)
 	f.SetValue(name)
 	var d *ui.Dialog

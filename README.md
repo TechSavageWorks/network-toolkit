@@ -49,7 +49,7 @@ Network Toolkit is for network and systems administrators who want their everyda
 
 ### Connect and transfer
 
-- **Terminal:** connect with SSH, Telnet and supported serial terminals, using saved connections, multiple tabs and macros. Macros run ordered command lists, including multiline Command + Enter steps.
+- **Terminal:** connect with SSH, Telnet and supported serial terminals, using saved connections, multiple tabs and macros. Macros run ordered command lists, including multiline Command + Enter steps. Native and Classic share your terminal context-menu choices.
 - **Password manager:** save usernames with passwords or SSH keys in an encrypted vault, with or without a master password; a strength gauge helps you choose one. Save a device's password before you ever connect to it; its SSH host key is checked on the first connection, and a saved password can also answer a Telnet device's login prompts. Each approval prompt can be turned off in Password manager.
 - **File Transfer:** browse, transfer and host files over SFTP, FTP/FTPS and TFTP from one page.
 
@@ -57,6 +57,7 @@ Network Toolkit is for network and systems administrators who want their everyda
 <summary><b>More about the Terminal</b></summary>
 
 - Native terminal highlights the row under the pointer. Click a highlighted address, interface or status value to copy it. A brief Copied notice appears in the pane where the copy succeeded.
+- Terminal tabs show a recognized device name above its address. Names you set in Saved or Recent take priority. The name follows the session across reconnects and separate windows.
 - Switch prompts use the full terminal area from the moment you connect or reconnect, including in split panes.
 - The SFTP tab appears for recognized file servers or devices that have successfully offered SFTP. Use Browse SFTP to check an unknown SSH device when needed; connecting never starts that check automatically.
 - Password authentication can reuse a saved password for a standard SSH login-password challenge, including ESXi; MFA and password changes still ask you.

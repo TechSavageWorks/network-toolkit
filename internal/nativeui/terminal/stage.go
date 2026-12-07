@@ -39,7 +39,7 @@ func (w *Workspace) newTabs() *ui.TabStrip {
 		out := make([]ui.StripTab, 0, len(w.order))
 		for _, id := range w.order {
 			s := w.sessions[id]
-			name, sub := tabLabels(s.info)
+			name, sub := w.sessionLabels(s)
 			it := ui.StripTab{Name: name, Sub: sub, Badges: []string{ProtocolLabel(s.info.Type)}, Alert: s.info.Prompt != nil, Tip: name + "\n" + StatusLabel(s.info.State)}
 			if s.info.Elevated {
 				it.Badges = append(it.Badges, "Admin")

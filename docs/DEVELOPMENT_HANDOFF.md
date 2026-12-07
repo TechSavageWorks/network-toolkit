@@ -24,6 +24,8 @@ For Claude Code, ChatGPT/Codex and other development tools. Read AGENTS.md and t
 
 **Current work and next steps.** The PR or issue checkpoint is the live record; historical release sections below are snapshots.
 
+- [PR 323](https://github.com/TechSavageWorks/network-toolkit/pull/323) brings Native tab and pane labels in line with Classic. Saved and Recent names take priority, then a trusted prompt name, then the endpoint. A returned window hands the learned name back to its owner. Long tab labels expand to the Classic maximum. Paired full fixtures capture normal, split and detached workspaces in both themes.
+
 - [PR 309](https://github.com/TechSavageWorks/network-toolkit/pull/309), claude/project-thread-snkwxy: native window size, position and maximize state. Integrated current main; candidate 1.21.135 also adds quick placement-file coverage and fails real-window startup errors. Previous integration Windows checks passed. Next: exact revised-head quick checks, merge if version 135 remains unused, then verify signed release.
 - [PR 312](https://github.com/TechSavageWorks/network-toolkit/pull/312) merged as 1.21.137 and supplies the SFTP availability baseline for PR 319.
 - [PR 314](https://github.com/TechSavageWorks/network-toolkit/pull/314), claude/project-thread-sclnmy: native cards, notices and layout spacing matching Classic. Its old 1.21.134 number is used. Next: merge current main, review both themes and relevant layouts, assign an unused version, complete draft review and release after checks.
