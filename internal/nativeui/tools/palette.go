@@ -91,7 +91,7 @@ func (e *env) paletteCatalog() []app.Command {
 				kw = "local network adapters ipconfig routes arp connections wifi hosts file"
 			}
 			listed[strings.ToLower(it.Name)] = true
-			out = append(out, app.Command{Label: it.Name, Group: orText(paletteGroups[id], "Tools"), Keywords: kw, Run: func() { e.shell.Show(id) }})
+			out = append(out, app.Command{Label: it.Name, Group: orText(paletteGroups[id], "Tools"), Keywords: kw, Run: func() { e.shell.OpenNavigation(id) }})
 		}
 	}
 	for _, a := range paletteAliases {
@@ -100,9 +100,6 @@ func (e *env) paletteCatalog() []app.Command {
 			continue
 		}
 		out = append(out, app.Command{Label: a[1], Group: orText(paletteGroups[a[0]], "Tools"), Keywords: a[2] + " " + strings.ToLower(a[3]), Run: func() {
-			if a[0] == "sftp" {
-				e.app.State.Set("fileTransferProtocol", "sftp")
-			}
 			e.navigate(a[0])
 		}})
 	}

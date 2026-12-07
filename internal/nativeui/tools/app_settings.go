@@ -268,6 +268,7 @@ func (s *settingsDialog) selectSection(name string) {
 	s.active = key
 	for k, sec := range s.sections {
 		sec.Hidden = k != key
+		sec.StyleFn = nil
 		sec.Style.Padding, sec.Style.Border = ui.Insets{}, ui.Transparent
 	}
 	for k, b := range s.buttons {
@@ -297,9 +298,7 @@ func sectionText(w ui.Widget) string {
 			b.WriteString(v.Text + " ")
 		case *ui.Select:
 			for _, o := range v.Options {
-				if o.Value == v.Value {
-					b.WriteString(o.Text + " ")
-				}
+				b.WriteString(o.Text + " ")
 			}
 		case *noticeW:
 			b.WriteString(v.label.Text + " ")

@@ -384,13 +384,18 @@ func (b *navButton) active() bool {
 }
 
 func (b *navButton) open() {
-	id := b.item.ID
+	b.shell.OpenNavigation(b.item.ID)
+}
+
+// OpenNavigation follows the same saved destination for sidebar and
+// command-palette entries representing a group of tools.
+func (s *Shell) OpenNavigation(id string) {
 	if fn := navOpen[id]; fn != nil {
-		if p := fn(); p != "" {
+		if p := fn(s); p != "" {
 			id = p
 		}
 	}
-	b.shell.Show(id)
+	s.Show(id)
 }
 
 func (b *navButton) Measure(*nativeui.Ctx, nativeui.Size) nativeui.Size {

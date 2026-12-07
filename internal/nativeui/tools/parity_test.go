@@ -131,6 +131,14 @@ func paritySpecs(t *testing.T) []paritySpec {
 				}
 			}},
 	)
+	hosts := parityRoutes()
+	hosts["/api/local-tools/hosts"] = hostsRoutes()["/api/local-tools/hosts"]
+	specs = append(specs,
+		paritySpec{Name: "navigation-hosts", Page: "local", Routes: hosts,
+			native: func(h *harness, e *env) { resetHosts(); clickHostsTab(h) }},
+		paritySpec{Name: "settings-search-choice", Page: "overview", Routes: parityRoutes(),
+			native: searchClockFormat, cleanup: func() { openSettings.dlg.Close() }},
+	)
 	return specs
 }
 

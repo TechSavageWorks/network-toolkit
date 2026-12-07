@@ -62,6 +62,17 @@ async function shoot(browser, spec, theme) {
     try { await page.evaluate(js => eval(js), spec.classic); } catch (e) { console.log(spec.name, 'action failed:', e.message); }
     await page.waitForTimeout(900);
   }
+  if (spec.name === 'navigation-hosts') {
+    await page.getByRole('tab', {name: 'Hosts file', exact: true}).click();
+    await page.getByRole('button', {name: 'Review and save', exact: true}).waitFor({state: 'visible'});
+  }
+  if (spec.name === 'settings-search-choice') {
+    await page.evaluate(() => appSettings());
+    await page.locator('#uxSettingsSearch').fill('24-hour (15:30)');
+    await page.locator('[data-settings-panel="appearance"]').waitFor({state: 'visible'});
+    const visible = await page.locator('[data-settings-panel]:visible').count();
+    if (visible !== 1) throw new Error('24-hour choice should match only Appearance');
+  }
   await page.screenshot({path: path.join(out, spec.name + '-' + theme + '.png')});
   await context.close();
 }

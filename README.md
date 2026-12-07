@@ -219,7 +219,7 @@ Use scanning, configuration, capture and connection features only on networks an
 
 Use **Check for updates** to check manually; automatic checks run while enabled. Beta updates are available only after opting in to the beta channel. Downloading and installing an update requires explicit approval, and packages are verified against `SHA256SUMS` before installation. Your saved profiles, settings and credential vault are kept. An update does not run Setup: if an older Setup offered the Text Editor for only some file types, **App settings → Updates** offers to run this version's Setup once ([details](docs/guide/settings-and-updates.md#updates)).
 
-Open **App settings** to search General, Appearance, Terminal, Editor, Graphs, Transfers, Network, Updates and Confirmations. On small or low-resolution displays the window scales down automatically; choose your own **Interface size** (50% to 125%) under **App settings → General**. Diagnostic results stay in the current session until you export them. See the [change history](CHANGELOG.md) for what each release changed.
+Open **App settings** to search General, Appearance, Terminal, Editor, Graphs, Transfers, Network, Updates and Confirmations. Settings search includes available choices, such as 24-hour time. Command search opens the Hosts file editor or a specific file transfer protocol. On small or low-resolution displays the window scales down automatically; choose your own **Interface size** (50% to 125%) under **App settings → General**. Diagnostic results stay in the current session until you export them. See the [change history](CHANGELOG.md) for what each release changed.
 
 | What | Where |
 | --- | --- |
