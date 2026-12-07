@@ -26,6 +26,8 @@ type explorerWindowFixture struct {
 	Username, Password, Fingerprint         string
 	Filename, Trace, Finished               string
 	Port                                    int
+	Cue                                     bool
+	Evidence                                string
 }
 
 func readExplorerWindowFixture(t *testing.T) explorerWindowFixture {
@@ -257,6 +259,9 @@ func TestHostedTransferWindowToExplorer(t *testing.T) {
 					"-DestinationDirectory", filepath.Dir(f.Destination), "-ExpectedPath", f.Destination,
 					"-TraceDirectory", f.Trace, "-FinishedFile", f.Finished, "-FromX", number(at.X), "-FromY", number(at.Y),
 					"-FromWidth", number(shell.Bounds.W), "-FromHeight", number(shell.Bounds.H)}
+				if f.Cue {
+					args = append(args, "-Mode", "CancelBefore", "-CueDirectory", f.Evidence)
+				}
 				go func() {
 					log, err := exec.CommandContext(ctx, "powershell.exe", args...).CombinedOutput()
 					if err != nil {

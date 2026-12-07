@@ -7,6 +7,12 @@ const fields=['uid','id','path','source','content','original','saved','dirty','u
 function snapshot(){const host=document.querySelector('[data-ed-text]'),rows=[...document.querySelectorAll('[data-rb-rows="remote"] [data-rb-item]')];return {documents:[...ed().documents.values()].map(d=>Object.fromEntries(fields.map(k=>[k,d[k]]))),active:ed().active?.uid||'',window:win().state,startup:globalThis.__networkToolkitStartupState,nativeCapability:/^[a-f0-9]{64}$/.test(globalThis.__networkToolkitNativeSession||''),location:location.pathname,geometry:{width:innerWidth,height:innerHeight,editor:host?rect(host):null,tabs:rows.filter(r=>r.getClientRects().length).map(r=>({uid:r.dataset.rbItem,...rect(r.querySelector('td')||r)}))},errors:[...errors],sourceHit:lastSourceHit};}
 async function execute(c){
  if(c.action==='snapshot')return snapshot();
+ if(c.action==='verify-cue-cleared'){
+  await wait(()=>!document.querySelector('.terminal-tab-drag-indicator'),'copy cue and source notice cleared after cancellation');
+  const row=document.querySelector('[data-rb-item="/one.txt"]');
+  if(!row?.classList.contains('selected')&&!row?.classList.contains('is-selected')&&row?.getAttribute('aria-selected')!=='true')throw Error('Source selection was not retained');
+  return execute({action:'verify-dirty'});
+ }
  if(c.action==='setup-sftp'){
   if(!ed().documents.size)await ed().newDocument();const d=ed().active,ta=document.querySelector('[data-ed-text]');ta.value='SYNTHETIC DIRTY SFTP121 '+(win().state.self?'CHILD':'MAIN');ta.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:ta.value}));ta.value+='\nSECOND EDIT';ta.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:'\nSECOND EDIT'}));ta.setSelectionRange(2,12);d.view={...(d.view||{}),start:2,end:12};original={doc:d,content:d.content,undo:JSON.stringify(d.undo)};
   const host=document.querySelector('[data-ed-files-sidebar]');if(host.hidden)document.querySelector('[data-editor-files-reopen]').click();NetworkToolkitEditorFiles.selectPanel('connections');

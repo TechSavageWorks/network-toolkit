@@ -34,6 +34,8 @@ type explorerOut struct {
 	released  bool
 	id        string
 	err       error
+	// Presentation only: separate from pointer capture and Windows feedback.
+	notice    func() func()
 }
 
 func (d *explorerOut) move(at ui.Point) {
@@ -96,7 +98,12 @@ func (d *explorerOut) handoff() {
 	}
 	d.waiting = false
 	id := d.id
+	clear := func() {}
+	if d.notice != nil {
+		clear = d.notice()
+	}
 	d.shell.DragToExplorer(id, func(outcome string, err error) {
+		clear()
 		if err != nil {
 			d.fail(err.Error())
 			d.discard()

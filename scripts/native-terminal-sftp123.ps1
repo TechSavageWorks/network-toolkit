@@ -7,6 +7,7 @@ param(
  [double]$FromX,[double]$FromY,
  [double]$FromWidth,[double]$FromHeight,
  [switch]$NativeTransfer,
+ [string]$CueDirectory='',
  [ValidateSet('Arrange','Copy','CancelBefore','CancelDuring','BaselineSaveDialog')][string]$Mode='Copy',
  [ValidateSet('Fast','Normal','Slow')][string]$Speed='Normal'
 )
@@ -103,9 +104,18 @@ if($Mode -ne 'BaselineSaveDialog' -and !$TraceDirectory){throw 'Native copy gest
 if($NativeTransfer){
  # Move the synthetic window as a whole so that both the remote row and a
  # strip of the actual Explorer Items View remain exposed on a 1024px runner.
- if(![SFTPDirectInput]::SetWindowPos($owner,[IntPtr]::Zero,($work.Left-100),$work.Top,0,0,0x0041)){throw 'Cannot position the Native fixture'}
+ $left=if($CueDirectory){$work.Left}else{$work.Left-100}
+ if(![SFTPDirectInput]::SetWindowPos($owner,[IntPtr]::Zero,$left,$work.Top,0,0,0x0041)){throw 'Cannot position the Native fixture'}
 }
 $source=Client-Point $owner $FromX $FromY $FromWidth $FromHeight
+function Capture-Cue([string]$phase,[bool]$held){
+ if(!$CueDirectory){return}
+ $args=@('-NoProfile','-NonInteractive','-File',(Join-Path $PSScriptRoot 'native-file-cue-capture.ps1'),'-OwnerProcessID',$OwnerProcessID,'-ExecutablePath',$ExecutablePath,'-WindowClass',$fixtureClass,'-OutputFile',(Join-Path $CueDirectory ($phase+'.png')))
+ if($held){$args+='-Held'}
+ $capture=& powershell.exe @args
+ if($LASTEXITCODE -ne 0){throw ('Cue capture failed: '+$phase)}
+ $capture | Set-Content -LiteralPath (Join-Path $CueDirectory ($phase+'.json')) -Encoding UTF8
+}
 $timeline=New-Object System.Collections.Generic.List[object]
 function Mark-Input([string]$kind){$timeline.Add(@{kind=$kind;tickMS=[SFTPDirectInput]::GetTickCount64()})}
 $timing=@{press=150;threshold=200;steps=28;step=25;dwell=500}
@@ -217,10 +227,23 @@ try{
  try{
   Start-Sleep -Milliseconds $timing.press
   Mark-Input 'threshold-before';[void][SFTPDirectInput]::SetCursorPos($source.X+10,$source.Y+2);Mark-Input 'threshold-after';Start-Sleep -Milliseconds $timing.threshold
+  Capture-Cue 'held-inside-first' $true
+  if($CueDirectory){[void][SFTPDirectInput]::SetCursorPos($source.X+40,$source.Y+22);Start-Sleep -Milliseconds 200;Capture-Cue 'held-inside-moved' $true}
   Mark-Input 'travel-start'
   for($i=1;$i -le $timing.steps;$i++){[void][SFTPDirectInput]::SetCursorPos([int]($source.X+($to.X-$source.X)*$i/$timing.steps),[int]($source.Y+($to.Y-$source.Y)*$i/$timing.steps));Mark-Input ('move-'+$i);Start-Sleep -Milliseconds $timing.step;Check-OwnedDialogs}
   Mark-Input 'target-arrival';Start-Sleep -Milliseconds $timing.dwell
   if($Mode -ne 'BaselineSaveDialog'){Wait-NativeDropAccepted $to.X $to.Y}
+  Capture-Cue 'held-ole-copy' $true
+  if($CueDirectory){
+   # The source title bar has no file-drop receiver. OLE, not our notice,
+   # must switch to no-drop, then back to Explorer's Copy feedback.
+   [void][SFTPDirectInput]::SetCursorPos([int](($ownerBounds.Left+$ownerBounds.Right)/2),($ownerBounds.Top+10))
+   $until=[DateTime]::UtcNow.AddSeconds(5)
+   do{Start-Sleep -Milliseconds 30;Read-NativeDrag}while($drag.effect -ne 0 -and [DateTime]::UtcNow -lt $until)
+   if($drag.effect -ne 0){throw 'Windows did not report no-drop over the source title bar'}
+   Capture-Cue 'held-ole-no-drop' $true
+   [void][SFTPDirectInput]::SetCursorPos($to.X,$to.Y);Wait-NativeDropAccepted $to.X $to.Y
+  }
   if($Mode -eq 'CancelBefore'){Mark-Input 'escape-before';[SFTPDirectInput]::keybd_event(27,0,0,[UIntPtr]::Zero);Start-Sleep -Milliseconds 150;[SFTPDirectInput]::keybd_event(27,0,2,[UIntPtr]::Zero)}
  }finally{Mark-Input 'release-before';[SFTPDirectInput]::mouse_event(4,0,0,0,[UIntPtr]::Zero);Mark-Input 'release-after'}
  Check-OwnedDialogs
@@ -239,6 +262,7 @@ try{
  $until=[DateTime]::UtcNow.AddSeconds(25);while(!(Test-Path -LiteralPath $FinishedFile) -and [DateTime]::UtcNow -lt $until){Check-OwnedDialogs;Start-Sleep -Milliseconds 50}
  if(!(Test-Path -LiteralPath $FinishedFile)){throw 'Native copy gesture never sent its authenticated terminal finish'}
  Mark-Input 'finish-marker-observed'
+ if($CueDirectory){Start-Sleep -Milliseconds 400;Capture-Cue 'after-cancel' $false}
  if($Mode -eq 'Copy'){
   # The marker holds the native outcome. Only 'copied' can publish a file; say
   # so at once instead of waiting for a destination that cannot arrive.

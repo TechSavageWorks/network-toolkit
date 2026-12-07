@@ -2,6 +2,12 @@
 
 Tracker #368. This is separate from #370 (external Windows file drop, including OLE hover) and #372 (Search). Private reference screenshots and real files are not stored here.
 
+## Outbound continuation (unreleased; hosted evidence pending)
+
+The source notice now starts at Native file-row handoff and remains independently painted through Windows capture release and the nested OLE loop. It clears on every host outcome, including cancellation, failed admission and error. It does not set a cursor, create an overlay/hit target, or authorize a destination. Windows retains Copy/no-drop feedback and destination collision handling. The notice uses Classic's existing direct-copy message.
+
+`file-drag-cues` in the existing hosted parity workflow captures both source windows while the button is held, the actual Windows cursor separately over Copy and no-drop targets, and the source after Escape. Its Classic route is the real Editor Files page with retained loopback SFTP; its Native outbound route is the real File Transfer window with loopback SFTP. These outbound routes are deliberately identified separately from the pending paired Native Editor Files physical gesture. Unit/widget evidence is not pixel evidence. Tests and captures for this checkpoint have not yet run.
+
 ## Classic reference and paired checks
 
 - Classic WebView2: `web/assets/remote-drag.js` `begin` and `valid` accept the plain trusted file-row gesture from the live selection; `move` waits for motion, registers only metadata, and `draw` follows the cursor with a passive “Copy files · Drop into editor or folder · Esc cancels” cue. `up` and Escape remove it before dispatch and discard an unarmed registration. The row stays selected.

@@ -125,6 +125,7 @@ type UI struct {
 	fileDrag   bool
 	fileDragAt Point
 	copyHint   copyDragHint
+	explorerNotice *explorerCopyNotice
 
 	focus      Widget
 	hover      Widget
@@ -211,6 +212,7 @@ func (u *UI) Paint(c Canvas) {
 	}
 	u.paintFileDrop(c, win)
 	u.paintCopyDragHint(c, win)
+	u.paintExplorerCopyNotice(c, win)
 	if u.tooltip != "" {
 		paintTooltip(x, c, u.tooltip, u.tooltipAt, win)
 	}

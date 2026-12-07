@@ -22,6 +22,11 @@ import (
 func TestExplorerToNativeSFTP(t *testing.T) { exerciseNativeExplorerTransfer(t, false) }
 func TestNativeSFTPToExplorer(t *testing.T) { exerciseNativeExplorerTransfer(t, true) }
 
+func TestNativeSFTPDragCueCancellationWindows(t *testing.T) {
+	t.Setenv("NTK_NATIVE_CUE_CANCEL", "1")
+	exerciseNativeExplorerTransfer(t, true)
+}
+
 func exerciseNativeExplorerTransfer(t *testing.T, outgoing bool) {
 	driver := os.Getenv("NTK_NATIVE_TRANSFER_TEST_EXE")
 	if driver == "" {
@@ -36,6 +41,12 @@ func exerciseNativeExplorerTransfer(t *testing.T, outgoing bool) {
 		source, destination = destination, source
 	}
 	control := t.TempDir()
+	cue := os.Getenv("NTK_NATIVE_CUE_CANCEL") == "1"
+	evidence := ""
+	if cue {
+		evidence = filepath.Join(os.Getenv("TOOLKIT_NATIVE_TEST_OUTPUT"), "native-outbound")
+		if err := os.MkdirAll(evidence, 0700); err != nil { t.Fatal(err) }
+	}
 	finish := filepath.Join(control, "finished")
 	if err := os.WriteFile(source, want, 0600); err != nil {
 		t.Fatal(err)
@@ -79,6 +90,7 @@ func exerciseNativeExplorerTransfer(t *testing.T, outgoing bool) {
 		t.Fatal(err)
 	}
 	args := map[string]any{"URL": srv.URL, "Token": token, "Source": dir, "Destination": destination, "Filename": name, "Trace": control, "Finished": finish,
+		"Cue": cue, "Evidence": evidence,
 		"Script": script, "Port": f.credentials["port"], "Username": f.credentials["username"], "Password": f.credentials["password"], "Fingerprint": f.credentials["fingerprint"]}
 	config, err := json.Marshal(args)
 	if err != nil {
@@ -110,6 +122,16 @@ func exerciseNativeExplorerTransfer(t *testing.T, outgoing bool) {
 			}
 		}
 		t.Fatalf("native fixture: %v\n%s", err, log)
+	}
+	if cue {
+		entries, err := os.ReadDir(dir)
+		if err != nil || len(entries) != 0 { t.Fatalf("cancelled destination is not empty: %v", err) }
+		original, err := os.ReadFile(source)
+		if err != nil || !bytes.Equal(original, want) { t.Fatal("cancel changed the original") }
+		if raw, err := os.ReadFile(finish+".input.json"); err == nil {
+			if err := os.WriteFile(filepath.Join(evidence, "input.json"), raw, 0600); err != nil { t.Fatal(err) }
+		} else { t.Fatal(err) }
+		return
 	}
 	got, err := os.ReadFile(destination)
 	if err != nil || !bytes.Equal(got, want) {

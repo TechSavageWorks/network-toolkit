@@ -1,5 +1,7 @@
 ## Native Editor Files drag cue (#373, draft)
 
+Codex has taken the sole writer role for #373. Both quick gates passed on `10fdfe0b227c8cbf5d04df1305bea19daa746401`; those runs do not prove held Windows pixels. No separate outbound-cue branch/draft was present at takeover. The next checkpoint adds an independent source-side notice through OLE and a hosted Windows capture/cancel comparison with Classic. The new evidence is pending; keep #368 open. No release version is reserved. The live **Resume here** section of #373 records exact checks and the next action.
+
 The in-app copy gesture uses Classic as the visual reference: with the same file row held and moving over the document, compare when the cue appears, follows the pointer, and clears on Escape or drop, while the source stays selected. Transfer success alone does not verify visual parity. This branch starts from the published Stable 1.21.156 tree, preserves its startup and no-overwrite safeguards, and does not include the separate desktop/outbound work. Hosted Windows gates and physical Win32 visual checks are distinct; see [the scoped audit](releases/NATIVE_IN_APP_FILE_CUE_AUDIT.md).
 
 ## Classic is the temporary Toolkit startup default
