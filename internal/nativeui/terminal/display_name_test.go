@@ -223,8 +223,11 @@ func TestNativePaintsClassicTerminalLabels(t *testing.T) {
 				w.setLayout(Layout{Kind: mode, ColumnRatio: .5, RowRatio: .5})
 			}
 			if mode == "detached" {
-				w.dv.view = &app.ViewInfo{}
-				w.dv.workspace = true
+				w.dv.view = &app.ViewInfo{ID: "synthetic-label-workspace"}
+				w.dv.workspace, w.dv.ready = true, true
+				for _, info := range infos {
+					w.setOwner(info.ID, viewOwner{ViewID: w.dv.view.ID, Revision: 1})
+				}
 				w.applyViewMode()
 			}
 			u.Layout()
