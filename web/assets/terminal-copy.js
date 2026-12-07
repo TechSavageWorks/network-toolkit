@@ -194,15 +194,21 @@
       hint.classList.remove('visible');
       rowHighlight.classList.remove('visible');
       hover = null;
-      root.removeAttribute('title');
       lineButton.disabled = false;
       tokenButton.hidden = true;
     }
-    function show(row, column, token, fromKeyboard) {
+    function positionHint(pointer, g) {
+      if (!pointer) return;
+      const left = pointer.clientX - g.parent.left;
+      const top = pointer.clientY - g.parent.top;
+      hint.style.left = Math.max(g.rect.left - g.parent.left + 2, Math.min(left + 14, g.rect.right - g.parent.left - hint.offsetWidth - 2)) + 'px';
+      hint.style.top = Math.max(g.rect.top - g.parent.top + 2, top + 12 + 17 <= g.rect.bottom - g.parent.top ? top + 12 : top - 21) + 'px';
+    }
+    function show(row, column, token, fromKeyboard, pointer) {
       if (!allowed() || !visible()) { resetVisual(); return; }
       const g = geometry(), buffer = term.buffer.active;
       if (row < buffer.viewportY || row >= buffer.viewportY + term.rows) { resetVisual(); return; }
-      hover = { row, column, token, revision: controller.revision, line: snapshot(row), value: token ? snapshot(row, token) : null };
+      hover = { row, column, token, pointer, revision: controller.revision, line: snapshot(row), value: token ? snapshot(row, token) : null };
       const y = (row - buffer.viewportY) * g.height + g.rect.top - g.parent.top;
       overlay.style.top = Math.max(g.rect.top - g.parent.top, Math.min(g.rect.bottom - g.parent.top - 24, y)) + 'px';
       overlay.style.left = Math.max(0, g.rect.left - g.parent.left + 2) + 'px';
@@ -226,10 +232,8 @@
       root.classList.toggle('nt-terminal-copy-token-hover', clickable && !fromKeyboard);
       hint.classList.toggle('visible', clickable && !fromKeyboard);
       if (clickable && !fromKeyboard) {
-        root.title = 'Click to copy ' + (LABELS[token.kind] || 'value') + '. Use the terminal context menu to copy a whole line.';
-        hint.textContent = 'Click to copy ' + (LABELS[token.kind] || 'value');
-        hint.style.left = Math.max(g.rect.left - g.parent.left + 2, Math.min(g.rect.width - 170, (column + 1) * g.width + g.rect.left - g.parent.left)) + 'px';
-        hint.style.top = Math.max(g.rect.top - g.parent.top, Math.min(g.rect.bottom - g.parent.top - 22, y + g.height + 2)) + 'px';
+        hint.textContent = 'Copy';
+        positionHint(pointer, g);
       }
     }
     function invalidate(preserveUnchanged) {
@@ -237,7 +241,7 @@
       const focused = overlay.contains(document.activeElement);
       const previous = hover;
       if (preserveUnchanged === true && previous?.line && valid(entry, previous.line) && allowed()) {
-        show(previous.row, previous.column, previous.token, keyboard);
+        show(previous.row, previous.column, previous.token, keyboard, previous.pointer);
         return;
       }
       resetVisual();
@@ -281,7 +285,8 @@
         // Native xterm selection owns the drag; no clipboard action follows.
         endGesture(false);
       }
-      if (controlTarget(event) || event.buttons) return;
+      if (controlTarget(event)) return;
+      if (event.buttons) { pendingPoint = null; resetVisual(); return; }
       if (global.NetworkToolkitTerminalInput?.contains(entry,event)) { resetVisual(); return; }
       pendingPoint = { clientX: event.clientX, clientY: event.clientY };
       if (hoverFrame !== null) return;
@@ -290,12 +295,16 @@
         if (!pendingPoint || controller.disposed || keyboard) return;
         const location = point(pendingPoint);
         if (!location) { resetVisual(); return; }
-        if (hover?.revision === controller.revision && hover.row === location.row && hover.column === location.column) return;
+        if (hover?.revision === controller.revision && hover.row === location.row && hover.column === location.column) {
+          hover.pointer = pendingPoint;
+          if (hint.classList.contains('visible')) positionHint(pendingPoint, geometry());
+          return;
+        }
         const token = tokenAt(location.column, location.row);
-        show(location.row, location.column, token, false);
+        show(location.row, location.column, token, false, pendingPoint);
       });
     }, true);
-    listen(root, 'pointerleave', () => { if (!overlay.contains(document.activeElement)) { keyboard = false; resetVisual(); } });
+    listen(root, 'pointerleave', () => { pendingPoint = null; if (!overlay.contains(document.activeElement)) { keyboard = false; resetVisual(); } });
     listen(root, 'pointerdown', event => {
       if (controlTarget(event)) { stop(event); return; }
       keyboard = false;
