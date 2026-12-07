@@ -84,3 +84,40 @@ func TestSettingsCategoryAfterSearchingChoices(t *testing.T) {
 		t.Fatal("selecting a settings category retained search styling or text")
 	}
 }
+
+func TestGroupedNavigationUsesCurrentWindow(t *testing.T) {
+	first := newHarness(t, fakeEngine(t, overviewRoutes()))
+	second := newHarness(t, fakeEngine(t, overviewRoutes()))
+	for _, h := range []*harness{first, second} {
+		h.shell.Show("overview")
+		h.pump(func() bool { h.painted(); return envOf(h.shell).app.State.Loaded() })
+	}
+	envOf(first.shell).app.State.Set("targetTest", "dns")
+	envOf(second.shell).app.State.Set("targetTest", "trace")
+	for _, item := range []struct {
+		window *harness
+		page   string
+	}{{first, "dns"}, {second, "trace"}} {
+		item.window.shell.OpenNavigation("ping")
+		if got := item.window.shell.Active; got != item.page {
+			t.Fatalf("group opened %q, want current window's %q", got, item.page)
+		}
+	}
+}
+
+func TestSettingsClockSearchAtSupportedWindowSizes(t *testing.T) {
+	for _, size := range []ui.Size{{W: 960, H: 600}, {W: 1920, H: 1080}} {
+		h := newHarness(t, fakeEngine(t, settingsRoutes()))
+		h.ui.Resize(size)
+		h.shell.Show("overview")
+		h.painted()
+		searchClockFormat(h, envOf(h.shell))
+		h.ui.Layout()
+		field := openSettings.search.Bounds
+		openSettings.dlg.Close()
+		if field.W <= 0 || field.H <= 0 || field.X < 0 || field.Y < 0 ||
+			field.X+field.W > size.W || field.Y+field.H > size.H {
+			t.Fatalf("settings search bounds %+v at %+v", field, size)
+		}
+	}
+}

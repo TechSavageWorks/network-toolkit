@@ -68,7 +68,15 @@ async function shoot(browser, spec, theme) {
   }
   if (spec.name === 'settings-search-choice') {
     await page.evaluate(() => appSettings());
-    await page.locator('#uxSettingsSearch').fill('24-hour (15:30)');
+    for (const [width, height] of [[960, 600], [1920, 1080], [1280, 800]]) {
+      await page.setViewportSize({width, height});
+      const input = page.locator('#uxSettingsSearch');
+      await input.fill('24-hour (15:30)');
+      const bounds = await input.boundingBox();
+      if (!bounds || bounds.x < 0 || bounds.y < 0 || bounds.x + bounds.width > width || bounds.y + bounds.height > height) {
+        throw new Error('Settings search field is outside the ' + width + 'x' + height + ' window');
+      }
+    }
     await page.locator('[data-settings-panel="appearance"]').waitFor({state: 'visible'});
     const visible = await page.locator('[data-settings-panel]:visible').count();
     if (visible !== 1) throw new Error('24-hour choice should match only Appearance');
