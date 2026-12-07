@@ -142,13 +142,19 @@ let browser,page;
   await checkPrompt(recovered,'reconnect after a connection error');
   // Reconnect all does not activate each entry. A serial connection in the
   // other active pane keeps its controls while this SSH pane reconnects.
-  Object.assign(sessions.find(s=>s.id===second.id),{type:'serial',serialPort:'COM4'});
+  // Admit a distinct serial session through the same feed as an attached device.
+  // An SSH session cannot change transport while an earlier poll is in flight.
+  const serial={id:'fixture-serial',type:'serial',serialPort:'COM4',serialWidth:'fit',state:'connected',label:'Console'};
+  sessions.push(serial);
   sessions.find(s=>s.id===third.id).state='closed';
-  await page.evaluate(({active,id})=>{const a=terminalSessions.get(active);a.info.type='serial';a.info.serialPort='COM4';a.config.type='serial';a.config.serialWidth='fit';selectTerminal(active);const e=terminalSessions.get(id);e.info.state='closed';renderTerminalChrome();},{active:second.id,id:third.id});
+  await page.waitForFunction(({active,id})=>terminalSessions.has(active)&&terminalSessions.get(id)?.info.state==='closed',{active:serial.id,id:third.id});
+  await page.evaluate(id=>assignTerminalPane(1,id),serial.id);
+  await page.locator('#terminalSerialControls').waitFor({state:'visible'});
+  await settled();
   await page.evaluate(id=>reconnectTerminal(terminalSessions.get(id)),third.id);
   const inactive=requests.at(-1);assert.deepEqual(inactive.early,{rows:inactive.rows,cursorRow:inactive.rows});
   await checkPrompt(inactive,'inactive pane reconnect preserves active serial controls');
-  assert.equal(await page.evaluate(()=>currentTerminal().info.id),second.id);
+  assert.equal(await page.evaluate(()=>currentTerminal().info.id),serial.id);
   // File Transfer's saved SSH Edit connection opens the same terminal form
   // without showing Terminal. Submitting Connect must measure its future pane.
   await page.evaluate(()=>{state.transferModes={...state.transferModes,sftp:'client'};navigate('sftp');});
@@ -161,7 +167,7 @@ let browser,page;
   await checkPrompt(requests.at(-1),'new connection from hidden Terminal via File Transfer');
   // An unavailable/hidden target must never become an invalid zero-size PTY.
   assert.equal(await page.evaluate(()=>terminalConnectDimensions({type:'ssh'},{pane:3})),null);
-  assert.equal(await page.locator('.terminal-view').count(),4);
+  assert.equal(await page.locator('.terminal-view').count(),5);
   assert.deepEqual(report.errors,[]);report.passed=true;
   console.log(JSON.stringify(report));
  }catch(error){report.failure=error.stack||String(error);await page.screenshot({path:path.join(out,'terminal-initial-size-failure.png')}).catch(()=>{});throw error;}
