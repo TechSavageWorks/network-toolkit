@@ -150,7 +150,7 @@ func TestContextMenuInSplitAndDetachedWindows(t *testing.T) {
 				u.Resize(size)
 				w.apply(&Batch{Sessions: []SessionInfo{
 					{ID: "a", Label: "switch-core", Host: "switch.test", Type: "ssh", State: "connected"},
-					{ID: "b", Type: "ssh", State: "connected"},
+					{ID: "b", Label: "switch-edge", Host: "edge.test", Type: "ssh", State: "connected"},
 				}, Events: []Event{{Seq: 1, SessionID: "a", Type: "output", Data: []byte("IP 192.0.2.5")}}})
 				if mode == "split" {
 					w.setLayout(Layout{Kind: "columns", ColumnRatio: .5, RowRatio: .5})
