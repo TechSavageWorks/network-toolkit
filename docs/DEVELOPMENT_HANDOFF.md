@@ -2,7 +2,7 @@
 
 The next beta candidate combines Native Editor **Save copy** (#342, PR #356) with the terminal-focus parity fix and shared-settings regression coverage (#327, PR #357). Save copy writes the current snapshot without replacing the open document or clearing its unsaved state. Terminal-focused Ctrl+Shift+P now sends the same input as Classic; the palette remains available when focus is outside the terminal.
 
-**Next:** run the exact combined checks. Keep this branch unversioned beyond its 1.21.149 baseline until that signed release is published. Then update to current main without losing its changes, assign the next unused beta number, and verify the combined signed build. If one fix is independently blocked, do not hold the other. No changes to the stable channel. Standalone document hand-over (#318) and sidebar parity (#332/#335) already shipped and were verified separately.
+**Next:** both quick checks passed on the unversioned integration. Signed 1.21.149 was verified before staging 1.21.150. Verify both exact versioned quick checks and the combined signed build. No changes to the stable channel. Standalone document hand-over (#318) and sidebar parity (#332/#335) already shipped and were verified separately.
 
 ## Interface change restarts Toolkit (#352)
 

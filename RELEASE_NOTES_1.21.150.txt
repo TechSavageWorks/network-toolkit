@@ -1,0 +1,9 @@
+Network Toolkit 1.21.150 Beta 1
+
+What's New
+- In Native Text Editor, choose More > Save copy to save the current contents to another file without changing the open document or clearing unsaved edits.
+- Native and Classic now match when you press Ctrl+Shift+P with the terminal focused.
+
+Additional details
+- Shared settings are covered by a regression test that reopens each interface against the same settings file.
+- This is a beta; the stable update channel is unchanged.
