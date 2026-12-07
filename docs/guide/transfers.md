@@ -4,6 +4,8 @@ Open **File Transfer** in the Transfer group. The buttons at the top choose the 
 
 The connection sidebar (Client) and the server settings sidebar (Server) can be resized, hidden or moved to the other side with ⇄ at the bottom of their icon strip; each protocol keeps its own choice.
 
+In the Native Windows SFTP and FTP/FTPS clients, drop files or folders from Explorer onto the remote file list, or drag a selection between the local and remote lists. Confirm the destination to copy. The writable Terminal SFTP sidebar accepts regular files. Use the full File Transfer client to upload a folder.
+
 ## Choose a protocol
 - **SFTP:** SSH-based file browsing and transfers. It may reuse an already connected and authenticated terminal session where the remote device supports the SFTP subsystem.
 - **FTP/FTPS:** file transfer using FTP, with TLS when FTPS is selected and supported.

@@ -51,7 +51,7 @@ Network Toolkit is for network and systems administrators who want their everyda
 
 - **Terminal:** connect with SSH, Telnet and supported serial terminals, using saved connections, multiple tabs and macros. Macros run ordered command lists, including multiline Command + Enter steps.
 - **Password manager:** save usernames with passwords or SSH keys in an encrypted vault, with or without a master password; a strength gauge helps you choose one. Save a device's password before you ever connect to it; its SSH host key is checked on the first connection, and a saved password can also answer a Telnet device's login prompts. Each approval prompt can be turned off in Password manager.
-- **File Transfer:** browse, transfer and host files over SFTP, FTP/FTPS and TFTP from one page.
+- **File Transfer:** browse, transfer and host files over SFTP, FTP/FTPS and TFTP from one page. In the Native Windows client, drag Explorer items onto the remote file list or drag between the local and remote lists. Review the destination before copying.
 
 <details>
 <summary><b>More about the Terminal</b></summary>
