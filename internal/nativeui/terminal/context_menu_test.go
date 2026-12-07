@@ -201,6 +201,12 @@ func TestContextMenuInSplitAndDetachedWindows(t *testing.T) {
 				if !strings.Contains(h.Clip, "192.0.2.5") {
 					t.Fatalf("context menu lost its originating session: %q", h.Clip)
 				}
+				s.info.Label = ""
+				s.promptDisplayName = "learned-core"
+				items := w.consoleMenuItems(s, copySnapshot{}, copySnapshot{})
+				if !items[0].Header || items[0].Text != "learned-core" {
+					t.Fatalf("menu did not match the learned tab name: %q", items[0].Text)
+				}
 			})
 		}
 	}

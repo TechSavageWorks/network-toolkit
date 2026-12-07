@@ -188,7 +188,7 @@ func (w *Workspace) consoleMenuItems(s *session, row, value copySnapshot) []ui.M
 		"disconnect": {func() { w.disconnect(s) }, !liveNow},
 		"move":       {w.moveWindow, w.detach == nil || w.detach.Disabled},
 	}
-	name, _ := tabLabels(s.info)
+	name, _ := w.sessionLabels(s)
 	items := []ui.MenuItem{{Text: name, Header: true}}
 	group := ""
 	choices := w.contextMenuChoices()

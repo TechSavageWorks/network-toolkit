@@ -204,6 +204,25 @@ jobs:
         env:
           GOTOOLCHAIN: local
         run: go test -mod=vendor ./cmd/network-toolkit -run '^TestTerminalShellExplicitApprovalAndLateCancellation$' -count=1 -timeout=45s -v
+      # Pull requests use the hosted Windows desktop. Keep this focused
+      # startup/ownership check off potentially noninteractive self-hosted runs.
+      - name: Verify editor readiness and acknowledged window transfers
+        if: github.event_name == 'pull_request'
+        env:
+          GOTOOLCHAIN: local
+          NETWORK_TOOLKIT_NATIVE_EDITOR_TEST: '1'
+          NETWORK_TOOLKIT_NATIVE_PERFORMANCE114: '1'
+          NETWORK_TOOLKIT_NATIVE_PERFORMANCE_BYTES: '1048576'
+          TOOLKIT_NATIVE_TEST_OUTPUT: ${{ runner.temp }}/ntk-editor-startup-checks
+        run: go test -mod=vendor ./cmd/network-toolkit -run '^TestNativeEditorTransferInstalledWebView2$' -count=1 -timeout=6m -v
+      - name: Retain editor startup and ownership evidence
+        if: always() && github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: editor-startup-checks
+          path: ${{ runner.temp }}/ntk-editor-startup-checks
+          if-no-files-found: error
+          retention-days: 7
   native-editor128-diagnostic:
     # Full suite: nightly and manual runs only.
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
@@ -314,6 +333,16 @@ jobs:
           TOOLKIT_NATIVE_TIMING_LABEL: 127-focused
           TOOLKIT_NATIVE_TEST_OUTPUT: ${{ runner.temp }}/network-toolkit-native127
         run: go test -mod=vendor ./cmd/network-toolkit -run '^TestNativeTerminalTransferInstalledWebView2$' -count=1 -timeout=6m -v
+      - name: Render the Native prompt-label fixtures beside the Classic captures
+        env:
+          GOTOOLCHAIN: local
+          NTK_PREVIEW_GDI: '1'
+          NTK_PREVIEW: ${{ runner.temp }}/network-toolkit-native127/prompt-labels
+        run: |
+          New-Item -ItemType Directory -Force -Path $env:NTK_PREVIEW | Out-Null
+          go test -mod=vendor ./internal/nativeui/terminal -run '^TestNativePaintsClassicTerminalLabels$' -count=1 -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (@(Get-ChildItem -LiteralPath $env:NTK_PREVIEW -Filter '*.png').Count -ne 6) { throw 'The six native GDI label captures are missing.' }
       - name: Retain native127 terminal acceptance evidence
         uses: actions/upload-artifact@v7
         if: always()
