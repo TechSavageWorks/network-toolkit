@@ -29,18 +29,25 @@ type findTransparency struct {
 // UsePreferences reads the editor's preferences from the app's settings and
 // follows them when another window or app changes them.
 func (e *Editor) UsePreferences(s PrefStore) {
+	e.useEditorPreferences(s)
+	e.sidebar.store = s
+	e.readFilesPreferences()
+	s.Subscribe(filesPrefKey, e.readFilesPreferences)
+}
+
+// Detached editor windows share editing preferences and keep their sidebar
+// layout in the window, like Classic's ntk.editor.files session storage.
+func (e *Editor) useEditorPreferences(s PrefStore) {
 	e.prefs = s
 	e.readPreferences()
 	s.Subscribe(prefKey, e.readPreferences)
-	e.readFilesPreferences()
-	s.Subscribe(filesPrefKey, e.readFilesPreferences)
 }
 
 // readFilesPreferences applies editorFilesPreferences (the sidebar).
 func (e *Editor) readFilesPreferences() {
 	e.reading = true
 	defer func() { e.reading = false }()
-	e.sidebar.readFiles(e.prefs.Raw(filesPrefKey))
+	e.sidebar.readFiles(e.sidebar.store.Raw(filesPrefKey))
 	e.placeWorkspace()
 	e.relayout()
 }
@@ -134,6 +141,7 @@ func (e *Editor) readPreferences() {
 		v.FontSize, v.maxWidth = float64(font), 0
 	}
 	e.palette.Value = e.paletteName
+	e.syncColorPanel()
 	labels := b.ToolbarLabels != nil && *b.ToolbarLabels == "text"
 	if labels != e.labels {
 		e.setLabels(labels)
@@ -200,7 +208,8 @@ func (e *Editor) setSidebarPanel(name string, on bool) {
 	s := e.sidebar
 	s.shown[name] = on
 	if on {
-		s.prefs.Panel, s.prefs.Collapsed = name, false
+		s.prefs.Panel = name
+		s.setOpen(true)
 		s.remember()
 	}
 	s.sync()

@@ -1,3 +1,7 @@
+# 1.21.139 Beta 1 - Terminal and editor improvements
+
+Release the verified integration at 5f78c69f as a beta. Remaining parity work continues separately. Required release checks, signing, and updater verification apply to this candidate.
+
 # Unreleased integration - Classic editor CSS invalidation guard (PR #178)
 
 Resumed the original PR on current main (cb0e6e3f). The obsolete graph-run-details styles were still present even though the control is no longer rendered. Removing them prevents their bare div selector after :has() from broadening Chromium's style invalidation work during editor input.
@@ -11,6 +15,10 @@ The pre-integration checkpoint used release metadata 1.21.134. The two Node styl
 # 1.21.136 Beta 1 - Universal terminal highlighting
 
 PR 320 integrates the reviewed native and Classic highlighting changes with the 1.21.135 window placement release and PR 129. Synthetic regression coverage includes 17 configuration variants, quoted values, custom colors and remote ANSI output. Hosted release checks apply to the final integration commit.
+
+# Terminal copy feedback parity (#330)
+
+Native and Classic show a pointer-local hint on highlighted copy targets and a themed pane-local confirmation. Hosted verification is pending on the integration branch.
 
 # Takeover brief (read first; updated 2026-12-06)
 
@@ -26,11 +34,25 @@ For Claude Code, ChatGPT/Codex and other development tools. Read AGENTS.md and t
 
 **Current work and next steps.** The PR or issue checkpoint is the live record; historical release sections below are snapshots.
 
+**Compact tools and terminal geometry (#314).** Validate SFTP shared-file actions at 960 × 600, long Reports cells, and the initial terminal grid in single and split layouts. Keep the Discovery footer removal, reachable scrollbar, and existing approval checks. Fixture-based Windows parity does not certify real devices.
+
+**Navigation and settings parity (#334).** Verify named transfer links, selected target/website tests, settings search, Hosts navigation, cached subnet availability, and compact Capture setup. Fixtures exercise UI only and do not save Hosts, capture live traffic or access network devices.
+
+**Compare to picker (#337).** Show the full path, source, tab number, and unsaved marker for each candidate. Keep exact document identity through keyboard selection and preserve existing menus and Editor behavior. Hosted fixtures compare two same-named files in separate folders.
+
+**Native empty Editor and custom palette (#343).** Keep the New document strip, empty split and Find available on startup. The seven Classic text-color roles use saved shared preferences. Validation must cover a compact detached viewport and preserve the earlier sidebar and SFTP authorization changes.
+
+**Compact Native Editor (#339).** On narrow windows the files panel uses a drawer. The wide collapse preference remains independent. Synthetic 640 × 400 Native and Classic fixtures cover document selection, keyboard focus, resizing and detached-window preference isolation. Review the exact-head Windows parity screenshots before staging the next beta.
+
+- **1.21.141 candidate.** Integrates terminal identity copying and compact feedback (#348) with Discovery's viewport scrollbar and removed explanatory footer (#349). Both component heads passed hosted Windows parity. Check both ordinary events and Windows parity on the combined candidate before merging; verify signed Windows assets after publication. No live network devices are used.
+
+- Terminal empty state (#340): session checkboxes use a neutral disabled appearance. Paired 1280 x 800 fixtures exercise pointer and keyboard input, including the always-available Position control, in both themes.
+
 - [PR 323](https://github.com/TechSavageWorks/network-toolkit/pull/323) brings Native tab and pane labels in line with Classic. Saved and Recent names take priority, then a trusted prompt name, then the endpoint. A returned window hands the learned name back to its owner. Long tab labels expand to the Classic maximum. Paired full fixtures capture normal, split and detached workspaces in both themes.
 
 - [PR 309](https://github.com/TechSavageWorks/network-toolkit/pull/309), claude/project-thread-snkwxy: native window size, position and maximize state. Integrated current main; candidate 1.21.135 also adds quick placement-file coverage and fails real-window startup errors. Previous integration Windows checks passed. Next: exact revised-head quick checks, merge if version 135 remains unused, then verify signed release.
 - [PR 312](https://github.com/TechSavageWorks/network-toolkit/pull/312) merged as 1.21.137 and supplies the SFTP availability baseline for PR 319.
-- [PR 314](https://github.com/TechSavageWorks/network-toolkit/pull/314), claude/project-thread-sclnmy: Native layout and grid fixes under review on the coordinated release branch. Dark and light Windows captures cover Overview, Saved targets, Reports, Local network and the SFTP server. First PTY requests match the visible grid in both interfaces. The branch is release-neutral pending combined validation.
+- [PR 314](https://github.com/TechSavageWorks/network-toolkit/pull/314), claude/project-thread-sclnmy: Native layout and grid fixes integrated onto current main for verification. Recheck the scoped hosted light/dark captures and actual first PTY dimensions before staging the next beta.
 - [PR 320](https://github.com/TechSavageWorks/network-toolkit/pull/320), [issue 317](https://github.com/TechSavageWorks/network-toolkit/issues/317), fix/universal-highlight-contrast-current: Universal coverage and contrast are implemented. Checkpoint 1c242628 includes actual Classic/native dark/light regressions, the quoted-value fix and 2,078-line by 17-configuration parity. Forty JavaScript tests and 37 browser checks passed; baseline reproduces the missing colors. Custom colors, imported rules and remote ANSI are preserved. Next: integrate latest main and publish after exact-head release checks.
 - [Issue 318](https://github.com/TechSavageWorks/network-toolkit/issues/318), fix/native-editor-document-handover: native cross-application document ownership hand-over is being validated with sender/receiver acknowledgements and rollback. The related startup-aware timeout work remains in existing [PR 176](https://github.com/TechSavageWorks/network-toolkit/pull/176), checkpoint c1d05397. Registry tests and Windows compilation passed; affected installed-runtime evidence is under review. Keep the new native feature in a separate PR stacked on 176 until that fix lands.
 - [PR 178](https://github.com/TechSavageWorks/network-toolkit/pull/178): obsolete graph CSS removal and the regression guard are refreshed in checkpoint 35a3574a. Static guard and focused browser checks passed. Chrome 151 shows the same small restyle counts before and after; do not claim a measured speedup in that browser. Next: integrate current main, version the cleanup and release after checks.

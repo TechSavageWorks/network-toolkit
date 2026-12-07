@@ -6,8 +6,8 @@ const profiles=[{id:'verify',type:'ssh',name:'SSH verification',host:'verify.inv
 const ftp={id:'ftp',name:'Manual FTPS',host:'ftp.invalid',port:21,username:'fixture',security:'explicit',credentialId:''};
 const catalog=[...profiles.map(p=>({id:'ssh:'+p.id,name:p.name,protocol:'ssh',host:p.host,port:p.port})),{id:'ftp:ftp',name:ftp.name,protocol:'ftps',host:ftp.host,port:ftp.port}];
 const save=()=>fs.writeFileSync(path.join(out,'editor-sidebar117-results.json'),JSON.stringify(report,null,2)),check=name=>{report.checks.push(name);console.log('PASS '+name);save();};
-async function start(root,width,detached=false){
- const ctx=await browser.newContext({viewport:{width,height:950}}),page=await ctx.newPage(),calls=[];activePage=page;page.setDefaultTimeout(15000);let allowed=!detached,explorerPending=false,pending='',owned={},saved={activePage:'editor',appUpdatePreferences:{enabled:false},terminalProfiles:profiles,ftpProfiles:[ftp],theme:'light'},reviewRows=[];
+async function start(root,width,detached=false,height=950,compact=false){
+ const ctx=await browser.newContext({viewport:{width,height}}),page=await ctx.newPage(),calls=[];activePage=page;page.setDefaultTimeout(15000);let allowed=!detached,explorerPending=false,pending='',owned={},saved={activePage:'editor',appUpdatePreferences:{enabled:false},terminalProfiles:profiles,ftpProfiles:[ftp],theme:'light'},reviewRows=[];
  page.on('pageerror',e=>report.errors.push(e.message));
  await ctx.route('https://saved113.toolkit.test/**',async route=>{const request=route.request(),url=new URL(request.url()),p=url.pathname,b=request.postData()?request.postDataJSON():null;try{
   if(p.startsWith('/api/')){calls.push({path:p,method:request.method(),body:b});let data={};
@@ -43,8 +43,18 @@ async function start(root,width,detached=false){
   return route.fulfill({body,contentType:html?'text/html':p.endsWith('.js')?'application/javascript':p.endsWith('.css')?'text/css':p.endsWith('.svg')?'image/svg+xml':'application/octet-stream'});
  }catch(e){report.errors.push(e.message);return route.fulfill({status:500,contentType:'application/json',body:JSON.stringify({error:e.message})});}});
  await page.goto('https://saved113.toolkit.test/'+(detached?'editor-view/'+child:''));await page.waitForFunction(()=>window.__networkToolkitStartupState===1&&online);
+ if(compact){
+  await page.evaluate(async()=>{
+   navigate('editor');
+   for(const name of ['first','second']){
+    await NetworkToolkitFileEditor.open({id:'compact-'+name,source:'Local computer',path:name+'.cfg',
+     read:async()=>({content:'hostname '+name+'\n'}),write:async()=>({ok:true})});
+   }
+  });
+ }else{
  await page.evaluate(async()=>{navigate('editor');await NetworkToolkitFileEditor.newDocument();const d=NetworkToolkitFileEditor.active;window.saved113Doc=d;window.saved113Editor=document.querySelector('#networkToolkitFileEditor');});
  const text=page.locator('[data-ed-text]');await text.fill('UNSAVED_SYNTHETIC_113\nretain this text');await text.dispatchEvent('input');
+ }
  return {page,ctx,calls,legacyLocalApproval:root===baseline,allow:value=>{allowed=value},request:()=>{reviewRows=[{viewId:child,name:'Fixture child',requestId:'b'.repeat(32),profile:catalog[0]}]}};
 }
 async function retained(page){assert(await page.evaluate(()=>NetworkToolkitFileEditor.active===saved113Doc&&document.querySelector('#networkToolkitFileEditor')===saved113Editor&&NetworkToolkitFileEditor.active.content.includes('UNSAVED_SYNTHETIC_113')&&NetworkToolkitFileEditor.active.dirty));}
@@ -89,7 +99,73 @@ async function railChecks(page,id,wide){
  else{await files.focus();await page.keyboard.press('Escape');assert(!await host.isVisible());await files.click();assert(await host.isVisible());}
  await retained(page);check(id+' actual shared rail click/keyboard, persistent content, collapse and '+(wide?'pointer/keyboard resize':'compact Escape drawer'));
 }
-(async()=>{assert(out,'TOOLKIT_TEST_OUTPUT required');assert(baseline&&fs.existsSync(path.join(baseline,'web/index.html')),'NTK_FILES_BASELINE_DIR must contain exact published116 source');assert.equal(require(path.join(baseline,'package.json')).version,'1.17.116');fs.mkdirSync(out,{recursive:true});
+async function compactSidebar(){
+ for(const theme of ['light','dark']){
+  const f=await start(current,640,true,400,true),page=f.page;
+  try{
+   const sidebar=page.locator('[data-ed-files-sidebar]'),docs=page.locator('[data-editor-files-panel="documents"]');
+   const files=page.locator('[data-editor-files-panel="files"]'),text=page.locator('[data-ed-text]');
+   await page.evaluate(theme=>setTheme(theme),theme);
+   await sidebar.waitFor({state:'hidden'});
+   assert.equal(await text.inputValue(),'hostname second\n');
+   await files.focus();await page.keyboard.press('Home');
+   await sidebar.waitFor({state:'visible'});
+   await docs.click();await sidebar.waitFor({state:'hidden'});
+   await docs.focus();
+   await page.screenshot({path:path.join(out,'editor-compact-closed-'+theme+'.png')});
+   await page.keyboard.press('Enter');
+   await sidebar.waitFor({state:'visible'});
+   assert.equal(await docs.getAttribute('aria-expanded'),'true');
+   assert(await docs.evaluate(el=>document.activeElement===el));
+   assert(await sidebar.evaluate(el=>getComputedStyle(el.parentElement).position==='absolute' ||
+     getComputedStyle(el.closest('.nt-editor-files-shell')).position==='absolute'));
+   assert.equal(await page.locator('.nt-editor-files-resize').isVisible(),false);
+   for(const filename of ['first.cfg','second.cfg']){
+    await sidebar.getByRole('option',{name:filename,exact:true}).waitFor({state:'visible'});
+   }
+   await page.screenshot({path:path.join(out,'editor-compact-docs-'+theme+'.png')});
+   const row=page.locator('[data-ed-doc-uid]').first();
+   await row.focus();await page.keyboard.press('Enter');
+   await sidebar.waitFor({state:'hidden'});
+   assert(await text.evaluate(el=>document.activeElement===el));
+   await docs.click();await row.focus();await page.keyboard.press('Escape');
+   await sidebar.waitFor({state:'hidden'});assert(await text.evaluate(el=>document.activeElement===el));
+   await page.setViewportSize({width:681,height:450});
+   await sidebar.waitFor({state:'visible'});
+   await docs.click();await sidebar.waitFor({state:'hidden'});
+   await page.setViewportSize({width:680,height:450});
+   await docs.click();await sidebar.waitFor({state:'visible'});
+   await page.setViewportSize({width:900,height:600});
+   await sidebar.waitFor({state:'hidden'});
+   assert(await docs.evaluate(el=>document.activeElement===el));
+   assert(!f.calls.some(c=>c.path==='/api/state'),'detached layout must stay local');
+   check(theme+' compact editor drawer, focus, document choice and wide-state restoration');
+  }finally{await f.ctx.close();}
+ }
+}
+(async()=>{
+ if(process.argv.includes('--compact-only')){
+  assert(out,'TOOLKIT_TEST_OUTPUT required');fs.mkdirSync(out,{recursive:true});
+  browser=await chromium.launch({headless:true});
+  try{await compactSidebar();
+   if(process.argv[3]&&process.argv[4]){
+    const pair=await browser.newPage({viewport:{width:1288,height:400}});
+    fs.mkdirSync(process.argv[4],{recursive:true});
+    for(const theme of ['light','dark'])for(const state of ['closed','docs']){
+     const name='editor-compact-'+state+'-'+theme+'.png';
+     const sources=[process.argv[3],out].map(dir=>'data:image/png;base64,'+fs.readFileSync(path.join(dir,name)).toString('base64'));
+     await pair.setContent('<style>body{margin:0;display:flex;gap:8px;background:#888}</style>'+sources.map(src=>'<img src="'+src+'">').join(''));
+     await pair.evaluate(()=>Promise.all([...document.images].map(i=>i.decode())));
+     await pair.screenshot({path:path.join(process.argv[4],name)});
+    }
+    await pair.close();
+   }
+   assert.deepEqual(report.errors,[]);report.passed=true;save();}
+  catch(error){report.failure=error.stack;save();throw error;}
+  finally{await browser.close();}
+  return;
+ }
+assert(out,'TOOLKIT_TEST_OUTPUT required');assert(baseline&&fs.existsSync(path.join(baseline,'web/index.html')),'NTK_FILES_BASELINE_DIR must contain exact published116 source');assert.equal(require(path.join(baseline,'package.json')).version,'1.17.116');fs.mkdirSync(out,{recursive:true});
  const expected={'web/assets/editor-files-sidebar.js':'cef7b991c7a6b1c5513ba941aab3cfc170907c31d3c150d089ee9b6ce01a5ab6','web/assets/file-editor.css':'2085b8f33aff1b5a0125fb7a54991e0d6cb96477d341db6874cee20d7e81f3e0','web/assets/remote-browser.js':'5c971df13c7bff261596fa4eff34edeb1f0841f5beab31cf986623713ac936ac'};
  report.sourceHashes={baseline:{},candidate:{}};for(const [file,hash]of Object.entries(expected)){const digest=root=>require('node:crypto').createHash('sha256').update(fs.readFileSync(path.join(root,file))).digest('hex');assert.equal(digest(baseline),hash,'exact116 '+file);report.sourceHashes.baseline[file]=hash;report.sourceHashes.candidate[file]=digest(current);}
  const timeout=setTimeout(()=>{report.failure='Sidebar117 exceeded six minutes';save();process.exit(1)},360000);

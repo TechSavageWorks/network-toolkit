@@ -316,6 +316,7 @@ func (w *Workspace) buildActions() *ui.Box {
 		w.placeActions()
 	})
 	pos.Small = true
+	pos.Label = "Active session button position"
 	pos.FixedW, pos.FixedH = 86, 27
 	position := ui.HBox(6, ui.Text("Position", 10, ui.WeightNormal, ui.ToneMuted), pos)
 	head := ui.Text("Active session", 10, ui.WeightSemibold, ui.ToneMuted)

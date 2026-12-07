@@ -78,13 +78,13 @@ func (s *edSidebar) syncFiles() {
 	} else {
 		s.localTab.Kind = ui.BtnPrimary
 	}
-	if s.panel() == "connections" && !s.prefs.Collapsed && !s.listed {
+	if s.panel() == "connections" && !s.collapsed() && !s.listed {
 		// Opening Connections lists the connected sources again
 		// (refreshConnectedSources).
 		s.listed = true
 		s.files.RefreshSources()
 	}
-	if s.panel() != "connections" || s.prefs.Collapsed {
+	if s.panel() != "connections" || s.collapsed() {
 		s.listed = false
 	}
 }
@@ -96,6 +96,7 @@ func (s *edSidebar) show(id string) {
 		s.shown[id] = true
 		s.e.keepPreferences()
 	}
-	s.prefs.Panel, s.prefs.Collapsed = id, false
+	s.prefs.Panel = id
+	s.setOpen(true)
 	s.changed()
 }

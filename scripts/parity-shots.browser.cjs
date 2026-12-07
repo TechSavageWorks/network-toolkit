@@ -7,6 +7,7 @@
 // (native left, Classic right) of the native PNGs or SVGs in the fixture folder.
 // Synthetic data only. Usage:
 //   node scripts/parity-shots.browser.cjs <fixture folder> <classic out> [<side-by-side out>]
+const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
@@ -22,10 +23,58 @@ if (!fixtureDir || !out) {
   process.exit(2);
 }
 const specs = JSON.parse(fs.readFileSync(path.join(fixtureDir, 'parity-fixtures.json'), 'utf8'));
+const terminal = specs.find(spec => spec.name === 'page-terminal');
+if (terminal) specs.push({...terminal, name: 'terminal-empty-console'});
 const only = process.env.PARITY_ONLY ? new Set(process.env.PARITY_ONLY.split(',')) : null;
 fs.mkdirSync(out, {recursive: true});
 
 const types = {'.js': 'application/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2'};
+
+async function checkEmptyConsole(page) {
+  const ids = ['terminalIncludeInput', 'terminalQuickPager', 'terminalQuickPagerKey', 'terminalQuickFollow', 'terminalQuickReview'];
+  const position = page.locator('#terminalActiveActionsPosition');
+  for (const id of ids) {
+    const field = page.locator('#' + id);
+    assert(await field.isDisabled(), id + ' must be disabled');
+    const value = () => field.evaluate(el => el.type === 'checkbox' ? el.checked : el.value);
+    const before = await value();
+    const rect = await field.boundingBox();
+    assert(rect && rect.width && rect.height, id + ' must stay visible');
+    await page.mouse.click(rect.x + rect.width / 2, rect.y + rect.height / 2);
+    await field.evaluate(el => el.focus());
+    assert(!(await field.evaluate(el => el === document.activeElement)), id + ' accepted focus');
+    assert.equal(await value(), before, id + ' reacted to a disabled click');
+  }
+  await position.focus();
+  const seen = new Set();
+  for (let i = 0; i < 150; i++) {
+    await page.keyboard.press('Tab');
+    const focused = await page.evaluate(() => {
+      const el = document.activeElement;
+      return {id: el?.id, index: [...document.querySelectorAll('*')].indexOf(el)};
+    });
+    assert(!ids.includes(focused.id), 'Tab focused disabled ' + focused.id);
+    if (seen.has(focused.index)) break;
+    seen.add(focused.index);
+  }
+  assert(seen.size > 2, 'expected keyboard focus to visit controls');
+  assert(await position.isEnabled(), 'Position must work without a session');
+  await position.focus();
+  assert(await position.evaluate(el => el === document.activeElement), 'Position must accept keyboard focus');
+  // Exercise the real change handler and layout, not OS-specific popup arrow handling.
+  for (const value of ['bottom', 'top']) {
+    await position.selectOption(value);
+    assert.equal(await position.inputValue(), value);
+    const actions = page.locator('#terminalActiveActions');
+    assert.equal(await actions.getAttribute('data-position'), value);
+    assert(await actions.evaluate((row, side) => {
+      const anchor = side === 'bottom' ? document.querySelector('#terminalConsoleBar') :
+        (document.querySelector('#terminalTabs') || document.querySelector('#terminalStage'));
+      return anchor?.previousElementSibling === row;
+    }, value), 'Position did not move the console controls to ' + value);
+  }
+  await position.evaluate(el => el.blur());
+}
 
 async function shoot(browser, spec, theme) {
   const base = spec.routes['/api/state'] || {};
@@ -65,6 +114,57 @@ async function shoot(browser, spec, theme) {
       throw new Error(`Could not prepare Classic scene ${spec.name} (${theme})`, {cause: error});
     }
     await page.waitForTimeout(900);
+  }
+  if (spec.name === 'terminal-empty-console') await checkEmptyConsole(page);
+  if (spec.name === 'page-capture') {
+    for (const [width, height] of [[960, 600], [1920, 1080], [1280, 800]]) {
+      await page.setViewportSize({width, height});
+      const controls = await Promise.all(['.packet-start-big', '#packetDuration'].map(selector => page.locator(selector).boundingBox()));
+      if (controls.some(box => !box)) throw new Error('Missing capture setup controls');
+      const [start, duration] = controls;
+      if (Math.round(start.y + start.height) !== Math.round(duration.y + duration.height)) {
+        throw new Error('Capture start and duration are misaligned at ' + width + 'x' + height);
+      }
+    }
+  }
+  if (spec.name === 'settings-general' || spec.name === 'settings-appearance') {
+    const scale = page.locator('[data-settings-panel="general"] [data-ui-scale]');
+    await scale.waitFor({state: spec.name === 'settings-general' ? 'visible' : 'hidden'});
+    if (await scale.count() !== 1) throw new Error('Interface size must be in General on Windows');
+  }
+  if (spec.name === 'navigation-local-subnet') {
+    await page.getByRole('button', {name: 'Use local subnet'}).click();
+    await page.waitForFunction(() => document.querySelector('#subnetInput').value === '192.0.2.25/24');
+  }
+  if (spec.name === 'navigation-hosts') {
+    await page.getByRole('tab', {name: 'Hosts file', exact: true}).click();
+    await page.getByRole('button', {name: 'Review and save', exact: true}).waitFor({state: 'visible'});
+  }
+  if (spec.name === 'navigation-settings-sftp') {
+    await page.evaluate(() => navigate('sftp'));
+    await page.locator('[data-transfer-protocol="ftp"]').click();
+    await page.waitForFunction(() => state.activePage === 'ftp' && state.fileTransferProtocol === 'ftp');
+    for (const [protocol, name] of [['tftp', 'Open TFTP preferences'], ['ftp', 'Open FTP/FTPS preferences'], ['sftp', 'Open SFTP preferences']]) {
+      await page.evaluate(() => { navigate('overview'); appSettings(); });
+      await page.locator('[data-settings-section="transfers"]').click();
+      await page.getByRole('button', {name}).click();
+      await page.waitForFunction(value => state.activePage === value && state.fileTransferProtocol === value, protocol);
+    }
+  }
+  if (spec.name === 'settings-search-choice') {
+    await page.evaluate(() => appSettings());
+    for (const [width, height] of [[960, 600], [1920, 1080], [1280, 800]]) {
+      await page.setViewportSize({width, height});
+      const input = page.locator('#uxSettingsSearch');
+      await input.fill('24-hour (15:30)');
+      const bounds = await input.boundingBox();
+      if (!bounds || bounds.x < 0 || bounds.y < 0 || bounds.x + bounds.width > width || bounds.y + bounds.height > height) {
+        throw new Error('Settings search field is outside the ' + width + 'x' + height + ' window');
+      }
+    }
+    await page.locator('[data-settings-panel="appearance"]').waitFor({state: 'visible'});
+    const visible = await page.locator('[data-settings-panel]:visible').count();
+    if (visible !== 1) throw new Error('24-hour choice should match only Appearance');
   }
   if (spec.name === 'page-overview' && await page.locator('#toolConfigFooter').isVisible()) {
     throw new Error('Overview displayed a sidebar placement control without a sidebar.');

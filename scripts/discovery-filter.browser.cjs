@@ -6,7 +6,8 @@ const root=path.resolve(__dirname,'..'),out=process.env.TOOLKIT_TEST_OUTPUT||pro
 let browser,page;const stamp='2026-10-27T18:00:00Z';
 const host=(address,mac,extra={})=>({address,mac,hostname:'fixture-'+address.replaceAll('.','-'),vendor:'Example Devices',responded:true,completed:true,status:'responded',time:stamp,openPorts:[],...extra});
 const hosts=[host('192.0.2.1','AA:BB:CC:00:00:01',{friendlyName:'Main office',vendor:'Aruba Networks',openPorts:[22]}),host('192.0.2.10','AA:BB:CC:00:00:02',{responded:false,status:'no_response'}),host('192.0.2.30','AA:BB:CC:00:00:03',{friendlyName:'South office',vendor:'Wireless Vendor'}),...Array.from({length:180},(_,i)=>host('198.51.100.'+(i+1),'02:00:00:00:'+Math.floor(i/256).toString(16).padStart(2,'0')+':'+(i%256).toString(16).padStart(2,'0'),{interfaceDescription:'Long synthetic adapter description '.repeat(4)}))];
-const fixtures=['discover','tcp','ping','arp'].map(tool=>({id:'filter105-'+tool,tool,target:'192.0.2.0/24',options:{scope:'subnet'},status:'completed',started:stamp,finished:stamp,events:[],result:{summary:{entries:hosts.length},data:tool==='arp'?{neighbors:hosts,time:stamp}:{scope:'subnet',total:hosts.length,started:hosts.length,completed:hosts.length,responded:hosts.length-1,hosts}}}));
+const note = 'Synthetic probe methodology should not occupy the results viewport.';
+const fixtures=['discover','tcp','ping','arp'].map(tool=>({id:'filter105-'+tool,tool,target:'192.0.2.0/24',options:{scope:'subnet'},status:'completed',started:stamp,finished:stamp,events:[],result:{summary:{entries:hosts.length},data:tool==='arp'?{neighbors:hosts,time:stamp}:{scope:'subnet',total:hosts.length,started:hosts.length,completed:hosts.length,responded:hosts.length-1,hosts,note}}}));
 const check=name=>{report.checks.push(name);console.log('PASS '+name);};
 const settle=()=>page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
 const query=()=>page.locator('#toolResultsScroll [data-network-filter="query"]');
@@ -32,7 +33,9 @@ async function expectRows(expected){await page.waitForFunction(expected=>{const 
   try{let file=path.join(root,'web',p==='/'?'index.html':p);if(!fs.existsSync(file))file=path.join(root,p);let body=fs.readFileSync(file);if(p==='/')body=body.toString().replaceAll('__SESSION_TOKEN__','filter105').replaceAll('__WINDOW_MODE__','main');return route.fulfill({body,contentType:p==='/'?'text/html':p.endsWith('.js')?'application/javascript':p.endsWith('.css')?'text/css':p.endsWith('.svg')?'image/svg+xml':'application/octet-stream'});}catch{return route.fulfill({status:404,body:''});}
  });
  await page.goto('https://filter105.toolkit.test/');await page.waitForFunction(()=>__networkToolkitStartupState===1&&online);await page.evaluate(()=>document.addEventListener('paste',e=>{globalThis.__filter105PasteTrusted=e.isTrusted;},true));
- await show('discover');await paste('AA-BB-CC-00-00-01\r\naabb.cc00.0002\nAABBCC000003\n');await expectRows(['192.0.2.1','192.0.2.30']);assert.equal(await query().inputValue(),'AA-BB-CC-00-00-01 aabb.cc00.0002 AABBCC000003 ');
+ await show('discover');
+ assert.equal(await page.locator('#toolResultsScroll').getByText(note,{exact:true}).count(),0);
+ await paste('AA-BB-CC-00-00-01\r\naabb.cc00.0002\nAABBCC000003\n');await expectRows(['192.0.2.1','192.0.2.30']);assert.equal(await query().inputValue(),'AA-BB-CC-00-00-01 aabb.cc00.0002 AABBCC000003 ');
  await page.locator('[data-network-view="all"]').click();await expectRows(['192.0.2.1','192.0.2.10','192.0.2.30']);
  await page.locator('#toolResultsScroll [data-network-filter="status"]').selectOption('no_response');await expectRows(['192.0.2.10']);await page.locator('#toolResultsScroll [data-network-filter="status"]').selectOption('all');
  if(out)await page.screenshot({path:path.join(out,'discovery-filter105-multiline.png')});

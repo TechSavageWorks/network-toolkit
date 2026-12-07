@@ -82,7 +82,10 @@ function enhance(category='General'){
  });
  content.addEventListener('click',event=>{
   const button=event.target.closest('[data-settings-go]');
-  if(button&&typeof openTool==='function')openTool(button.dataset.settingsGo);
+  if(!button||typeof openTool!=='function')return;
+  const page=button.dataset.settingsGo;
+  if(['sftp','ftp','tftp'].includes(page)&&typeof state!=='undefined')state.fileTransferProtocol=page;
+  openTool(page);
  });
  search.addEventListener('input',()=>{
   const query=search.value.trim().toLocaleLowerCase(),searching=!!query;

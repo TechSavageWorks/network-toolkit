@@ -268,6 +268,7 @@ func (s *settingsDialog) selectSection(name string) {
 	s.active = key
 	for k, sec := range s.sections {
 		sec.Hidden = k != key
+		sec.StyleFn = nil
 		sec.Style.Padding, sec.Style.Border = ui.Insets{}, ui.Transparent
 	}
 	for k, b := range s.buttons {
@@ -297,9 +298,7 @@ func sectionText(w ui.Widget) string {
 			b.WriteString(v.Text + " ")
 		case *ui.Select:
 			for _, o := range v.Options {
-				if o.Value == v.Value {
-					b.WriteString(o.Text + " ")
-				}
+				b.WriteString(o.Text + " ")
 			}
 		case *noticeW:
 			b.WriteString(v.label.Text + " ")
@@ -363,6 +362,7 @@ func (s *settingsDialog) buildGeneral() {
 	mode.FixedW = 120
 	kids := []ui.Widget{
 		settingRow("Interface", "Native draws the app directly with Windows and needs neither WebView2 nor a browser. Classic is the previous screen, which uses WebView2 or a browser window. A change applies the next time Network Toolkit starts.", mode),
+		s.uiScaleRow(),
 		formField("Default report label", label, ""),
 		settingsNotice(notice("", "info", "", "Preferences, saved targets, and connection profiles are stored in the app data folder. Diagnostic results stay in the current session until you export them.")),
 	}
@@ -444,7 +444,7 @@ func (s *settingsDialog) buildAppearance() {
 	accent := s.accentPicker()
 	sec := s.sections["appearance"]
 	sec.Children = append(sec.Children, settingRow("Appearance", "Choose a neutral dark or light interface.", theme),
-		s.uiScaleRow(), accent, s.timeSettings())
+		accent, s.timeSettings())
 }
 
 var accentControls struct {

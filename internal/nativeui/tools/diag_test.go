@@ -209,3 +209,61 @@ func TestResultListsKeepToolsAndHeadingsAtTheTop(t *testing.T) {
 		t.Fatal("no result table scrolled under its headings")
 	}
 }
+
+func TestDiscoveryHorizontalBarStaysVisibleAndKeepsCurrentRows(t *testing.T) {
+	nativeuitest.LoadIcons(t)
+	job := diagJobs(t)["discover"]
+	job["id"] = "discovery-horizontal-test"
+	data := job["result"].(map[string]any)["data"].(map[string]any)
+	data["note"] = "Long synthetic probe methodology should not consume the results area."
+	h := newSVGHarness(t, fakeEngine(t, diagRoutes(job)))
+	h.ui.Resize(ui.Size{W: 1024, H: 640})
+	diagPanelViews["discover"] = "results"
+	defer delete(diagPanelViews, "discover")
+	h.shell.Show("discover")
+	var w *discoverWorkspace
+	h.pump(func() bool {
+		ui.Walk(h.ui.Root, func(v ui.Widget) bool {
+			if d, ok := v.(*discoverWorkspace); ok {
+				w = d
+			}
+			return true
+		})
+		return w != nil && w.list.table != nil && len(w.list.table.rows) > 0
+	})
+	defer delete(discoverOffsets, w.run)
+	h.ui.Layout()
+	table := w.list.table
+	viewport := w.rows.Bounds
+	if !table.overflow() || table.Bounds.Bottom() <= viewport.Bottom()+10 {
+		t.Fatalf("fixture must overflow on both axes: table %v, viewport %v", table.Bounds, viewport)
+	}
+	track, thumb := table.hbar()
+	if track.Empty() || track.Bottom() > viewport.Bottom() || track.Y < viewport.Bottom()-hbarH {
+		t.Fatalf("horizontal bar %v not at viewport edge %v", track, viewport)
+	}
+	start := ui.Point{X: thumb.X + thumb.W/2, Y: thumb.Y + thumb.H/2}
+	end := ui.Point{X: track.Right() - 2, Y: start.Y}
+	h.ui.Dispatch(&ui.Event{Kind: ui.MouseDown, Button: ui.ButtonLeft, Pos: start})
+	h.ui.Dispatch(&ui.Event{Kind: ui.MouseMove, Pos: end})
+	h.ui.Dispatch(&ui.Event{Kind: ui.MouseUp, Button: ui.ButtonLeft, Pos: end})
+	if table.sx <= 0 || w.rows.Offset != 0 {
+		t.Fatalf("drag moved to x=%v y=%v; expected horizontal motion only", table.sx, w.rows.Offset)
+	}
+	sx := table.sx
+	w.rows.Offset = 40
+	w.rows.Layout(&h.ui.Ctx, viewport)
+	after, _ := table.hbar()
+	if track.Y != after.Y {
+		t.Fatalf("bar moved from %v to %v after vertical scrolling", track.Y, after.Y)
+	}
+	sy := w.rows.Offset
+	w.refresh()
+	w.Layout(&h.ui.Ctx, w.Bounds)
+	if w.list.table.sx != sx || w.rows.Offset != sy {
+		t.Fatalf("refresh lost scroll positions: x=%v y=%v; want x=%v y=%v", w.list.table.sx, w.rows.Offset, sx, sy)
+	}
+	if strings.Contains(h.painted(), "Long synthetic probe methodology") {
+		t.Fatal("probe methodology is still taking space in Discovery results")
+	}
+}

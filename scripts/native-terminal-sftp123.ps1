@@ -6,6 +6,7 @@ param(
  [string]$MaterializingFile='', [string]$ExpectedPath='', [string]$TraceDirectory='',
  [double]$FromX,[double]$FromY,
  [double]$FromWidth,[double]$FromHeight,
+ [switch]$NativeTransfer,
  [ValidateSet('Arrange','Copy','CancelBefore','CancelDuring','BaselineSaveDialog')][string]$Mode='Copy',
  [ValidateSet('Fast','Normal','Slow')][string]$Speed='Normal'
 )
@@ -63,13 +64,14 @@ public static class SFTPDirectInput {
  [DllImport("advapi32.dll")] public static extern IntPtr GetSidSubAuthorityCount(IntPtr sid);
  [DllImport("advapi32.dll")] public static extern IntPtr GetSidSubAuthority(IntPtr sid,uint n);
  public static int[] TokenFacts(uint pid){var facts=new int[]{-1,-1,0};IntPtr p=OpenProcess(0x1000,false,pid),t=IntPtr.Zero,b=IntPtr.Zero;try{if(p==IntPtr.Zero||!OpenProcessToken(p,8,out t)){facts[2]=Marshal.GetLastWin32Error();return facts;}int n;b=Marshal.AllocHGlobal(4);if(GetTokenInformation(t,20,b,4,out n))facts[0]=Marshal.ReadInt32(b);Marshal.FreeHGlobal(b);b=IntPtr.Zero;GetTokenInformation(t,25,IntPtr.Zero,0,out n);if(n>0&&n<65536){b=Marshal.AllocHGlobal(n);if(GetTokenInformation(t,25,b,n,out n)){var sid=Marshal.ReadIntPtr(b);byte count=Marshal.ReadByte(GetSidSubAuthorityCount(sid));if(count>0)facts[1]=Marshal.ReadInt32(GetSidSubAuthority(sid,(uint)(count-1)));}}return facts;}finally{if(b!=IntPtr.Zero)Marshal.FreeHGlobal(b);if(t!=IntPtr.Zero)CloseHandle(t);if(p!=IntPtr.Zero)CloseHandle(p);}}
- public static IntPtr[] Find(uint pid){var found=new List<IntPtr>();EnumWindows((h,p)=>{uint owner;GetWindowThreadProcessId(h,out owner);var s=new StringBuilder(256);GetClassName(h,s,256);if(owner==pid&&IsWindowVisible(h)&&s.ToString()=="NetworkToolkit.WebView2.Window")found.Add(h);return true;},IntPtr.Zero);return found.ToArray();}
+ public static IntPtr[] Find(uint pid,string cls){var found=new List<IntPtr>();EnumWindows((h,p)=>{uint owner;GetWindowThreadProcessId(h,out owner);var s=new StringBuilder(256);GetClassName(h,s,256);if(owner==pid&&IsWindowVisible(h)&&s.ToString()==cls)found.Add(h);return true;},IntPtr.Zero);return found.ToArray();}
 }
 '@
+$fixtureClass=if($NativeTransfer){'NetworkToolkitNativeWindow'}else{'NetworkToolkit.WebView2.Window'}
 function Fixture-Window([uint32]$processID,[string]$executable){
  $process=Get-Process -Id $processID -ErrorAction Stop
  if([IO.Path]::GetFullPath($process.Path) -ne [IO.Path]::GetFullPath($executable)){throw 'Native gesture fixture executable identity mismatch'}
- $found=@([SFTPDirectInput]::Find($processID));if($found.Count -ne 1){throw 'Expected one visible host owned by exact fixture PID'};return $found[0]
+ $found=@([SFTPDirectInput]::Find($processID,$fixtureClass));if($found.Count -ne 1){throw 'Expected one visible host owned by exact fixture PID'};return $found[0]
 }
 function Client-Point($handle,[double]$x,[double]$y,[double]$width,[double]$height){
  $r=New-Object SFTPDirectInput+RECT
@@ -98,6 +100,11 @@ if($Mode -eq 'Arrange'){
 }
 if(!$DestinationDirectory -or !$FinishedFile){throw 'Synthetic copy needs owned destination and finish marker'}
 if($Mode -ne 'BaselineSaveDialog' -and !$TraceDirectory){throw 'Native copy gestures need the typed native drag trace directory'}
+if($NativeTransfer){
+ # Move the synthetic window as a whole so that both the remote row and a
+ # strip of the actual Explorer Items View remain exposed on a 1024px runner.
+ if(![SFTPDirectInput]::SetWindowPos($owner,[IntPtr]::Zero,($work.Left-100),$work.Top,0,0,0x0041)){throw 'Cannot position the Native fixture'}
+}
 $source=Client-Point $owner $FromX $FromY $FromWidth $FromHeight
 $timeline=New-Object System.Collections.Generic.List[object]
 function Mark-Input([string]$kind){$timeline.Add(@{kind=$kind;tickMS=[SFTPDirectInput]::GetTickCount64()})}
@@ -241,5 +248,5 @@ try{
   if(!(Test-Path -LiteralPath $ExpectedPath)){throw 'Actual Explorer destination file did not arrive'}
  }else{if(@(Get-ChildItem -LiteralPath $DestinationDirectory -Force).Count -ne 0){throw 'Cancelled gesture published files into destination'}}
  Check-OwnedDialogs
- @{mode=$Mode;sourcePID=$OwnerProcessID;actualMouseDrag=$true;actualExplorer=$true;saveDialogCount=$saveDialogs.Count;fixtureHostWindowCount=@([SFTPDirectInput]::Find($OwnerProcessID)).Count;from=@($source.X,$source.Y);to=@($to.X,$to.Y);materializationObserved=([bool]$MaterializingFile -and (Test-Path -LiteralPath $MaterializingFile));nativeDrag=(Native-DragEvidence);finished=$true}|ConvertTo-Json -Compress
+ @{mode=$Mode;sourcePID=$OwnerProcessID;actualMouseDrag=$true;actualExplorer=$true;saveDialogCount=$saveDialogs.Count;fixtureHostWindowCount=@([SFTPDirectInput]::Find($OwnerProcessID,$fixtureClass)).Count;from=@($source.X,$source.Y);to=@($to.X,$to.Y);materializationObserved=([bool]$MaterializingFile -and (Test-Path -LiteralPath $MaterializingFile));nativeDrag=(Native-DragEvidence);finished=$true}|ConvertTo-Json -Compress
 }finally{Mark-Input 'script-finally';Clear-Raised;[SFTPDirectInput]::mouse_event(4,0,0,0,[UIntPtr]::Zero);if($inputEvidence){$inputEvidence.timeline=$timeline.ToArray();$inputEvidence.saveDialogs=$saveDialogs.ToArray();try{$inputEvidence.nativeDrag=(Native-DragEvidence)}catch{};$inputEvidence|ConvertTo-Json -Depth 8 -Compress|Set-Content -LiteralPath ($FinishedFile+'.input.json') -Encoding UTF8};try{$window.Quit()}catch{}}

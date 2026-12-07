@@ -70,14 +70,14 @@ var pages = map[string]Page{}
 // the last one used. Pages call SetNavMember and SetNavOpen from init.
 var (
 	navMembers = map[string]string{}
-	navOpen    = map[string]func() string{}
+	navOpen    = map[string]func(*Shell) string{}
 )
 
 // SetNavMember lights the sidebar entry navID while page is shown.
 func SetNavMember(page, navID string) { navMembers[page] = navID }
 
 // SetNavOpen makes the sidebar entry navID open the page fn returns.
-func SetNavOpen(navID string, fn func() string) { navOpen[navID] = fn }
+func SetNavOpen(navID string, fn func(*Shell) string) { navOpen[navID] = fn }
 
 // active is the entry of the shown page or of a page grouped under it.
 // Register adds a page. Each thread registers its own pages from an init
@@ -451,10 +451,10 @@ func (s *Shell) Event(x *nativeui.Ctx, e *nativeui.Event) bool {
 			s.drawer = false
 			s.placeChrome()
 			return true
-		case e.Key == nativeui.KeyF1 && s.OnHelp != nil:
+		case e.Key == nativeui.KeyF1 && e.Mods == 0 && s.OnHelp != nil:
 			s.OnHelp()
 			return true
-		case e.Key == nativeui.Key('P') && e.Ctrl() && e.Shift() && s.OnSearch != nil:
+		case e.Key == nativeui.Key('P') && e.Mods == nativeui.ModCtrl|nativeui.ModShift && s.OnSearch != nil:
 			s.OnSearch()
 			return true
 		case e.Key == nativeui.Key('T') && e.Ctrl() && e.Shift() && !e.Alt():

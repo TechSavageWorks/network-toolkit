@@ -115,6 +115,8 @@ type ListConfig struct {
 	// Results is a result table (.auto-fit-results): 6 px cell padding,
 	// the sort label right after the heading.
 	Results bool
+	// PinHorizontalBar keeps a wide table's bar at the visible results edge.
+	PinHorizontalBar bool
 	// Graph is the graph workspace's results panel (graph-workspace.css):
 	// a one-row toolbar, 3 px cell and 5 px heading padding, cells on one
 	// line, the rows scrolling under a fixed heading, a "1-60 of 60" foot.
@@ -1247,7 +1249,14 @@ func (t *listTable) overflow() bool { return t.contentW > t.Bounds.W+0.5 }
 
 func (t *listTable) hbar() (track, thumb ui.Rect) {
 	r := t.Bounds
-	track = ui.Rect{X: r.X, Y: r.Bottom() - hbarH + 2, W: r.W, H: hbarH - 4}
+	bottom := r.Bottom()
+	if t.list.cfg.PinHorizontalBar && t.list.stick != nil {
+		bottom = math.Min(bottom, t.list.stick.Bounds.Bottom())
+		if bottom-hbarH < t.headY()+t.thH() {
+			return ui.Rect{}, ui.Rect{}
+		}
+	}
+	track = ui.Rect{X: r.X, Y: bottom - hbarH + 2, W: r.W, H: hbarH - 4}
 	tw := math.Max(30, r.W*r.W/t.contentW)
 	max := t.contentW - r.W
 	tx := track.X
@@ -1533,6 +1542,12 @@ func (t *listTable) paintHBar(x *ui.Ctx, c ui.Canvas) {
 		return
 	}
 	track, thumb := t.hbar()
+	if track.Empty() {
+		return
+	}
+	if t.list.cfg.PinHorizontalBar {
+		c.FillRect(ui.Rect{X: track.X, Y: track.Y - 2, W: track.W, H: hbarH}, x.Theme.Panel)
+	}
 	c.FillRoundRect(track, 3, x.Theme.Panel2)
 	col := x.Theme.Faint.WithAlpha(0.55)
 	if t.thumbDrag != nil || (x.Hovered(t) && track.Contains(x.Pointer())) {
@@ -1612,7 +1627,7 @@ func (t *listTable) Event(x *ui.Ctx, e *ui.Event) bool {
 		track, thumb := t.hbar()
 		switch e.Kind {
 		case ui.MouseWheel:
-			if e.Shift() {
+			if e.Shift() && !e.Ctrl() {
 				t.scrollTo(t.sx - e.Wheel*40)
 				return true
 			}
