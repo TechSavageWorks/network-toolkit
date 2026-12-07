@@ -131,6 +131,7 @@ func (m *Manager) AdoptFileConnection(f *FileConnection, request ConnectRequest)
 			return nil, err
 		}
 		tr.onOwned = func() { f.promoted.Store(true) }
+		tr.sftpProven = true
 		return tr, nil
 	})
 	if err != nil {

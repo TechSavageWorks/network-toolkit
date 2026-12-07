@@ -196,6 +196,33 @@ jobs:
         env:
           GOTOOLCHAIN: local
         run: go test -mod=vendor ./internal/nativeui/win32 -count=1 -v
+      - name: Persist native window placement through the shared file
+        env:
+          GOTOOLCHAIN: local
+        run: go test -mod=vendor ./internal/desktop -run '^TestWindowPlacementRoundTripsThroughTheSharedFile$' -count=1 -v
+      - name: Verify a cancelled shell launch closes the original Windows handle
+        env:
+          GOTOOLCHAIN: local
+        run: go test -mod=vendor ./cmd/network-toolkit -run '^TestTerminalShellExplicitApprovalAndLateCancellation$' -count=1 -timeout=45s -v
+      # Pull requests use the hosted Windows desktop. Keep this focused
+      # startup/ownership check off potentially noninteractive self-hosted runs.
+      - name: Verify editor readiness and acknowledged window transfers
+        if: github.event_name == 'pull_request'
+        env:
+          GOTOOLCHAIN: local
+          NETWORK_TOOLKIT_NATIVE_EDITOR_TEST: '1'
+          NETWORK_TOOLKIT_NATIVE_PERFORMANCE114: '1'
+          NETWORK_TOOLKIT_NATIVE_PERFORMANCE_BYTES: '1048576'
+          TOOLKIT_NATIVE_TEST_OUTPUT: ${{ runner.temp }}/ntk-editor-startup-checks
+        run: go test -mod=vendor ./cmd/network-toolkit -run '^TestNativeEditorTransferInstalledWebView2$' -count=1 -timeout=6m -v
+      - name: Retain editor startup and ownership evidence
+        if: always() && github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: editor-startup-checks
+          path: ${{ runner.temp }}/ntk-editor-startup-checks
+          if-no-files-found: error
+          retention-days: 7
   native-editor128-diagnostic:
     # Full suite: nightly and manual runs only.
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
@@ -1672,6 +1699,12 @@ jobs:
           TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-workflow107-results
           NTK_BROWSER_OUTPUT_DIR: ${{ runner.temp }}/ntk-workflow107-results
         run: node scripts/terminal-appearance-highlighting.browser.cjs
+      - name: Check Universal configuration coverage and contrast in both themes
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-workflow107-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-workflow107-results/universal-highlight
+        run: node scripts/terminal-universal-highlight.browser.cjs
       - name: Check conservative terminal highlights, local font fallback and resize
         if: success() || failure()
         env:

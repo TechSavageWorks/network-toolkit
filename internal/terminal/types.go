@@ -47,33 +47,37 @@ type ConnectRequest struct {
 }
 
 type SessionInfo struct {
-	ID                     string  `json:"id"`
-	WorkingDirectory       string  `json:"workingDirectory,omitempty"`
-	Elevated               bool    `json:"elevated,omitempty"`
-	ProfileID              string  `json:"profileId,omitempty"`
-	LineEnding             string  `json:"lineEnding,omitempty"`
-	Type                   string  `json:"type"`
-	Label                  string  `json:"label"`
-	ManualName             string  `json:"manualName,omitempty"`
-	NameRevision           uint64  `json:"nameRevision"`
-	NameExplicit           bool    `json:"nameExplicit"`
-	LabelSource            string  `json:"labelSource,omitempty"`
-	Host                   string  `json:"host,omitempty"`
-	Port                   int     `json:"port,omitempty"`
-	Username               string  `json:"username,omitempty"`
-	SSHCompatibility       string  `json:"sshCompatibility,omitempty"`
-	SSHAutoContinueNotices bool    `json:"sshAutoContinueNotices"`
-	SerialPort             string  `json:"serialPort,omitempty"`
-	State                  string  `json:"state"`
-	CreatedAt              string  `json:"createdAt"`
-	UpdatedAt              string  `json:"updatedAt"`
-	Cols                   int     `json:"cols"`
-	Rows                   int     `json:"rows"`
-	BytesReceived          uint64  `json:"bytesReceived"`
-	BytesSent              uint64  `json:"bytesSent"`
-	Error                  string  `json:"error,omitempty"`
-	ErrorCode              string  `json:"errorCode,omitempty"`
-	Prompt                 *Prompt `json:"prompt,omitempty"`
+	ID                     string `json:"id"`
+	WorkingDirectory       string `json:"workingDirectory,omitempty"`
+	Elevated               bool   `json:"elevated,omitempty"`
+	ProfileID              string `json:"profileId,omitempty"`
+	LineEnding             string `json:"lineEnding,omitempty"`
+	Type                   string `json:"type"`
+	Label                  string `json:"label"`
+	ManualName             string `json:"manualName,omitempty"`
+	NameRevision           uint64 `json:"nameRevision"`
+	NameExplicit           bool   `json:"nameExplicit"`
+	LabelSource            string `json:"labelSource,omitempty"`
+	Host                   string `json:"host,omitempty"`
+	Port                   int    `json:"port,omitempty"`
+	Username               string `json:"username,omitempty"`
+	SSHCompatibility       string `json:"sshCompatibility,omitempty"`
+	SSHAutoContinueNotices bool   `json:"sshAutoContinueNotices"`
+	SerialPort             string `json:"serialPort,omitempty"`
+	// SSHServer is the server's identification line (cleaned); SFTPLikely
+	// says whether it names software that offers SFTP (sftp_hint.go).
+	SSHServer     string  `json:"sshServer,omitempty"`
+	SFTPLikely    bool    `json:"sftpLikely,omitempty"`
+	State         string  `json:"state"`
+	CreatedAt     string  `json:"createdAt"`
+	UpdatedAt     string  `json:"updatedAt"`
+	Cols          int     `json:"cols"`
+	Rows          int     `json:"rows"`
+	BytesReceived uint64  `json:"bytesReceived"`
+	BytesSent     uint64  `json:"bytesSent"`
+	Error         string  `json:"error,omitempty"`
+	ErrorCode     string  `json:"errorCode,omitempty"`
+	Prompt        *Prompt `json:"prompt,omitempty"`
 }
 
 type PromptField struct {

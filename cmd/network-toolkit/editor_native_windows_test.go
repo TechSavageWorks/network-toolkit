@@ -66,6 +66,7 @@ func TestNativeEditorTransferInstalledWebView2(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	driver = bytes.ReplaceAll(driver, []byte("__NETWORK_TOOLKIT_EDITOR_STARTUP_LIMIT__"), []byte(strconv.FormatInt(desktop.StartupLimit.Milliseconds(), 10)))
 	trace, err := os.ReadFile(filepath.Join(root, "scripts", "editor-native-trace128.js"))
 	if err != nil {
 		t.Fatal(err)

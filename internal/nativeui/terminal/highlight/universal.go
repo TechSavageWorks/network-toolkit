@@ -193,6 +193,9 @@ func syntaxHighlights(t []rune, syntax *context, found *[]Hit, add func(int, int
 	if syntax.verb {
 		add(first.start, first.end, "command")
 	}
+	if syntax.isConfig && syntax.directive != nil {
+		add(syntax.directive.start, syntax.directive.end, "command")
+	}
 	for i, tk := range tokens {
 		previous, next, word := syntax.tok(i-1), syntax.tok(i+1), tk.word
 		inComment := false

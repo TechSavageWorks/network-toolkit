@@ -30,7 +30,7 @@ Password manager's **Approval prompts** section lets you turn each prompt off. A
 
 You never have to choose an SSH version or method. **SSH negotiation** in the connection form is **Automatic** by default, as in PuTTY: the app offers modern methods first and older ones (SHA-1 key exchange, `ssh-rsa` and DSA host keys, CBC ciphers) after them, so a device that supports a modern method always gets it and an older switch still connects. Host-key verification works the same either way. Choose **Modern only (strict)** to refuse older methods for a connection; such a connection to an older device stops with **Use Automatic negotiation**. Connections saved by earlier versions (Modern or Legacy devices) are Automatic.
 
-The **Files** tab of an SSH session checks for SFTP only when you open it. Some switches (for example HP ProCurve / Aruba OS-Switch with file transfer turned off) close the whole connection when a client asks for SFTP, so connecting never asks on its own. If the device answers that it has no SFTP, the tab shows that once and is then hidden for that device (same address and port), with **Browse SFTP** turned off, until Network Toolkit restarts.
+The **Files** tab of an SSH session checks for SFTP only when you open it. Some switches (for example HP ProCurve / Aruba OS-Switch with file transfer turned off) close the whole connection when a client asks for SFTP, so connecting never asks on its own. The SFTP tab appears only for servers whose software offers SFTP as a rule (OpenSSH, Bitvise, SFTPGo and other SFTP servers, named by the server when it connects). For other devices, such as switches and routers, use **Browse SFTP**: it checks once and opens the tab if the device offers SFTP, or says that it does not. A device's answer is remembered (by address and port) until Network Toolkit restarts.
 
 ## SSH passwords and interactive prompts
 
@@ -63,6 +63,8 @@ Settings → Appearance → **Syntax highlighting** chooses how terminal output 
 - **Universal (devices, servers and logs)** (default) recognizes addresses, MAC addresses, URLs and network paths (`https://…`, `smb://…`, `\\server\share`, `192.0.2.10:/export`), interfaces from many vendors (Cisco, Juniper, Aruba, Arista, Huawei/H3C, FortiGate, Palo Alto, MikroTik, Linux), prompts (including Windows, macOS and Huawei), commands and settings, states, log severities (`ERROR`, `[WARN]`, `level=info`, `%LINK-3-UPDOWN`), CLI errors (`% Invalid input`, `command not found`), ping loss, BGP/OSPF neighbor states, STP states and systemd service states. It colors only recognizable shapes, never ordinary sentences.
 - **Keyword rule sets** work like MobaXterm's: Standard keywords (errors red, success green, warnings yellow, addresses magenta, information cyan, links underlined), Unix shell script, Network configuration (Cisco and others), Perl syntax and SQL syntax.
 - **None** turns highlighting off.
+
+**Configuration colors:** Configuration output separates command heads, option names, modes, numbers and descriptions, including spanning-tree, PoE, LLDP/LACP and port protection settings. On dark schemes the defaults use pink commands, gold options, teal protocols, peach values and green numbers. Custom colors and rule switches are retained in both Native and Classic.
 
 **Colors:** click any color in the legend under the menu to change it for that profile; **Reset colors** goes back to the scheme's colors. In Customize, the color square beside each rule does the same for any rule set.
 
