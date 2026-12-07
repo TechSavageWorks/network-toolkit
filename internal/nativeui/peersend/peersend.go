@@ -6,8 +6,10 @@
 // The main window receives both kinds through one inbox (its sessions as
 // "targets", its documents as "documents"), so the Terminal and the Text
 // Editor never poll on their own: each registers a Provider here.
-// Only text travels; a Provider delivers it through the same code as a send
-// inside one window and never replaces an open dialog.
+// Text requests use the same insertion path as a send inside one window.
+// Only the standalone Text Editor registers the separate document hand-over
+// provider, which acknowledges each document after adoption and retention.
+// Neither kind replaces an open dialog.
 package peersend
 
 import (

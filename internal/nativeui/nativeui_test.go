@@ -469,3 +469,29 @@ func TestWrapRowPushesSpacedItemToTheEnd(t *testing.T) {
 		t.Fatalf("narrow: c %+v", c.Bounds)
 	}
 }
+
+func TestPassiveNoticeKeepsWindowShortcutsAndRespectsDialogs(t *testing.T) {
+	u, _ := newTestUI(&Box{})
+	calls := 0
+	u.Shortcut = func(*Ctx, *Event) bool { calls++; return true }
+	key := func() { u.Dispatch(&Event{Kind: KeyDown, Key: KeyF1}) }
+	notice := func() func() {
+		return u.Open(&Overlay{Widget: &Box{}, PassShortcuts: true})
+	}
+	closeNotice := notice()
+	key()
+	closeNotice()
+	if calls != 1 {
+		t.Fatal("a passive notice blocked the shortcut")
+	}
+	for _, modal := range []bool{false, true} {
+		closePopup := u.Open(&Overlay{Widget: &Box{}, Modal: modal})
+		closeNotice := notice()
+		key()
+		closeNotice()
+		closePopup()
+		if calls != 1 {
+			t.Fatalf("a notice over a popup allowed a global shortcut (modal=%v)", modal)
+		}
+	}
+}

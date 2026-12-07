@@ -722,6 +722,10 @@ func (e *Editor) sessionMenuItem() ui.MenuItem {
 // beforeClose keeps the final session before the window's own close
 // questions run: it keeps the window open, saves, then closes again.
 func (s *session) beforeClose() bool {
+	if s.e.handoverBusy() {
+		s.e.setMessage("Wait for the document hand-over to finish before closing this window.", true)
+		return false
+	}
 	switch {
 	case s.closing:
 		return false
@@ -1117,6 +1121,7 @@ func (s *session) openRestored(d *Document, r sessionTab, restore sessionRestore
 				return
 			}
 			d.Lease = lease
+			d.savedFormat = st.Format
 			d.Meta = st.Metadata
 			d.lineCount, d.units, d.dirty = st.Metadata.Lines, st.Metadata.Units, st.Metadata.Dirty
 			d.setPage(w)

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	ui "networktoolkit/internal/nativeui"
+	"networktoolkit/internal/nativeui/engine"
 	"networktoolkit/internal/nativeui/nativeuitest"
 )
 
@@ -126,4 +127,57 @@ func TestCommandPaletteAndHelp(t *testing.T) {
 	h.pump(func() bool { return strings.Contains(h.painted(), "Open this help sheet") })
 	nativeuitest.Render(t, h.ui, ui.Size{W: 1280, H: 800}, "palette-help")
 	openPalette.dlg.Close()
+}
+
+// TestSharedAccentNativeWindow is driven by TestSharedDataBrowser in two
+// fresh processes. It exercises the production Settings control and store.
+func TestSharedAccentNativeWindow(t *testing.T) {
+	phase := os.Getenv("NTK_ACCENT_PHASE")
+	if phase == "" {
+		t.Skip("requires the isolated shared-data browser fixture")
+	}
+	client := engine.New(os.Getenv("NTK_ACCENT_URL"), os.Getenv("NTK_ACCENT_TOKEN"))
+	h := newHarness(t, client)
+	e := envOf(h.shell)
+	h.shell.Show("overview")
+	h.pump(func() bool {
+		h.painted()
+		return lastCtx != nil && e.app.State.Loaded()
+	})
+	e.openAppSettings("appearance")
+	defer openSettings.dlg.Close()
+	switch phase {
+	case "choose":
+		if accentControls.hex.Value != "#6eabff" {
+			t.Fatalf("unexpected starting accent %q", accentControls.hex.Value)
+		}
+		var swatch *ui.Box
+		ui.Walk(openSettings.sections["appearance"], func(w ui.Widget) bool {
+			if choice, ok := w.(*ui.Box); ok && choice.Label == "Use accent #82b6ff" {
+				swatch = choice
+			}
+			return true
+		})
+		if swatch == nil || swatch.OnClick == nil {
+			t.Fatal("the Native accent swatch is missing")
+		}
+		swatch.OnClick()
+		if accentControls.hex.Value != "#82b6ff" {
+			t.Fatalf("Native accent field after selection: %q", accentControls.hex.Value)
+		}
+		saved := false
+		e.app.State.Flush(func(err error) {
+			if err != nil {
+				t.Fatalf("saving Native preference: %v", err)
+			}
+			saved = true
+		})
+		h.pump(func() bool { return saved })
+	case "reopen":
+		if accentControls.hex.Value != "#398c6d" {
+			t.Fatalf("reopened Native field shows %q; expected Classic's accent", accentControls.hex.Value)
+		}
+	default:
+		t.Fatalf("unknown fixture phase %q", phase)
+	}
 }

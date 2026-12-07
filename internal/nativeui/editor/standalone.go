@@ -20,6 +20,7 @@ import (
 func init() {
 	app.RegisterApp(app.AppEditor, func(s *app.Shell) ui.Widget {
 		e := NewEditor(EngineBackend{Client: s.Engine}, s.Post)
+		e.enableHandover(s.Engine.Do, false)
 		e.UsePreferences(appstate.Of(s.Engine, appstate.Poster(s.Post)).State)
 		editors[s] = e
 		e.onClosed = func(path string) { s.RecordClosed(closedEditorLocal, path) }
@@ -43,6 +44,7 @@ func init() {
 		e.win.start()
 		e.pollLaunches(s.Engine.Post, nil)
 		peersend.Register(s, peersend.Editor, e.peerProvider(peerOwnName))
+		peersend.Register(s, peersend.Documents, e.documentsProvider())
 		peersend.Start(s, peersend.Editor)
 		return e
 	})

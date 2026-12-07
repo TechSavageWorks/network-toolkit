@@ -49,14 +49,14 @@ Network Toolkit is for network and systems administrators who want their everyda
 
 ### Connect and transfer
 
-- **Terminal:** connect with SSH, Telnet and supported serial terminals, using saved connections, multiple tabs and macros. Macros run ordered command lists, including multiline Command + Enter steps. Native and Classic share your terminal context-menu choices.
+- **Terminal:** connect with SSH, Telnet and supported serial terminals, using saved connections, multiple tabs and macros. Macros run ordered command lists, including multiline Command + Enter steps. Native and Classic share your terminal context-menu choices. The console bar shows which controls need an open session.
 - **Password manager:** save usernames with passwords or SSH keys in an encrypted vault, with or without a master password; a strength gauge helps you choose one. Save a device's password before you ever connect to it; its SSH host key is checked on the first connection, and a saved password can also answer a Telnet device's login prompts. Each approval prompt can be turned off in Password manager.
 - **File Transfer:** browse, transfer and host files over SFTP, FTP/FTPS and TFTP from one page. In the Native Windows client, drag Explorer items onto the remote file list or drag between the local and remote lists. Review the destination before copying.
 
 <details>
 <summary><b>More about the Terminal</b></summary>
 
-- Native terminal highlights the row under the pointer. Click a highlighted address, interface or status value to copy it. A brief Copied notice appears in the pane where the copy succeeded.
+- Native terminal highlights the row under the pointer. Click a highlighted address, interface or status value to copy it. Both Native and Classic show a “Click to copy” hint beside the pointer over a copyable value and a themed confirmation in the pane after copying.
 - Terminal tabs show a recognized device name above its address. Names you set in Saved or Recent take priority. The name follows the session across reconnects and separate windows.
 - Switch prompts use the full terminal area from the moment you connect or reconnect, including in split panes.
 - The SFTP tab appears for recognized file servers or devices that have successfully offered SFTP. Use Browse SFTP to check an unknown SSH device when needed; connecting never starts that check automatically.
@@ -86,7 +86,8 @@ See the [Terminal guide](docs/guide/terminal.md).
 - **Tools menu:** splits lines at a text such as `&`, joins, sorts and de-duplicates lines, decodes and encodes Base64, URL, hex and HTML text and formats JSON and XML, on files of any size. Each tool explains itself with a tiny example, and Base64 decode can decode the part before a few extra characters at the end, so a one-line encoded settings file becomes readable in three steps (see the [Text Editor guide](docs/guide/editor.md#make-a-one-line-encoded-settings-file-readable)).
 - **Find window:** a Notepad++-style window (Ctrl+F, Ctrl+H, Ctrl+M) finds, counts, replaces and marks text with Normal, Extended (`\n`, `\t`) and regular expression modes, in the selection, the document or all open documents. **Find All** lists every match in a Search results panel at the bottom of the editor, even millions of them, and bookmarks (Ctrl+F2, F2) mark lines to come back to.
 - Detached Text Editor windows keep their own sidebar layout. Changing the panel, width or dock in one leaves the main editor layout in place.
-- **Works with the Terminal:** send selected commands to a Terminal session and bring terminal output back into a document.
+- **Works with the Terminal:** send selected commands to a Terminal session and bring terminal output back into a document. In a detached SFTP workspace, Edit opens the selected file in the main Text Editor on the same SSH connection.
+- **Move between editor windows:** detach documents into a connected window, or hand eligible local files and drafts to an already open standalone Text Editor. Native and Classic keep unsaved text and supported undo history, and retain the original tab if the destination cannot confirm it.
 - **Compare:** marks moved blocks, uses gray spacers to keep matching lines aligned, and can highlight the changed portions of paired lines. It keeps FortiOS policies with matching IDs and UUIDs aligned across inserted blocks.
 - Related right-click commands are grouped in submenus, and Word Wrap works in large files.
 
@@ -197,6 +198,7 @@ On Linux (beta), extract the `.tar.gz`, run **`./network-toolkit`** from its fol
 
 | Keys | What they do |
 | --- | --- |
+| F1 / Ctrl+Shift+P | Open Help or search commands outside a focused terminal, including while a status notice is visible. A focused terminal keeps F1 and leaves Ctrl+Shift+P idle unless assigned. |
 | Ctrl+F / Ctrl+H / Ctrl+M | Text Editor: open the Find window on Find, Replace or Mark |
 | F3 / Shift+F3 | Text Editor: find next / previous |
 | Ctrl+F2 | Text Editor: bookmark the line (again to remove it) |
