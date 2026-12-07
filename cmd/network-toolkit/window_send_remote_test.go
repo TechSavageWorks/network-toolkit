@@ -62,8 +62,8 @@ func exerciseWindowSendRemoteFile(t *testing.T, native bool) {
 	}
 	report([]string{})
 	if native {
-		if code, _ := windowSendCall(t, a, view, "POST", "/api/window-send/remote-inbox", map[string]any{"documents": []string{}}); code != http.StatusNotFound {
-			t.Fatal("a detached token reached the Home-only inbox", code)
+		if reply := viewTestRequest(a, view, "POST", "/api/window-send/remote-inbox", map[string]any{"documents": []string{}}, nil); reply.Code != http.StatusNotFound {
+			t.Fatal("a detached token reached the Home-only inbox", reply.Code)
 		}
 	}
 	for _, tc := range []struct {

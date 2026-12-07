@@ -8,6 +8,8 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
+	"fmt"
 	"testing"
 	"time"
 
@@ -23,7 +25,26 @@ import (
 func TestNativeWindowRemoteEditLoopback(t *testing.T) {
 	f := newTerminalSFTP123Fixture(t, true)
 	a := f.app
-	server := httptest.NewServer(a)
+	var traceMu sync.Mutex
+	trace := []string{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.URL.Path, "/api/window-send/") {
+			a.ServeHTTP(w, r)
+			return
+		}
+		rec := httptest.NewRecorder()
+		a.ServeHTTP(rec, r)
+		for key, values := range rec.Header() {
+			for _, value := range values {
+				w.Header().Add(key, value)
+			}
+		}
+		w.WriteHeader(rec.Code)
+		_, _ = w.Write(rec.Body.Bytes())
+		traceMu.Lock()
+		trace = append(trace, fmt.Sprintf("%s %d %s", r.URL.Path, rec.Code, rec.Body.String()))
+		traceMu.Unlock()
+	}))
 	defer server.Close()
 	a.host = strings.TrimPrefix(server.URL, "http://")
 	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
@@ -61,7 +82,10 @@ func TestNativeWindowRemoteEditLoopback(t *testing.T) {
 		a.windowSend.mu.Unlock()
 		select {
 		case <-ctx.Done():
-			t.Fatal("the Native editor did not confirm an opened tab")
+			traceMu.Lock()
+			summary := strings.Join(trace, "\n")
+			traceMu.Unlock()
+			t.Fatalf("the Native editor did not confirm an opened tab:\n%s", summary)
 		case <-time.After(50 * time.Millisecond):
 		}
 	}
