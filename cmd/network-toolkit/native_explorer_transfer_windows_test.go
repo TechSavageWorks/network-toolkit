@@ -97,6 +97,18 @@ func exerciseNativeExplorerTransfer(t *testing.T, outgoing bool) {
 		cmd.Env = append(cmd.Env, "NETWORK_TOOLKIT_NATIVE_SFTP122_TEST=1", "NETWORK_TOOLKIT_NATIVE_DRAG_TRACE122="+control)
 	}
 	if log, err := cmd.CombinedOutput(); err != nil {
+		if outgoing {
+			// The tagged fixture emits only bounded, typed OLE observations.
+			// Keep the last gesture's observations even when Windows terminates
+			// the child before PowerShell can report its own timeline.
+			if traces, _ := filepath.Glob(filepath.Join(control, "native-drag122-*.jsonl")); len(traces) == 1 {
+				if file, openErr := os.Open(traces[0]); openErr == nil {
+					trace, _ := io.ReadAll(io.LimitReader(file, 32<<10))
+					file.Close()
+					t.Logf("native Explorer gesture observations:\n%s", trace)
+				}
+			}
+		}
 		t.Fatalf("native fixture: %v\n%s", err, log)
 	}
 	got, err := os.ReadFile(destination)

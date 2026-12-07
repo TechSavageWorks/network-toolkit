@@ -38,6 +38,8 @@ type session struct {
 	lastSeq            uint64
 	busy, awaiting     bool
 	restoring          bool
+	reconnectBusy      bool
+	showEndedOutput    bool
 	viewNote           string
 	outRev, snapRev    uint64
 	promptDisplayName  string
@@ -48,15 +50,15 @@ type session struct {
 // session sidebar.
 type Workspace struct {
 	ui.Box
-	shell    *app.Shell
-	app      *appstate.App
-	api      API
-	feed     *Feed
-	x        *ui.Ctx
+	shell                          *app.Shell
+	app                            *appstate.App
+	api                            API
+	feed                           *Feed
+	x                              *ui.Ctx
 	displayProfiles, displayRecent displayProfileList
-	sessions map[string]*session
-	order    []string
-	active   string
+	sessions                       map[string]*session
+	order                          []string
+	active                         string
 	// panes holds the session of each pane; paneFocus is the pane the
 	// toolbar acts on and paneMax the maximized pane (-1 none).
 	panes       [4]string
@@ -566,6 +568,9 @@ func (w *Workspace) upsert(info SessionInfo) *session {
 			info.Label, info.ManualName, info.NameExplicit, info.LabelSource, info.NameRevision = prev.Label, prev.ManualName, prev.NameExplicit, prev.LabelSource, prev.NameRevision
 		}
 		s.info = info
+		if !terminalEnded(info.State) {
+			s.showEndedOutput = false
+		}
 	}
 	if info.Type == "ssh" {
 		s.cfg.SSHCompatibility = map[bool]string{true: "strict", false: "auto"}[info.SSHCompatibility == "strict"]
@@ -741,8 +746,14 @@ func (w *Workspace) disconnect(s *session) {
 	})
 }
 
+func terminalEnded(state string) bool { return state == "closed" || state == "error" }
+
+func (w *Workspace) canReconnect(s *session) bool {
+	return s != nil && terminalEnded(s.info.State) && !s.reconnectBusy && !s.busy && w.canMutate(s)
+}
+
 func (w *Workspace) reconnect(s *session) {
-	if s == nil || live(s.info.State) {
+	if !w.canReconnect(s) {
 		return
 	}
 	id := s.info.ID
@@ -768,10 +779,17 @@ func (w *Workspace) reconnect(s *session) {
 		}
 	}
 	s.view.ResizeEmulator(cols, rows)
+	s.reconnectBusy, s.showEndedOutput = true, false
+	w.sync()
 	app.Go(w.shell, func() (SessionInfo, error) {
 		return w.api.Reconnect(context.Background(), id, [2]int{cols, rows})
 	}, func(info SessionInfo, err error) {
+		s.reconnectBusy = false
+		if w.sessions[id] != s {
+			return
+		}
 		if err != nil {
+			w.sync()
 			w.toast("Reconnect failed: " + err.Error())
 			return
 		}
@@ -888,6 +906,20 @@ func (w *Workspace) sendPaste(s *session, text string, own bool) {
 	s.view.ScrollToBottom()
 }
 
+// UnfocusedShortcut handles R when no control owns keyboard input.
+func (w *Workspace) UnfocusedShortcut(_ *ui.Ctx, e *ui.Event) bool {
+	return w.reconnectShortcut(w.current(), e)
+}
+
+func (w *Workspace) reconnectShortcut(s *session, e *ui.Event) bool {
+	if e.Kind != ui.KeyDown || e.Key != ui.Key('R') || e.Mods&^ui.ModShift != 0 ||
+		!w.behavior().ReconnectKeys || !w.canReconnect(s) {
+		return false
+	}
+	w.reconnect(s)
+	return true
+}
+
 // shortcut handles the page's terminal keys before the console.
 func (w *Workspace) shortcut(x *ui.Ctx, e *ui.Event) bool {
 	if e.Kind != ui.KeyDown {
@@ -895,6 +927,9 @@ func (w *Workspace) shortcut(x *ui.Ctx, e *ui.Event) bool {
 	}
 	s := w.current()
 	inter := w.interaction()
+	if s != nil && x.Focused(s.view) && w.reconnectShortcut(s, e) {
+		return true
+	}
 	if w.mac != nil && w.mac.shortcut(e) {
 		return true
 	}
@@ -1029,7 +1064,7 @@ func (w *Workspace) sync() {
 		case "disconnect", "disconnect-more", "ctrlc", "ctrld", "ctrlz":
 			b.Disabled = !liveNow
 		case "reconnect", "reconnect-more":
-			b.Disabled = !mut || live(s.info.State)
+			b.Disabled = !w.canReconnect(s)
 		case "sftp":
 			b.Disabled = !has || !sftpEligible(s) || w.files != nil && w.files.refused()
 		default:
@@ -1199,10 +1234,11 @@ type Behavior struct {
 	WordSeparators string `json:"wordSeparators"`
 	LfImpliesCr    bool   `json:"lfImpliesCr"`
 	CrImpliesLf    bool   `json:"crImpliesLf"`
+	ReconnectKeys  bool   `json:"reconnectKeys"`
 }
 
 func (w *Workspace) behavior() Behavior {
-	b := Behavior{Scrollback: 10000, Scrollbar: true, Bell: "none", BracketedPaste: true}
+	b := Behavior{Scrollback: 10000, Scrollbar: true, Bell: "none", BracketedPaste: true, ReconnectKeys: true}
 	raw := map[string]json.RawMessage{}
 	if w.store().Get("terminalBehavior", &raw) {
 		var n float64
@@ -1215,6 +1251,9 @@ func (w *Workspace) behavior() Behavior {
 		}
 		if json.Unmarshal(raw["bracketedPaste"], &v) == nil && raw["bracketedPaste"] != nil {
 			b.BracketedPaste = v
+		}
+		if json.Unmarshal(raw["reconnectKeys"], &v) == nil && raw["reconnectKeys"] != nil && string(raw["reconnectKeys"]) != "null" {
+			b.ReconnectKeys = v
 		}
 		_ = json.Unmarshal(raw["lfImpliesCr"], &b.LfImpliesCr)
 		_ = json.Unmarshal(raw["crImpliesLf"], &b.CrImpliesLf)

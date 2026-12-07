@@ -194,12 +194,14 @@ func Run(opts Options, theme nativeui.Theme, root nativeui.Widget) error {
 	}
 	var m msg
 	for {
-		r := int32(call(pGetMessageW, ptr(&m), 0, 0, 0))
-		if r <= 0 {
+		// GetMessage and DispatchMessage can reenter Go through WndProc.
+		// Keep MSG's address pinned in the syscall argument expression.
+		r, _, _ := pGetMessageW.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0)
+		if int32(r) <= 0 {
 			break
 		}
-		call(pTranslateMessage, ptr(&m))
-		call(pDispatchMessageW, ptr(&m))
+		pTranslateMessage.Call(uintptr(unsafe.Pointer(&m)))
+		pDispatchMessageW.Call(uintptr(unsafe.Pointer(&m)))
 	}
 	return nil
 }
@@ -453,8 +455,10 @@ func (w *Window) freeBack() {
 
 func (w *Window) onPaint() {
 	var ps paintStruct
-	hdc := call(pBeginPaint, w.hwnd, ptr(&ps))
-	defer call(pEndPaint, w.hwnd, ptr(&ps))
+	hdc, _, _ := pBeginPaint.Call(w.hwnd, uintptr(unsafe.Pointer(&ps)))
+	// Take the address at EndPaint itself, not before Layout and Paint can
+	// grow the Go stack (also possible during a nested Windows drag loop).
+	defer func() { pEndPaint.Call(w.hwnd, uintptr(unsafe.Pointer(&ps))) }()
 	var cr rect
 	call(pGetClientRect, w.hwnd, ptr(&cr))
 	w.ensureBack(cr.Right, cr.Bottom)
@@ -526,8 +530,8 @@ func (w *Window) ReleasePointer() { call(pReleaseCapture) }
 // at the pointer's position.
 func (w *Window) EndPointer() {
 	var pt struct{ X, Y int32 }
-	call(pGetCursorPos, ptr(&pt))
-	call(pScreenToClient, w.hwnd, ptr(&pt))
+	pGetCursorPos.Call(uintptr(unsafe.Pointer(&pt)))
+	pScreenToClient.Call(w.hwnd, uintptr(unsafe.Pointer(&pt)))
 	p := nativeui.Point{X: float64(pt.X) / w.scale, Y: float64(pt.Y) / w.scale}
 	for b := 1; b <= 3; b++ {
 		if w.buttons&(1<<b) != 0 {
