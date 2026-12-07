@@ -43,7 +43,14 @@ type updateStatus struct {
 	RestartedAfterUpdate bool   `json:"restartedAfterUpdate"`
 	Supported            *bool  `json:"supported"`
 	Channel              string `json:"channel"`
-	Executable           *struct {
+	Cleanup              *struct {
+		Pending   bool                        `json:"pending"`
+		Busy      bool                        `json:"busy"`
+		Message   string                      `json:"message"`
+		NextRetry int64                       `json:"nextRetry"`
+		Files     []struct{ ID, Path string } `json:"files"`
+	} `json:"cleanup"`
+	Executable *struct {
 		CurrentPath   string `json:"currentPath"`
 		CanonicalPath string `json:"canonicalPath"`
 		Warning       string `json:"warning"`
@@ -93,6 +100,7 @@ type updater struct {
 	e                                 *env
 	data                              *updateStatus
 	busy                              bool
+	cleanupPoll                       bool
 	err, message, backgroundErr       string
 	checkAfter                        float64
 	progress                          *updateProgress
@@ -170,6 +178,14 @@ func (u *updater) render() {
 	}
 	u.renderNotice()
 	d := u.data
+	if d != nil && d.Cleanup != nil && (d.Cleanup.Busy || d.Cleanup.NextRetry != 0) && !u.cleanupPoll && !u.busy {
+		u.cleanupPoll = true
+		delay := 5 * time.Second
+		if d.Cleanup.Busy {
+			delay = time.Second
+		}
+		time.AfterFunc(delay, func() { u.e.shell.Post(func() { u.cleanupPoll = false; u.load(true) }) })
+	}
 	if d != nil && d.RestartedAfterUpdate && !u.welcomed {
 		u.welcomed = true
 		u.e.toast("Now running Network Toolkit "+d.CurrentVersion+". Your saved settings are kept.", "")
@@ -1406,6 +1422,7 @@ func (s *settingsDialog) renderUpdates() {
 			kids = append(kids, notice("warn", "", "", d.Executable.Warning))
 		}
 	}
+	kids = append(kids, u.cleanupWidgets(disabled)...)
 	kids = append(kids, helpLine("Update channel: "+onOff(p.Beta, "Beta (opted in)", "Stable")+". Check the official public binary-release feed. Downloads are verified before installation; the public main repository provides a binary-only update package. Nothing installs until you confirm."))
 	check := smallBtn("Check for updates", "", "primary", func() {
 		u.check(false, func(r string) { u.manualChecked(r) })

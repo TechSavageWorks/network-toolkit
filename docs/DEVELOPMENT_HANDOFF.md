@@ -1,3 +1,7 @@
+## Update cleanup recovery (approved for the next Stable release)
+
+The owner approved Show file in folder, Retry cleanup and bounded automatic retries after an access-denied cleanup warning on 1.21.156. This is separate from #373's drag-cue evidence. The draft reuses committed-plan retention and hash verification, exposes only server-recorded file IDs to the reveal action, and preserves the current app and required rollback copy. Four quiet retry opportunities run after healthy startup; manual retries do not restart that budget. Both Classic and Native show the recovery controls. Hosted Windows lock/read-only recovery and existing retention guards must pass before release; no cause of the original access denial is inferred from the screenshot. No version reserved.
+
 ## Classic is the temporary Toolkit startup default
 
 Owner direction for Stable 1.21.156 and later builds until changed: start the main Windows Toolkit window in Classic when no valid interface choice is saved. Keep both renderers, the existing mode switch, and restart safeguards. Explicit overrides and saved choices keep their precedence. Standalone Terminal/Text Editor retain their Native fallback. Do not persist the default or an override as a user choice; the guarded restart path records deliberate switches.

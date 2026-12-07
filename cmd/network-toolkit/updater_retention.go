@@ -235,11 +235,19 @@ func removeRetentionHash(path, hash string) error {
 	return os.Remove(path)
 }
 
-func cleanupCompletedUpdate(c completedUpdate) error {
+func cleanupCompletedUpdate(c completedUpdate, protected ...string) error {
+	remove := func(path, hash string) error {
+		for _, keep := range protected {
+			if updateNamingSamePath(path, keep) {
+				return errors.New("The current app or required rollback copy was preserved")
+			}
+		}
+		return removeRetentionHash(path, hash)
+	}
 	if c.plan.TargetDir != "" {
 		for name, hash := range map[string]string{"candidate": c.plan.CandidateSHA256, "previous": c.plan.OriginalSHA256, "failed": c.plan.CandidateSHA256} {
 			path := filepath.Join(c.plan.TargetDir, ".network-toolkit-swap-"+c.plan.Nonce+"-"+name+".exe")
-			if err := removeRetentionHash(path, hash); err != nil {
+			if err := remove(path, hash); err != nil {
 				return err
 			}
 		}
@@ -257,7 +265,7 @@ func cleanupCompletedUpdate(c completedUpdate) error {
 			files[updateCompanionStageFile(c.dir, "previous", companion.Target)] = companion.OriginalSHA256
 		}
 		for path, hash := range files {
-			if err := removeRetentionHash(path, hash); err != nil {
+			if err := remove(path, hash); err != nil {
 				return err
 			}
 		}
@@ -265,7 +273,7 @@ func cleanupCompletedUpdate(c completedUpdate) error {
 	// Only exact members written by our updater are removed. Any unknown file,
 	// directory, link, or changed binary is preserved, and rmdir will leave it.
 	for name, hash := range map[string]string{"previous.exe": c.plan.OriginalSHA256, "candidate.exe": c.plan.CandidateSHA256, "failed.exe": c.plan.CandidateSHA256} {
-		if err := removeRetentionHash(filepath.Join(c.dir, name), hash); err != nil {
+		if err := remove(filepath.Join(c.dir, name), hash); err != nil {
 			return err
 		}
 	}
@@ -321,6 +329,7 @@ func updateRetainAndName(root, exe, current, healthDir string) error {
 	defer unlock()
 	var completed []completedUpdate
 	var pendingWarnings []string
+	var cleanupFiles []string
 	for _, parent := range []string{exeDir, root} {
 		entries, err := os.ReadDir(parent)
 		if err != nil {
@@ -338,6 +347,7 @@ func updateRetainAndName(root, exe, current, healthDir string) error {
 				}
 				if updateManagedPendingStage(dir, exeDir) {
 					pendingWarnings = append(pendingWarnings, "An unfinished or failed update is preserved for recovery: "+dir)
+					cleanupFiles = append(cleanupFiles, dir)
 				}
 				continue
 			}
@@ -351,7 +361,7 @@ func updateRetainAndName(root, exe, current, healthDir string) error {
 	if len(completed) > 0 {
 		latest := completed[len(completed)-1]
 		if err = releaseCompletedUpdateHelper(latest); err != nil {
-			return err
+			return cleanupFailure(err, filepath.Join(latest.dir, "installer.exe"))
 		}
 		if err = retainCompletedUpdate(root, latest); err != nil {
 			return err
@@ -425,6 +435,7 @@ func updateRetainAndName(root, exe, current, healthDir string) error {
 		}
 		if e = os.Remove(alias); e != nil {
 			warnings = append(warnings, "An older executable is still in use; cleanup is pending: "+filepath.Base(alias))
+			cleanupFiles = append(cleanupFiles, alias)
 		} else {
 			delete(pending, filepath.Base(alias))
 		}
@@ -445,10 +456,12 @@ func updateRetainAndName(root, exe, current, healthDir string) error {
 	for _, c := range completed {
 		if e := releaseCompletedUpdateHelper(c); e != nil {
 			warnings = append(warnings, e.Error())
+			cleanupFiles = append(cleanupFiles, filepath.Join(c.dir, "installer.exe"))
 			continue
 		}
-		if e := cleanupCompletedUpdate(c); e != nil {
+		if e := cleanupCompletedUpdate(c, exe, filepath.Join(root, "previous.exe")); e != nil {
 			warnings = append(warnings, "Some update files were preserved: "+e.Error())
+			cleanupFiles = append(cleanupFiles, cleanupFailure(e, c.dir).(*updateCleanupFailure).files...)
 		}
 	}
 	remaining := []string{}
@@ -466,7 +479,7 @@ func updateRetainAndName(root, exe, current, healthDir string) error {
 	updateNamingState.status = status
 	updateNamingState.Unlock()
 	if status.Warning != "" {
-		return errors.New(status.Warning)
+		return &updateCleanupFailure{message: status.Warning, files: cleanupFiles}
 	}
 	return nil
 }

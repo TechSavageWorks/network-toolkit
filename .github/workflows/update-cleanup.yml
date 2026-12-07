@@ -1,0 +1,31 @@
+name: Update cleanup recovery
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/update-cleanup.yml
+      - cmd/network-toolkit/updater*.go
+      - internal/nativeui/tools/updater*.go
+      - web/assets/app-updater.js
+      - scripts/app-updater.test.cjs
+permissions:
+  contents: read
+concurrency:
+  group: cleanup-${{ github.event_name }}-${{ (github.ref == 'refs/heads/main' && github.run_id) || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+jobs:
+  cleanup-recovery:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Verify real Windows locks and read-only files preserve current and rollback binaries
+        run: go test -mod=vendor ./cmd/network-toolkit -run '^TestUpdate(Cleanup|Retention)' -count=1 -timeout=3m -v
+      - name: Verify Classic recovery controls and updater behavior
+        run: node --test scripts/app-updater.test.cjs

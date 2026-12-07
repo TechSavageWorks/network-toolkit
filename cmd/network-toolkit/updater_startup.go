@@ -38,11 +38,10 @@ func (a *application) updateStartupReady() {
 					return
 				}
 			}
-			if err := a.updateRetentionAfterHealthyStartup(); err != nil {
-				updateNamingState.Lock()
-				updateNamingState.status.Warning = "Update cleanup pending: " + err.Error()
-				updateNamingState.Unlock()
-			}
+			cleanupErr := a.updateRetentionAfterHealthyStartup()
+			a.updater.mu.Lock()
+			a.recordUpdateCleanupLocked(cleanupErr)
+			a.updater.mu.Unlock()
 			if err := a.reopenPromotedUpdate(); err != nil {
 				updateNamingState.Lock()
 				updateNamingState.status.Warning = err.Error()
@@ -55,6 +54,7 @@ func (a *application) updateStartupReady() {
 			// The window is usable meanwhile: the download runs in the background.
 			a.updateFinalizing.Store(false)
 			a.postUpdateRepairs(a.updateHealthDir != "")
+			go a.retryUpdateCleanupAutomatically([]time.Duration{5 * time.Second, 15 * time.Second, time.Minute, 3 * time.Minute}, a.updateRetentionAfterHealthyStartup)
 		}()
 	})
 }
