@@ -124,6 +124,7 @@ type UI struct {
 	size       Size
 	fileDrag   bool
 	fileDragAt Point
+	copyHint   copyDragHint
 
 	focus      Widget
 	hover      Widget
@@ -209,6 +210,7 @@ func (u *UI) Paint(c Canvas) {
 		o.Widget.Paint(x, c)
 	}
 	u.paintFileDrop(c, win)
+	u.paintCopyDragHint(c, win)
 	if u.tooltip != "" {
 		paintTooltip(x, c, u.tooltip, u.tooltipAt, win)
 	}
@@ -297,6 +299,9 @@ func (u *UI) Dispatch(e *Event) {
 	}
 	switch e.Kind {
 	case MouseMove, MouseLeave:
+		if e.Kind == MouseLeave {
+			u.clearCopyDragHint()
+		}
 		var target Widget
 		if e.Kind == MouseMove {
 			target = u.hit(e.Pos)
@@ -314,6 +319,7 @@ func (u *UI) Dispatch(e *Event) {
 			x.Host.SetCursor(u.cursorAt(u.hover))
 		}
 	case MouseDown:
+		u.clearCopyDragHint()
 		u.hideTooltip()
 		u.buttonDown = true
 		u.keyboard = false
@@ -336,6 +342,7 @@ func (u *UI) Dispatch(e *Event) {
 		u.bubble(target, e)
 		x.Invalidate()
 	case MouseUp:
+		u.clearCopyDragHint()
 		u.buttonDown = false
 		cap := u.capture
 		u.capture = nil
@@ -371,6 +378,10 @@ func (u *UI) Dispatch(e *Event) {
 			u.keyboard = true
 		}
 		if e.Kind == KeyDown && e.Key == KeyEscape {
+			if u.copyHint.owner != nil {
+				u.CancelCopyDragHint()
+				return
+			}
 			if o := u.top(); o != nil && o.Dismiss != nil {
 				if u.focus == nil || !u.focus.Event(x, e) {
 					o.Dismiss()

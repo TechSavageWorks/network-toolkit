@@ -318,6 +318,9 @@ func fullInstallFind(ctx context.Context, client *http.Client, version, channel 
 func (a *application) fullInstallReserveNetwork() error {
 	a.updater.mu.Lock()
 	defer a.updater.mu.Unlock()
+	if a.updater.cleanup.Busy {
+		return errors.New("Update cleanup is running. Please wait.")
+	}
 	if a.updater.installing {
 		return errors.New("An update is installing.")
 	}

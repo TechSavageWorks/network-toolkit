@@ -179,7 +179,7 @@ func (w *Workspace) welcomeCard(pane int, compact, tiny, veryNarrow bool, ended 
 		retry := &welcomeBtn{btn: newBtn(primary, "refresh", kindDefault, func() { w.reconnect(ended) }), primary: true}
 		retry.Disabled = !w.canReconnect(ended)
 		if !retry.Disabled && w.behavior().ReconnectKeys {
-			retry.Tooltip = "Reconnect using the previous settings (R)"
+			retry.Tooltip = "Press R to reconnect or S to save this session"
 		}
 		output := &welcomeBtn{btn: newBtn("View output", "terminal", kindGhost, func() {
 			ended.showEndedOutput = true
@@ -193,6 +193,9 @@ func (w *Workspace) welcomeCard(pane int, compact, tiny, veryNarrow bool, ended 
 		actions := ui.HBox(7, retry, output)
 		if w.single() {
 			sub.text = "This session is disconnected."
+			if !retry.Disabled && w.behavior().ReconnectKeys {
+				sub.text = "Press R to reconnect or S to save this session."
+			}
 			children = []ui.Widget{iconBox, title, sub, actions}
 		} else if compact {
 			// Leave room for the primary action even in a short split.

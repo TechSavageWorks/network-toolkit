@@ -43,6 +43,10 @@ async function setup(root,{surface='full',width=1440}={}){
      else if(['upload','download','mkdir'].includes(body.action)){operations.push({path:p,body});if(body.action!=='mkdir')assert.equal(body.overwrite,false,'Drag copies must retain default no-overwrite protection');data={ok:true};}
      else throw Error('Unexpected remote action '+body.action);
     }
+   }else if(p==='/api/explorer-transfer' && process.env.NTK_FILE_ROW_CUE_ONLY==='1'){
+    assert.equal(method,'POST'); assert(['direct','cancel'].includes(body.action));
+    if(body.action==='direct'){assert.equal(body.binding.kind,'local');assert(body.paths.every(file=>file.startsWith(LOCAL+'/')));}
+    operations.push({path:p,body});data={id:'ref-cue-synthetic',state:'ready'};
    }else if(p==='/api/remote-browser/drag-ticket'){assert.equal(method,'POST');assert.equal(body.action,'stat');data={ticket:'d'.repeat(48),filename:'synthetic-file.txt'};}
    else if(p.includes('/events'))data={events:[],sessions:[],after:0};
    else if(method!=='GET')throw Error('Unexpected mutation '+method+' '+p);
@@ -105,7 +109,30 @@ async function runRows(root,kind,{surface='full',width=1440}={}){
   await page.screenshot({path:path.join(out,'file-row-drag120-'+id+'.png')});report.cases.push({id,passed:true,rows:rowResults,operations:f.operations});report.checks.push(id+': trusted file/folder drags '+(negative?'cancelled by published119 negative control':'not captured by editor-tab handler'));save();
  }catch(error){report.cases.push({id,passed:false,rows:rowResults,operations:f.operations,failure:error.stack});await page.screenshot({path:path.join(out,'file-row-drag120-'+id+'-failure.png')}).catch(()=>{});save();throw error;}finally{await f.close();}
 }
-(async()=>{assert(out,'TOOLKIT_TEST_OUTPUT required');assert(baseline,'NTK_FILE_DRAG_BASELINE_DIR must point to exact published119 source');assert.equal(require(path.join(baseline,'package.json')).version,'1.17.119');fs.mkdirSync(out,{recursive:true});report.sources={baselineVersion:'1.17.119',baselineDragSHA256:crypto.createHash('sha256').update(fs.readFileSync(path.join(baseline,'web/assets/editor-drag.js'))).digest('hex'),candidateDragSHA256:crypto.createHash('sha256').update(fs.readFileSync(path.join(current,'web/assets/editor-drag.js'))).digest('hex')};assert.notEqual(report.sources.baselineDragSHA256,report.sources.candidateDragSHA256,'Candidate must contain the scoped repair');browser=await chromium.launch({headless:true});try{
+async function confirmClassicCue(){
+ const f=await setup(current,{surface:'editor'}),{page}=f;
+ try{
+  // Enable the production Classic WebView host's pointer bridge, but keep
+  // Explorer registration synthetic and unarmed; Playwright supplies input.
+  await page.evaluate(()=>{window.__networkToolkitNativeSession='synthetic-cue-host';});
+  const file=page.locator('[data-rb-item="'+LOCAL+'/local-file.txt"]');
+  await file.waitFor();
+  const b=await file.boundingBox(),a={x:b.x+70,y:b.y+b.height/2},cue=page.locator('.terminal-tab-drag-indicator').filter({hasText:'Copy files · Drop into editor or folder · Esc cancels'});
+  await page.mouse.move(a.x,a.y);await page.mouse.down();assert.equal(await cue.count(),0);
+  await page.mouse.move(a.x+15,a.y+8,{steps:3});await cue.waitFor();
+  const first=await cue.boundingBox();
+  await page.mouse.move(a.x+35,a.y+28,{steps:3});
+  const second=await cue.boundingBox();
+  assert(second.x>first.x&&second.y>first.y,'cue follows pointer');
+  assert.equal(await cue.evaluate(el=>getComputedStyle(el).pointerEvents),'none');
+  await page.screenshot({path:path.join(out,'classic-files-copy-cue.png')});
+  await page.keyboard.press('Escape');await page.mouse.up();
+  await cue.waitFor({state:'detached'});
+  assert(!f.operations.some(op=>['arm','upload','download','mkdir'].includes(op.body.action)),'Escape cannot arm or copy');
+  report.checks.push('Classic Editor Files: trusted drag, pointer-following copy cue, non-hit-testing and Escape');
+ }finally{await f.close();}
+}
+(async()=>{assert(out,'TOOLKIT_TEST_OUTPUT required');if(process.env.NTK_FILE_ROW_CUE_ONLY==='1'){fs.mkdirSync(out,{recursive:true});browser=await chromium.launch({headless:true,executablePath:process.env.NTK_CHROMIUM_EXECUTABLE||undefined});try{await confirmClassicCue();assert.deepEqual(report.errors,[]);report.passed=true;save();}finally{clearTimeout(watchdog);await browser.close();}return;}assert(baseline,'NTK_FILE_DRAG_BASELINE_DIR must point to exact published119 source');assert.equal(require(path.join(baseline,'package.json')).version,'1.17.119');fs.mkdirSync(out,{recursive:true});report.sources={baselineVersion:'1.17.119',baselineDragSHA256:crypto.createHash('sha256').update(fs.readFileSync(path.join(baseline,'web/assets/editor-drag.js'))).digest('hex'),candidateDragSHA256:crypto.createHash('sha256').update(fs.readFileSync(path.join(current,'web/assets/editor-drag.js'))).digest('hex')};assert.notEqual(report.sources.baselineDragSHA256,report.sources.candidateDragSHA256,'Candidate must contain the scoped repair');browser=await chromium.launch({headless:true});try{
  await runRows(baseline,'baseline119');
  await runRows(current,'candidate',{surface:'full'});
  await runRows(current,'candidate',{surface:'editor'});

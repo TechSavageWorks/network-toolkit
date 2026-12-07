@@ -82,6 +82,7 @@ See the [Terminal guide](docs/guide/terminal.md).
 - **Windows defaults:** with the Windows setup you can make it your default app for text, configuration, script and source files, or pick it under **Open with** for any other file. You can also make it **replace Windows Notepad** system-wide (the way the Notepad Replacer app does, with administrator approval and a one-click undo), or just set it as the Windows default for text files from **App settings → Editor**.
 - **Picks up where you left off:** like Notepad, it reopens the files and unsaved changes you had open last time.
 - **Text size and drag-out:** hold Ctrl and roll the mouse wheel over the text to change its size. Drag a tab's file icon out of the window to save a copy of it on the desktop or in a folder, or to upload it on a web page.
+- **File row copy cue:** while dragging a Files row inside the Native app, a compact hint follows the pointer and clears on Escape or release, matching the Classic copy cue.
 - In a narrow Text Editor window, Docs, Connect and Files open over the document. Widen the window to restore your sidebar layout.
 - **Document Map and Document List:** like Notepad++, a **Document Map** at the right edge shows the whole document and the part on screen (drag its edge to widen it; wide enough, a short document shows its text), and the **Document List** in the sidebar lists the open documents. **More** → **View** chooses which of the sidebar's Docs, Connect and Files buttons it shows, or none for the full width.
 - **Keep a separate copy:** in the Text Editor choose **More → Save copy** to export the current text without changing the open tab or clearing its unsaved edits.
@@ -109,6 +110,21 @@ See the [Text Editor guide](docs/guide/editor.md).
 ## Screenshots
 
 Expand a screenshot title to view the image here. All captures use fictional example data.
+
+<details>
+<summary><b>Copy cue while dragging an Editor file row</b></summary>
+
+<img src="docs/images/native-editor-copy-cue.png" alt="Native Editor Files row held over the document with the pointer-following Copy files cue visible" width="900">
+
+</details>
+
+<details>
+<summary><b>Recover preserved update files</b></summary>
+
+<img src="docs/images/update-cleanup-dark.png" alt="Native Updates settings with Retry cleanup and Show file in folder controls in the dark theme" width="900">
+<img src="docs/images/update-cleanup-light.png" alt="The same update cleanup recovery controls in the light theme" width="900">
+
+</details>
 
 <details>
 <summary><b>Packet capture explained in plain words</b></summary>
@@ -306,6 +322,8 @@ The topic guides explain each area of the app:
 Use scanning, configuration, capture and connection features only on networks and systems you own or are authorized to administer. Protected system changes require review and Windows approval. Keep credentials private and check the destination before transferring or overwriting files.
 
 ## Updates and settings
+
+If update cleanup is pending, **Show file in folder** selects the preserved file and **Retry cleanup** tries again. Automatic retries are limited; the current app and rollback copy are kept.
 
 Use **Check for updates** to check manually; automatic checks run while enabled. Beta updates are available only after opting in to the beta channel. Downloading and installing an update requires explicit approval, and packages are verified against `SHA256SUMS` before installation. Your saved profiles, settings and credential vault are kept. An update does not run Setup: if an older Setup offered the Text Editor for only some file types, **App settings → Updates** offers to run this version's Setup once ([details](docs/guide/settings-and-updates.md#updates)).
 

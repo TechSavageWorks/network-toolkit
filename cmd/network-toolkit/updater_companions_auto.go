@@ -120,7 +120,7 @@ func (a *application) installCompanionsAfterUpdate(ctx context.Context, confirme
 	}
 	// A check or a manual action that started first finishes first (a check
 	// takes at most about 25 s).
-	for deadline := time.Now().Add(40 * time.Second); a.updater.networkBusy || a.updater.installing; {
+	for deadline := time.Now().Add(40 * time.Second); a.updater.networkBusy || a.updater.installing || a.updater.cleanup.Busy; {
 		if time.Now().After(deadline) || ctx.Err() != nil {
 			return
 		}

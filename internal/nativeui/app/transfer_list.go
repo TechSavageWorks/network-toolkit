@@ -45,6 +45,8 @@ type fileList struct {
 	// that becomes a plain click when no drag starts.
 	DragOut    func(at ui.Point) *explorerOut
 	DragAcross func() func(*ui.Ctx, ui.Point) bool
+	DragCheck  func() func() bool
+	dragValid  func() bool
 	across     func(*ui.Ctx, ui.Point) bool
 	from       ui.Point
 	moved      bool
@@ -338,6 +340,17 @@ func (l *fileList) FileDropInterest() (bool, bool) {
 	return l.OnDrop != nil, l.OnDrop != nil && l.DropAvailable != nil && l.DropAvailable()
 }
 
+const fileCopyDragHint = "Copy files · Drop into editor or folder · Esc cancels"
+
+func (l *fileList) CancelCopyDrag() {
+	l.across, l.moved, l.pending = nil, false, 0
+	l.dragValid = nil
+	if l.out != nil {
+		l.out.release()
+		l.out = nil
+	}
+}
+
 func (l *fileList) Event(x *ui.Ctx, e *ui.Event) bool {
 	rows := l.rows()
 	switch e.Kind {
@@ -359,15 +372,27 @@ func (l *fileList) Event(x *ui.Ctx, e *ui.Event) bool {
 		x.Invalidate()
 		return true
 	case ui.MouseMove:
+		if l.dragValid != nil && !l.dragValid() {
+			x.ClearCopyDragHint(l)
+			l.CancelCopyDrag()
+		}
 		if l.across != nil && x.Pressed(l) && math.Hypot(e.Pos.X-l.from.X, e.Pos.Y-l.from.Y) >= 5 {
 			l.moved = true
 			l.pending = 0
+		}
+		size := x.WindowSize()
+		inside := (ui.Rect{W: size.W, H: size.H}).Contains(e.Pos)
+		if !inside {
+			x.ClearCopyDragHint(l)
 		}
 		if d := l.out; d != nil && x.Pressed(l) && (l.across == nil || !d.shell.Bounds.Contains(e.Pos) || d.handed) {
 			d.move(e.Pos)
 			if d.started {
 				l.pending = 0
 			}
+		}
+		if inside && (l.moved || l.out != nil && l.out.started && l.out.valid()) && (l.out == nil || !l.out.handed) {
+			x.SetCopyDragHint(l, e.Pos, fileCopyDragHint)
 		}
 		if l.dragX && l.maxHX() > 0 {
 			l.scrollHorizontalTo(e.Pos.X)
@@ -391,6 +416,7 @@ func (l *fileList) Event(x *ui.Ctx, e *ui.Event) bool {
 		}
 		across, moved := l.across, l.moved
 		l.across, l.moved = nil, false
+		l.dragValid = nil
 		if moved && across != nil && (d == nil || !d.handed) && e.Button == ui.ButtonLeft {
 			if across(x, e.Pos) {
 				return true
@@ -472,6 +498,7 @@ func (l *fileList) Event(x *ui.Ctx, e *ui.Event) bool {
 		}
 		l.pending = 0
 		l.across, l.moved = nil, false
+		l.dragValid = nil
 		plain := e.Button == ui.ButtonLeft && !e.Ctrl() && !e.Shift() && !e.Alt() && e.Clicks < 2
 		if plain && (l.DragOut != nil || l.DragAcross != nil) && l.pane.selected[rows[i].Path] && len(l.pane.chosen()) > 1 {
 			// Keep a multiple selection for a drag; a click without one
@@ -489,6 +516,9 @@ func (l *fileList) Event(x *ui.Ctx, e *ui.Event) bool {
 				l.across, l.from = l.DragAcross(), e.Pos
 			}
 			if l.out != nil || l.across != nil {
+				if l.DragCheck != nil {
+					l.dragValid = l.DragCheck()
+				}
 				x.Capture(l)
 			}
 		}
@@ -504,11 +534,8 @@ func (l *fileList) Event(x *ui.Ctx, e *ui.Event) bool {
 		return true
 	case ui.KeyDown:
 		if e.Key == ui.KeyEscape && (l.across != nil || l.out != nil) {
-			l.across, l.moved, l.pending = nil, false, 0
-			if l.out != nil {
-				l.out.release()
-				l.out = nil
-			}
+			x.ClearCopyDragHint(l)
+			l.CancelCopyDrag()
 			return true
 		}
 		cur := l.pane.cursor

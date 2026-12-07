@@ -637,6 +637,13 @@ func wndProc(hwnd uintptr, m uint32, wp, lp uintptr) uintptr {
 		}
 		w.UI.Dispatch(&nativeui.Event{Kind: nativeui.MouseMove, Pos: w.pos(lp), Mods: mods(), Time: time.Now()})
 		return 0
+	case wmCaptureChanged:
+		// OS takeover/capture loss must not submit the active file-row drag.
+		// Normal MouseUp and intentional OLE takeover have already cleared
+		// the cue, so this does not change those existing gesture paths.
+		if w.buttons != 0 && w.UI.CancelCopyDragHint() {
+			w.buttons = 0
+		}
 	case wmMouseLeave:
 		w.tracking = false
 		if w.buttons == 0 {

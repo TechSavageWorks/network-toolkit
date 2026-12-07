@@ -36,8 +36,29 @@ async function make(repo,viewport,mode='main',dpr=1){
 }
 const check=name=>{report.checks.push(name);console.log('PASS '+name)};
 (async()=>{
- fs.mkdirSync(out,{recursive:true});browser=await chromium.launch({headless:true,args:['--no-sandbox']});
+ fs.mkdirSync(out,{recursive:true});browser=await chromium.launch({headless:true,executablePath:process.env.NTK_CHROMIUM_EXECUTABLE||undefined,args:['--no-sandbox']});
  const {p,context}=await make(root,{width:1280,height:800});current=p;
+ const search=p.getByRole('button',{name:'Search tools and commands',exact:true});
+ const word=search.locator('.ux-search-word'),glyph=search.locator('.ux-search-glyph');
+ assert(await word.isVisible()&&!(await glyph.isVisible()),'expanded sidebar keeps the text face');
+ const full=await search.boundingBox();
+ await p.evaluate(()=>{state.navigationCollapsed=true;NetworkToolkitNavigation.sync();});
+ assert(await glyph.isVisible()&&!(await word.isVisible()),'collapsed sidebar renders the magnifier without lettering');
+ const compact=await search.boundingBox();
+ assert.equal(compact.width,full.width);assert.equal(compact.height,full.height);
+ assert.match(await search.getAttribute('title'),/Ctrl\+Shift\+P/);
+ await search.focus();
+ assert(await search.evaluate(el=>el===document.activeElement));
+ for(const key of ['Enter','Space','Control+Shift+P']){
+  await p.keyboard.press(key);
+  await p.getByRole('dialog',{name:'Search tools and commands',exact:true}).waitFor();
+  await p.keyboard.press('Escape');
+  assert(await search.evaluate(el=>el===document.activeElement),'closing returns focus to Search');
+ }
+ await p.screenshot({path:path.join(out,'phase3-compact-search.png')});report.screenshots.push('phase3-compact-search.png');
+ check('Collapsed rail shows the magnifier and preserves Search size, tooltip, focus and keyboard');
+ await p.evaluate(()=>{state.navigationCollapsed=false;NetworkToolkitNavigation.sync();});
+ if(process.env.NTK_SEARCH_RAIL_ONLY==='1'){await context.close();report.passed=true;return;}
  const nav=await p.evaluate(()=>({ids:[...document.querySelectorAll('#navigation [data-page]')].map(b=>b.dataset.page),
   groups:[...document.querySelectorAll('#navigation .nav-label')].map(x=>x.textContent)}));
  assert.deepEqual(nav.groups,['Home','Diagnose','Connect','Transfer','Configure']);
