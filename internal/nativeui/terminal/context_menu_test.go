@@ -10,6 +10,7 @@ import (
 
 	ui "networktoolkit/internal/nativeui"
 	"networktoolkit/internal/nativeui/app"
+	"networktoolkit/internal/nativeui/appstate"
 	"networktoolkit/internal/nativeui/nativeuitest"
 )
 
@@ -60,9 +61,19 @@ func TestClassicMenuChoicesPreserveExplicitlyHiddenItems(t *testing.T) {
 	}
 }
 
-func TestClassicMenuUsesSavedChoicesAndRejectsStalePane(t *testing.T) {
+func newMenuTestWorkspace() *Workspace {
 	shell := app.NewShell(nil, "0.0.0")
 	w := NewWorkspace(shell)
+	// Nil-engine workspaces share appstate. Give each menu fixture a fresh
+	// store so choosing a custom menu cannot change another fixture's defaults.
+	fixtureApp := *w.app
+	fixtureApp.State = appstate.New(nil, shell.Post)
+	w.app = &fixtureApp
+	return w
+}
+
+func TestClassicMenuUsesSavedChoicesAndRejectsStalePane(t *testing.T) {
+	w := newMenuTestWorkspace()
 	h := nativeuitest.NewHost()
 	u := ui.NewUI(ui.Dark, h, w)
 	u.Resize(ui.Size{W: 1280, H: 800})
@@ -140,7 +151,7 @@ func TestContextMenuInSplitAndDetachedWindows(t *testing.T) {
 	for _, theme := range []ui.Theme{ui.Dark, ui.Light} {
 		for _, mode := range []string{"split", "detached"} {
 			t.Run(theme.Name+"/"+mode, func(t *testing.T) {
-				w := NewWorkspace(app.NewShell(nil, "0.0.0"))
+				w := newMenuTestWorkspace()
 				h := nativeuitest.NewHost()
 				u := ui.NewUI(theme, h, w)
 				size := ui.Size{W: 1280, H: 800}
