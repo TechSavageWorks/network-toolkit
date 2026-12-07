@@ -13,6 +13,7 @@ on:
       - .github/workflows/parity.yml
       - scripts/parity-shots.browser.cjs
       - scripts/app-interaction.browser.cjs
+      - internal/nativeui/editor/compare_test.go
       - internal/nativeui/terminal/context_menu.go
       - internal/nativeui/terminal/context_menu_test.go
       - internal/nativeui/tools/parity_test.go
@@ -71,6 +72,29 @@ jobs:
           PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-parity/node_modules/playwright
           PARITY_EDGE: '1'
         run: node scripts/parity-shots.browser.cjs "$RUNNER_TEMP/parity/native" "$RUNNER_TEMP/parity/classic" "$RUNNER_TEMP/parity/side-by-side"
+      - name: Compare same-named editor tabs in both themes
+        shell: bash
+        env:
+          GOTOOLCHAIN: local
+          NTK_PREVIEW_GDI: '1'
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-parity/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/parity/editor-compare-checks
+        run: |
+          NTK_PREVIEW="$RUNNER_TEMP/parity/native" go test -mod=vendor ./internal/nativeui/editor -run '^TestCompareToMenuIdentifiesTheExactTab and detached terminal menus in both themes
+        shell: bash
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-parity/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/parity/menu-checks
+        run: node scripts/app-interaction.browser.cjs --terminal-menu-parity "$RUNNER_TEMP/parity/native" "$RUNNER_TEMP/parity/classic" "$RUNNER_TEMP/parity/side-by-side"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: parity-screens
+          path: ${{ runner.temp }}/parity
+          if-no-files-found: error
+          retention-days: 14
+ -count=1
+          node scripts/app-interaction.browser.cjs --editor-compare-parity "$RUNNER_TEMP/parity/native" "$RUNNER_TEMP/parity/classic" "$RUNNER_TEMP/parity/side-by-side"
       - name: Compare split and detached terminal menus in both themes
         shell: bash
         env:
