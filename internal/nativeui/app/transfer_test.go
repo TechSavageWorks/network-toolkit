@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -333,11 +334,14 @@ func TestTransferNamesAndPaths(t *testing.T) {
 
 func TestTransferExplorerDropUpload(t *testing.T) {
 	for _, surface := range []string{"file row", "folder address", "empty pane"} {
-		t.Run(surface, func(t *testing.T) { testTransferExplorerDropUpload(t, surface) })
+		t.Run(surface, func(t *testing.T) { testTransferExplorerDropUpload(t, surface, false) })
 	}
+	t.Run("existing name with manual overwrite enabled", func(t *testing.T) {
+		testTransferExplorerDropUpload(t, "folder address", true)
+	})
 }
 
-func testTransferExplorerDropUpload(t *testing.T, surface string) {
+func testTransferExplorerDropUpload(t *testing.T, surface string, existing bool) {
 	h := newTransferHarness(t, ui.Dark)
 	h.page.setMode("client")
 	v := h.page.views["ssh"]
@@ -346,7 +350,15 @@ func testTransferExplorerDropUpload(t *testing.T, surface string) {
 	c.cfg.password = "example"
 	c.connect()
 	h.settle("connection", func() bool { return c.connected && c.remote.loaded && c.local.loaded })
-	path := filepath.Join(t.TempDir(), "test fixture.cfg")
+	name := "test fixture.cfg"
+	if existing {
+		name = "ap-floor2.cfg"
+		if !slices.ContainsFunc(c.remote.entries, func(e rbEntry) bool { return e.Name == name }) {
+			t.Fatal("existing remote destination is missing from the synthetic listing")
+		}
+		c.overwrite = true // the user enabled Overwrite for explicit transfers
+	}
+	path := filepath.Join(t.TempDir(), name)
 	if err := os.WriteFile(path, []byte("fixture"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -391,11 +403,60 @@ func testTransferExplorerDropUpload(t *testing.T, surface string) {
 	upload.OnClick()
 	h.settle("upload", func() bool { return !c.busy })
 	for _, r := range h.posts() {
-		if r["action"] == "upload" && r["localPath"] == path && r["path"] == "/backups/test fixture.cfg" && r["connectionId"] == "conn1" && r["overwrite"] == false {
+		if r["action"] == "upload" && r["localPath"] == path && r["path"] == "/backups/"+name && r["connectionId"] == "conn1" {
+			if r["overwrite"] != false {
+				t.Fatalf("unrelated manual Overwrite selection leaked into a Windows Explorer drop onto an existing name: %v", r)
+			}
+			if existing && !c.overwrite {
+				t.Fatal("drop cleared the manual transfer preference")
+			}
 			return
 		}
 	}
 	t.Fatalf("missing exact upload request: %v", h.posts())
+}
+
+// The independent, manual file picker still honors a deliberately enabled
+// manual Overwrite option. Only the external Explorer path loses that option.
+func TestManualSFTPUploadKeepsOverwriteChoice(t *testing.T) {
+	h := newTransferHarness(t, ui.Dark)
+	h.page.setMode("client")
+	v := h.page.views["ssh"]
+	c := v.c
+	c.cfg.Host, c.cfg.Username, c.cfg.Fingerprint = "192.0.2.12", "operator", "SHA256:exampleexampleexample"
+	c.cfg.password = "fixture"
+	c.connect()
+	h.settle("connection", func() bool { return c.connected && c.remote.loaded })
+	path := filepath.Join(t.TempDir(), "ap-floor2.cfg")
+	if err := os.WriteFile(path, []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c.overwrite = true
+	v.uploadPaths([]string{path}, false)
+	h.settle("manual upload confirmation", func() bool { return len(h.ui.Overlays()) > 0 })
+	for _, req := range h.posts() {
+		if req["action"] == "upload" {
+			t.Fatal("manual selection bypassed confirmation")
+		}
+	}
+	var upload *ui.Button
+	ui.Walk(h.ui.Overlays()[0].Widget, func(w ui.Widget) bool {
+		if b, ok := w.(*ui.Button); ok && b.Text == "Upload" {
+			upload = b
+		}
+		return true
+	})
+	if upload == nil {
+		t.Fatal("manual Upload confirmation is missing")
+	}
+	upload.OnClick()
+	h.settle("manual upload", func() bool { return !c.busy })
+	for _, req := range h.posts() {
+		if req["action"] == "upload" && req["path"] == "/backups/ap-floor2.cfg" && req["overwrite"] == true {
+			return
+		}
+	}
+	t.Fatal("manual file chooser did not honor explicit Overwrite")
 }
 
 func TestTransferExplorerDropRefusesFTPRemotePane(t *testing.T) {

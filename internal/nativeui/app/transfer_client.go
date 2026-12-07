@@ -791,8 +791,11 @@ type rbOp struct {
 	side    string
 	entries []rbEntry
 	name    string
-	// for paste: the destination side's folder
+	// The destination side's folder.
 	dest string
+	// An Explorer drop has no overwrite approval of its own. A previously
+	// checked option for manual controls must not supply that approval.
+	noOverwrite bool
 }
 
 // perform runs one confirmed operation (perform in remote-browser.js).
@@ -800,7 +803,7 @@ func (c *rbClient) perform(op rbOp) {
 	if c.busy {
 		return
 	}
-	overwrite := c.overwrite
+	overwrite := c.overwrite && !op.noOverwrite
 	if op.dest == "" {
 		switch op.action {
 		case "upload":

@@ -3,6 +3,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -28,7 +29,13 @@ func TestClassicMainWindow(t *testing.T) {
 		return
 	}
 	t.Log("WebView2 Runtime available; checking the actual no-override embedded Classic launch")
-	startWindowsInterface(t, "Network Toolkit", "", "", false)
+	if !t.Run("default", func(t *testing.T) {
+		startWindowsInterface(t, "Network Toolkit", "", "", false)
+	}) {
+		t.Run("explicit WebView2 control", func(t *testing.T) {
+			startWindowsInterface(t, "Network Toolkit", "webview2", "", false)
+		})
+	}
 }
 
 // TestNativeMainWindow verifies that a launch override wins over a saved choice.
@@ -153,6 +160,7 @@ func startWindowsInterface(t *testing.T, want, override, savedMode string, nativ
 	threadProcess := user32.NewProc("GetWindowThreadProcessId")
 	visible := user32.NewProc("IsWindowVisible")
 	title, _ := syscall.UTF16PtrFromString(want)
+	fatalClass, _ := syscall.UTF16PtrFromString("#32770")
 	wantClass := "NetworkToolkit.WebView2.Window"
 	if native {
 		wantClass = "NetworkToolkitNativeWindow"
@@ -166,21 +174,31 @@ func startWindowsInterface(t *testing.T, want, override, savedMode string, nativ
 			t.Fatalf("the app ended before its window opened\n%s", appLog())
 		default:
 		}
-		h, _, _ := findWindow.Call(uintptr(unsafe.Pointer(classPtr)), uintptr(unsafe.Pointer(title)))
-		if h != 0 {
-			var pid uint32
-			threadProcess.Call(h, uintptr(unsafe.Pointer(&pid)))
-			if int(pid) == cmd.Process.Pid {
-				if v, _, _ := visible.Call(h); v != 0 {
-					hwnd = h
-					break
+		nextOwned := func(class *uint16) uintptr {
+			h, _, _ := findWindow.Call(uintptr(unsafe.Pointer(class)), uintptr(unsafe.Pointer(title)))
+			for h != 0 {
+				var pid uint32
+				threadProcess.Call(h, uintptr(unsafe.Pointer(&pid)))
+				if int(pid) == cmd.Process.Pid {
+					return h
 				}
+				h, _, _ = findChild.Call(0, h, uintptr(unsafe.Pointer(class)), uintptr(unsafe.Pointer(title)))
+			}
+			return 0
+		}
+		if fatal := nextOwned(fatalClass); fatal != 0 {
+			t.Fatalf("app reported an early native launch error: %s\n%s", startupWindowDetails(cmd.Process.Pid), appLog())
+		}
+		if h := nextOwned(classPtr); h != 0 {
+			if v, _, _ := visible.Call(h); v != 0 {
+				hwnd = h
+				break
 			}
 		}
 		time.Sleep(250 * time.Millisecond)
 	}
 	if hwnd == 0 {
-		t.Fatalf("no visible %q window of the app's process within 60 s\n%s", want, appLog())
+		t.Fatalf("no visible %q window of the app's process within 60 s: %s\n%s", want, startupWindowDetails(cmd.Process.Pid), appLog())
 	}
 	var class [128]uint16
 	user32.NewProc("GetClassNameW").Call(hwnd, uintptr(unsafe.Pointer(&class[0])), uintptr(len(class)))
@@ -218,4 +236,50 @@ func startWindowsInterface(t *testing.T, want, override, savedMode string, nativ
 	}
 	t.Logf("%s started as %q; saved preference %q left intact", want, wantClass, savedMode)
 	return nativeWindowRun{hwnd: hwnd, pid: cmd.Process.Pid, exited: exited, log: appLog}
+}
+
+// Report only the isolated app's windows. If desktop.Run aborts before the
+// Classic host shows, its error is on an owned native dialog, not stdout.
+func startupWindowDetails(ownerPID int) string {
+	dll := syscall.NewLazyDLL("user32.dll")
+	procPID := dll.NewProc("GetWindowThreadProcessId")
+	visible := dll.NewProc("IsWindowVisible")
+	className := dll.NewProc("GetClassNameW")
+	windowText := dll.NewProc("GetWindowTextW")
+	timedMessage := dll.NewProc("SendMessageTimeoutW")
+	var details []string
+	readClass := func(hwnd uintptr) string {
+		var v [128]uint16
+		className.Call(hwnd, uintptr(unsafe.Pointer(&v[0])), uintptr(len(v)))
+		return syscall.UTF16ToString(v[:])
+	}
+	describePopup := syscall.NewCallback(func(child, _ uintptr) uintptr {
+		if readClass(child) == "Static" {
+			var msg [512]uint16
+			var copied uintptr
+			timedMessage.Call(child, 0x000D, uintptr(len(msg)), uintptr(unsafe.Pointer(&msg[0])), 2, 200, uintptr(unsafe.Pointer(&copied)))
+			if line := syscall.UTF16ToString(msg[:]); line != "" {
+				details = append(details, line)
+			}
+		}
+		return 1
+	})
+	top := syscall.NewCallback(func(hwnd, _ uintptr) uintptr {
+		var pid uint32
+		procPID.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
+		if int(pid) != ownerPID {
+			return 1
+		}
+		var caption [128]uint16
+		windowText.Call(hwnd, uintptr(unsafe.Pointer(&caption[0])), uintptr(len(caption)))
+		show, _, _ := visible.Call(hwnd)
+		class := readClass(hwnd)
+		details = append(details, fmt.Sprintf("class=%q title=%q visible=%v", class, syscall.UTF16ToString(caption[:]), show != 0))
+		if class == "#32770" {
+			dll.NewProc("EnumChildWindows").Call(hwnd, describePopup, 0)
+		}
+		return 1
+	})
+	dll.NewProc("EnumWindows").Call(top, 0)
+	return strings.Join(details, "; ")
 }

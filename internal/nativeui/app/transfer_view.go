@@ -16,21 +16,21 @@ type rbView struct {
 	ui.Node
 	c *rbClient
 
-	rail      *ui.Box
-	railBtns  map[string]*railButton
-	sidebar   *ui.Box
-	sideHead  *ui.Label
-	sideBody  *ui.Box
-	sideScrl  *ui.Scroll
-	sideDiv   *dragBar
-	main      *ui.Box
+	rail       *ui.Box
+	railBtns   map[string]*railButton
+	sidebar    *ui.Box
+	sideHead   *ui.Label
+	sideBody   *ui.Box
+	sideScrl   *ui.Scroll
+	sideDiv    *dragBar
+	main       *ui.Box
 	mainScroll *ui.Scroll
-	explorer  *ui.Box
-	actDiv    *dragBar
-	activity  *ui.Box
-	actList   *ui.Box
-	actScroll *ui.Scroll
-	queue     *ui.Label
+	explorer   *ui.Box
+	actDiv     *dragBar
+	activity   *ui.Box
+	actList    *ui.Box
+	actScroll  *ui.Scroll
+	queue      *ui.Label
 
 	status    *ui.Box
 	statusTxt *ui.Label
@@ -1316,12 +1316,12 @@ func (v *rbView) uploadOS() {
 			c.page.shell.Toast("The remote folder or connection changed. Select the files again.", "error")
 			return
 		}
-		v.uploadPaths([]string{path})
+		v.uploadPaths([]string{path}, false)
 	})
 }
 
 // uploadPaths handles the file picker and Explorer drops on the remote pane.
-func (v *rbView) uploadPaths(paths []string) {
+func (v *rbView) uploadPaths(paths []string, externalDrop bool) {
 	c := v.c
 	if !c.connected || c.busy || c.remote.loading || !c.remote.loaded {
 		c.page.shell.Toast("Open a remote folder before uploading files.", "info")
@@ -1348,7 +1348,7 @@ func (v *rbView) uploadPaths(paths []string) {
 			return
 		}
 		if len(items) > 0 {
-			c.confirmTransfer("upload", items)
+			c.reviewTransfer("upload", items, externalDrop)
 		}
 	})
 }
@@ -1377,15 +1377,21 @@ func (v *rbView) transfer(action string) {
 
 // confirmTransfer is dialog(k, 'upload'|'download').
 func (c *rbClient) confirmTransfer(action string, items []rbEntry) {
+	c.reviewTransfer(action, items, false)
+}
+
+func (c *rbClient) reviewTransfer(action string, items []rbEntry, externalDrop bool) {
 	text := "Upload"
 	dest := c.remote.path
 	if action == "download" {
 		text, dest = "Download", c.local.path
 	}
 	epoch, local, remote, lr, rr := c.epoch, c.local.path, c.remote.path, c.local.request, c.remote.request
-	body := ui.VBox(8,
-		para(fmt.Sprintf("Copy %d item(s), including selected folders and their contents?", len(items)), 12, ui.ToneText),
-		para("Target folder: "+dest, 11, ui.ToneMuted))
+	message := fmt.Sprintf("Copy %d item(s), including selected folders and their contents?", len(items))
+	if externalDrop {
+		message += " Existing files will not be replaced."
+	}
+	body := ui.VBox(8, para(message, 12, ui.ToneText), para("Target folder: "+dest, 11, ui.ToneMuted))
 	var d *ui.Dialog
 	cancel := ui.NewButton("Cancel", "", ui.BtnGhost, func() { d.Close() })
 	ok := ui.NewButton(text, "", ui.BtnPrimary, func() {
@@ -1394,7 +1400,7 @@ func (c *rbClient) confirmTransfer(action string, items []rbEntry) {
 			c.page.shell.Toast("The transfer folder or connection changed. Confirm the transfer again.", "error")
 			return
 		}
-		c.perform(rbOp{action: action, entries: items, dest: dest})
+		c.perform(rbOp{action: action, entries: items, dest: dest, noOverwrite: externalDrop})
 	})
 	d = ui.NewDialog(text, body, cancel, ok)
 	d.Show(c.page.x)
