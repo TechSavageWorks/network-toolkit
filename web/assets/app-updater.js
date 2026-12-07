@@ -348,7 +348,7 @@
         if(!response.ok)throw new Error(value.error||'Import failed ('+response.status+').');return value;
       },
       announce:snapshotValue=>{const item=notice(snapshotValue,preferences());if(!item||item.key===announcedKey)return;announcedKey=item.key;toast('Network Toolkit '+item.version+' is available. See what\u2019s new in the update notice at the top of the app.');},
-      render:()=>{render();const data=controller?.snapshot().data;if(data?.restartedAfterUpdate&&!updateWelcomeShown){updateWelcomeShown=true;toast('Now running Network Toolkit '+data.currentVersion+'. Your saved settings are kept.');}if(data?.executable?.warning&&!namingWarningShown){namingWarningShown=true;toast('The app is running, but stable filename setup needs attention.','error',{label:'Open Updates',run:openUpdateSettings});}companionsProgress(data);},reveal,
+      render:()=>{render();const data=controller?.snapshot().data;if(data?.restartedAfterUpdate&&!updateWelcomeShown){updateWelcomeShown=true;toast('Now running Network Toolkit '+data.currentVersion+'. Your saved settings are kept.');}if(data?.executable?.warning&&!namingWarningShown){namingWarningShown=true;toast(data?.cleanup?.pending?'Some update files were preserved. Open Updates to retry cleanup.':'The app is running, but stable filename setup needs attention.','error',{label:'Open Updates',run:openUpdateSettings});}companionsProgress(data);},reveal,
       restarting:()=>{toast('Installing update. The app will close, then reopen. Allow up to 90 seconds.');}
     });return controller;
   }

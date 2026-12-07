@@ -26,6 +26,12 @@ jobs:
           go-version-file: go.mod
           cache: false
       - name: Verify real Windows locks and read-only files preserve current and rollback binaries
-        run: go test -mod=vendor ./cmd/network-toolkit -run '^TestUpdate(Cleanup|Retention)' -count=1 -timeout=3m -v
+        run: |
+          $fixtureTemp = Join-Path $env:GITHUB_WORKSPACE 'cleanup-fixture-temp'
+          New-Item -ItemType Directory -Path $fixtureTemp | Out-Null
+          $env:TEMP = $fixtureTemp
+          $env:TMP = $fixtureTemp
+          go test -mod=vendor ./cmd/network-toolkit -run '^TestUpdate(Cleanup|Retention)' -count=1 -timeout=3m -v
       - name: Verify Classic recovery controls and updater behavior
+        if: success() || failure()
         run: node --test scripts/app-updater.test.cjs

@@ -12,7 +12,7 @@ import (
 
 func TestUpdateCleanupWindowsTemporaryFailureKeepsRollback(t *testing.T) {
 	retentionTestResetState(t)
-	for _, mode := range []string{"locked", "readonly"} {
+	for _, mode := range []string{"locked", "readonly", "late-metadata-locked"} {
 		t.Run(mode, func(t *testing.T) {
 			exeDir := t.TempDir()
 			root, err := updateStorageRoot(t.TempDir(), exeDir)
@@ -24,9 +24,12 @@ func TestUpdateCleanupWindowsTemporaryFailureKeepsRollback(t *testing.T) {
 			namingTestWrite(t, exe, updateTestPE("1.17.61"))
 			path := filepath.Join(exeDir, ".network-toolkit-swap-"+c.plan.Nonce+"-previous.exe")
 			namingTestWrite(t, path, c.previous)
+			if mode == "late-metadata-locked" {
+				path = filepath.Join(c.dir, "ready")
+			}
 			wide, _ := syscall.UTF16PtrFromString(path)
 			var unlock func()
-			if mode == "locked" {
+			if mode != "readonly" {
 				handle, err := syscall.CreateFile(wide, syscall.GENERIC_READ, syscall.FILE_SHARE_READ, nil, syscall.OPEN_EXISTING, 0, 0)
 				if err != nil {
 					t.Fatal(err)
@@ -45,7 +48,9 @@ func TestUpdateCleanupWindowsTemporaryFailureKeepsRollback(t *testing.T) {
 			}()
 			err = updateRetainAndName(root, exe, "1.17.61", c.dir)
 			var failure *updateCleanupFailure
-			if !errors.As(err, &failure) || len(failure.files) != 1 || failure.files[0] != path {
+			// Go may clear a read-only attribute while deleting an owned file;
+			// the real lock cases must remain pending until the handle is closed.
+			if (mode != "readonly" || err != nil) && (!errors.As(err, &failure) || len(failure.files) != 1 || failure.files[0] != path) {
 				t.Fatalf("wrong retained failure: %v", err)
 			}
 			assertKept := func() {
@@ -57,6 +62,11 @@ func TestUpdateCleanupWindowsTemporaryFailureKeepsRollback(t *testing.T) {
 				}
 			}
 			assertKept()
+			if mode == "late-metadata-locked" {
+				if _, err := os.Stat(filepath.Join(c.dir, "previous.exe")); !os.IsNotExist(err) {
+					t.Fatal("fixture did not reach partial cleanup")
+				}
+			}
 			unlock()
 			unlock = nil
 			if err = updateRetainAndName(root, exe, "1.17.61", c.dir); err != nil {

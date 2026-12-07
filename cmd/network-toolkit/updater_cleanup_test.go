@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http/httptest"
 	"os"
@@ -27,6 +28,47 @@ func TestUpdateCleanupExactFileAndRejectsUnlistedReveal(t *testing.T) {
 		if w.Code != 400 && w.Code != 409 {
 			t.Fatalf("unlisted path accepted: %d %s", w.Code, w.Body)
 		}
+	}
+}
+
+func TestUpdateCleanupReceiptRefusesChangedAndUnknownMembers(t *testing.T) {
+	retentionTestResetState(t)
+	for _, mode := range []string{"changed", "unknown-file", "unknown-member", "outside"} {
+		t.Run(mode, func(t *testing.T) {
+			root, exeDir := t.TempDir(), t.TempDir()
+			c := retentionTestStage(t, root, exeDir, "1.17.60", "1.17.61")
+			if err := retainCompletedUpdate(root, c); err != nil {
+				t.Fatal(err)
+			}
+			exe := filepath.Join(exeDir, updateStableExecutableName)
+			namingTestWrite(t, exe, updateTestPE("1.17.61"))
+			r := updateCleanupReceipt{Format: "NetworkToolkitCleanup/1", Dir: c.dir, Files: map[string]string{"ready": updateHash([]byte(c.plan.Nonce))}}
+			switch mode {
+			case "changed":
+				namingTestWrite(t, filepath.Join(c.dir, "ready"), []byte("changed"))
+			case "unknown-file":
+				namingTestWrite(t, filepath.Join(c.dir, "keep.txt"), []byte("keep"))
+			case "unknown-member":
+				r.Files["../previous.exe"] = c.plan.OriginalSHA256
+			case "outside":
+				r.Dir = filepath.Join(t.TempDir(), ".network-toolkit-update-outside")
+			}
+			path := cleanupReceiptPath(root, r.Dir)
+			b, _ := json.Marshal(r)
+			namingTestWrite(t, path, b)
+			if _, err := resumeUpdateCleanupReceipts(root, exe); err == nil {
+				t.Fatal("unsafe/incomplete cleanup reported success")
+			}
+			if updateHash(namingTestBytes(t, exe)) != c.plan.CandidateSHA256 || updateHash(namingTestBytes(t, filepath.Join(root, "previous.exe"))) != c.plan.OriginalSHA256 {
+				t.Fatal("current or rollback changed")
+			}
+			if _, err := os.Stat(path); err != nil {
+				t.Fatal("recovery receipt lost")
+			}
+			if mode == "changed" && string(namingTestBytes(t, filepath.Join(c.dir, "ready"))) != "changed" {
+				t.Fatal("changed file deleted")
+			}
+		})
 	}
 }
 

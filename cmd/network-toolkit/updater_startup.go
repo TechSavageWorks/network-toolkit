@@ -41,6 +41,9 @@ func (a *application) updateStartupReady() {
 			cleanupErr := a.updateRetentionAfterHealthyStartup()
 			a.updater.mu.Lock()
 			a.recordUpdateCleanupLocked(cleanupErr)
+			if a.updater.cleanup.Pending {
+				a.updater.cleanup.NextRetry = time.Now().Add(5 * time.Second).UnixMilli()
+			}
 			a.updater.mu.Unlock()
 			if err := a.reopenPromotedUpdate(); err != nil {
 				updateNamingState.Lock()

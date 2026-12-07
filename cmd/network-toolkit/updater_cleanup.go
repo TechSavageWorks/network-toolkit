@@ -46,6 +46,14 @@ type updateCleanupStatus struct {
 func (a *application) recordUpdateCleanupLocked(err error) {
 	c := &a.updater.cleanup
 	c.Busy = false
+	if err == nil && c.Pending {
+		for _, file := range c.Files {
+			if _, checkErr := os.Lstat(file.Path); !os.IsNotExist(checkErr) {
+				err = &updateCleanupFailure{message: "A previously preserved update file still needs review", files: []string{file.Path}}
+				break
+			}
+		}
+	}
 	if err == nil {
 		message := ""
 		if c.Pending || c.AutoRetries > 0 {
@@ -60,8 +68,8 @@ func (a *application) recordUpdateCleanupLocked(err error) {
 		return
 	}
 	var failure *updateCleanupFailure
+	c.Pending = true
 	if errors.As(err, &failure) {
-		c.Pending = true
 		c.Files = nil
 		seen := map[string]bool{}
 		for _, path := range failure.files {
@@ -173,5 +181,9 @@ func showUpdateCleanupFile(path string) error {
 		return errors.New("The preserved path changed; refresh update status")
 	}
 	// Direct argument, never a shell command or a caller-provided location.
-	return exec.Command("explorer.exe", "/select,"+path).Start()
+	cmd := exec.Command("explorer.exe", "/select,"+path)
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	return cmd.Process.Release()
 }
