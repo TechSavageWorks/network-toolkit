@@ -134,3 +134,62 @@ func TestClassicMenuBatchLookupDoesNotChangeSelectedOutput(t *testing.T) {
 		t.Fatal("explicitly selected pastes are not preserved")
 	}
 }
+
+func TestContextMenuInSplitAndDetachedWindows(t *testing.T) {
+	for _, theme := range []ui.Theme{ui.Dark, ui.Light} {
+		for _, mode := range []string{"split", "detached"} {
+			t.Run(theme.Name+"/"+mode, func(t *testing.T) {
+				w := NewWorkspace(app.NewShell(nil, "0.0.0"))
+				h := nativeuitest.NewHost()
+				u := ui.NewUI(theme, h, w)
+				size := ui.Size{W: 1280, H: 800}
+				if mode == "detached" {
+					size = ui.Size{W: 640, H: 400}
+				}
+				u.Resize(size)
+				w.apply(&Batch{Sessions: []SessionInfo{
+					{ID: "a", Label: "switch-core", Host: "switch.test", Type: "ssh", State: "connected"},
+					{ID: "b", Type: "ssh", State: "connected"},
+				}, Events: []Event{{Seq: 1, SessionID: "a", Type: "output", Data: []byte("IP 192.0.2.5")}}})
+				if mode == "split" {
+					w.setLayout(Layout{Kind: "columns", ColumnRatio: .5, RowRatio: .5})
+				} else {
+					w.dv.view = &app.ViewInfo{Kind: app.ViewTerminal, ID: "fixture-window"}
+					w.dv.sessionID = "a"
+					w.dv.ready = true
+					w.dv.views.Owners = map[string]viewOwner{"a": {ViewID: "fixture-window", Revision: 3}}
+				}
+				w.showInPane("a")
+				w.sync()
+				u.Layout()
+				s := w.current()
+				if s == nil || s.info.ID != "a" || !w.shown(s) {
+					t.Fatal("fixture did not show the intended session")
+				}
+				p := copyPoint(s.view, 0, 4)
+				w.showConsoleMenu(&u.Ctx, s, p, false)
+				u.Layout()
+				svg := nativeuitest.SVG(u, size)
+				for _, label := range []string{"Copy line", "Copy highlighted value", "Mouse and keyboard settings"} {
+					if !strings.Contains(svg, ">"+label+"</text>") {
+						t.Fatalf("render omitted %s", label)
+					}
+				}
+				nativeuitest.Render(t, u, size, "terminal-context-"+mode+"-"+theme.Name)
+				overlays := u.Overlays()
+				menu, ok := overlays[len(overlays)-1].Widget.(*ui.Menu)
+				if !ok {
+					t.Fatal("terminal context overlay is missing")
+				}
+				for _, item := range menu.Items {
+					if item.Text == "Copy line" && !item.Disabled {
+						item.Action()
+					}
+				}
+				if !strings.Contains(h.Clip, "192.0.2.5") {
+					t.Fatalf("context menu lost its originating session: %q", h.Clip)
+				}
+			})
+		}
+	}
+}

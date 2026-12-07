@@ -129,7 +129,10 @@ func (w *Workspace) consoleMenuItems(s *session, row, value copySnapshot) []ui.M
 		run      func()
 		disabled bool
 	}
-	connected := s.info.State == "connected" && w.canMutate(s) && !s.busy
+	acceptsInput := func() bool {
+		return s.info.State == "connected" && w.canMutate(s) && !s.busy && !w.dv.moving && !w.dv.returning
+	}
+	connected := acceptsInput()
 	liveNow := w.canMutate(s) && !s.busy && live(s.info.State) && s.info.State != "disconnecting"
 	font := w.store().Int("terminalFontSize", 13)
 	actions := map[string]action{
@@ -169,6 +172,9 @@ func (w *Workspace) consoleMenuItems(s *session, row, value copySnapshot) []ui.M
 		}, w.paneCount() < 2},
 		"control-c": {func() { w.sendKey("\x03") }, !connected},
 		"pager-toggle": {func() {
+			if !acceptsInput() {
+				return
+			}
 			s.out.prefs.autoPager = boolp(!w.prefs(s).autoPager)
 			w.syncConsole()
 			w.schedulePager(s)
@@ -177,7 +183,7 @@ func (w *Workspace) consoleMenuItems(s *session, row, value copySnapshot) []ui.M
 				msg = "Auto pager enabled."
 			}
 			w.shell.Toast(msg, "")
-		}, false},
+		}, !connected},
 		"reconnect":  {func() { w.reconnect(s) }, !w.canMutate(s) || s.busy || live(s.info.State)},
 		"disconnect": {func() { w.disconnect(s) }, !liveNow},
 		"move":       {w.moveWindow, w.detach == nil || w.detach.Disabled},
