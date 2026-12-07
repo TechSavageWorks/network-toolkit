@@ -57,7 +57,7 @@ func init() {
 	// Its Files and Connections panels stay with the main window.
 	app.RegisterView(app.ViewEditor, func(s *app.Shell) ui.Widget {
 		e := NewEditor(EngineBackend{Client: s.Engine}, s.Post)
-		e.UsePreferences(appstate.Of(s.Engine, appstate.Poster(s.Post)).State)
+		e.useEditorPreferences(appstate.Of(s.Engine, appstate.Poster(s.Post)).State)
 		editors[s] = e
 		e.attachFiles(s, true)
 		e.win = newWindowSync(e, s, s.View().ID)

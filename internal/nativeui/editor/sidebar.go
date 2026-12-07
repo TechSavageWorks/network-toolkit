@@ -35,6 +35,7 @@ type edSidebar struct {
 	ui.Box
 	e       *Editor
 	prefs   filesPrefs
+	store   PrefStore
 	shown   map[string]bool // editorPreferences.sidebarPanels
 	rail    *ui.Box
 	tabs    map[string]*edRailTab
@@ -209,8 +210,8 @@ func (s *edSidebar) readShown(raw json.RawMessage) {
 }
 
 func (s *edSidebar) remember() {
-	if s.e.prefs != nil && !s.e.reading {
-		_ = s.e.prefs.Set(filesPrefKey, s.prefs)
+	if s.store != nil && !s.e.reading {
+		_ = s.store.Set(filesPrefKey, s.prefs)
 	}
 }
 
