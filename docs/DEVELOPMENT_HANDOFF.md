@@ -1,6 +1,12 @@
-## Native terminal device names (PR 323)
+# Unreleased integration - Classic editor CSS invalidation guard (PR #178)
 
-Native tabs and pane pickers now use Saved and Recent names, then a trusted prompt name, then the endpoint. Reconnect preserves the label. Native and Classic exchange the existing prompt name field in terminal snapshots. The home process saves a returned name after acknowledging session ownership. Native tab widths track the label and address between the Classic 200 and 255 px bounds. The paired fixture renders normal, split and detached workspaces in both themes. Full hosted visual results belong with the integration build.
+Resumed the original PR on current main (cb0e6e3f). The obsolete graph-run-details styles were still present even though the control is no longer rendered. Removing them prevents their bare div selector after :has() from broadening Chromium's style invalidation work during editor input.
+
+The stylesheet guard and a traced 24-line comparison-editor fill detect the regression. The current main branch's trusted clipboard paste for larger comparison fixtures, exact-text checks, selection checks and peer-document checks are retained. The browser fixture has a focused --restyle-only mode so this performance guard can be checked without replaying unrelated layout cases.
+
+The pre-integration checkpoint used release metadata 1.21.134. The two Node stylesheet tests pass, and the same guard fails against current main on all three obsolete selectors. The focused browser trace passes on Chrome Headless Shell 151.0.7922.34 (24 lines, 132 updates, median 0 and maximum 2 restyled elements, no page or asset errors). Current main gives the same restyle counts with this browser, so this integration does not claim a newly measured speedup; the historical PR's timing measurements are not a fresh result. No owner files or network devices are used.
+
+---
 
 # 1.21.136 Beta 1 - Universal terminal highlighting
 
@@ -17,6 +23,8 @@ For Claude Code, ChatGPT/Codex and other development tools. Read AGENTS.md and t
 **Release rules.** Existing approval to merge and publish betas remains in force. Required quick checks are check, dependency-security and windows-browser-window on the exact branch and PR head; full checks run nightly or by dispatch. Resolve real failures. Before a versioned merge, inspect current main, tags, published releases and active release work, then use the next unused version. Do not reserve future numbers, reuse a published version, or overwrite published assets. Release runs through the existing signed workflow. Physical-device acceptance is reported honestly and is not a prerequisite for an already authorized beta.
 
 **Current work and next steps.** The PR or issue checkpoint is the live record; historical release sections below are snapshots.
+
+- [PR 323](https://github.com/TechSavageWorks/network-toolkit/pull/323) brings Native tab and pane labels in line with Classic. Saved and Recent names take priority, then a trusted prompt name, then the endpoint. A returned window hands the learned name back to its owner. Long tab labels expand to the Classic maximum. Paired full fixtures capture normal, split and detached workspaces in both themes.
 
 - [PR 309](https://github.com/TechSavageWorks/network-toolkit/pull/309), claude/project-thread-snkwxy: native window size, position and maximize state. Integrated current main; candidate 1.21.135 also adds quick placement-file coverage and fails real-window startup errors. Previous integration Windows checks passed. Next: exact revised-head quick checks, merge if version 135 remains unused, then verify signed release.
 - [PR 312](https://github.com/TechSavageWorks/network-toolkit/pull/312) merged as 1.21.137 and supplies the SFTP availability baseline for PR 319.
