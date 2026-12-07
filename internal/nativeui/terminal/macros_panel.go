@@ -258,7 +258,7 @@ func (m *macroUI) buildComposer() *ui.Box {
 	m.result = &sendMark{}
 	m.result.Hidden = true
 	b := boxed(ui.AxisRow, 5, func(x *ui.Ctx) ui.Style {
-		return ui.Style{Background: x.Theme.Panel, Border: x.Theme.Line, BorderW: 1, BorderSides: ui.Sides(true, false, true, false), Padding: ui.Sym(4, 7)}
+		return ui.Style{Background: x.Theme.Panel, Border: x.Theme.Line, BorderW: 1, BorderSides: ui.Sides(true, false, true, false), Padding: ui.Sym(5, 7)}
 	}, scope, recips, m.input, m.insertB, m.sendB, m.expandB, m.result)
 	m.composer = b
 	m.activity = newBtn("", "", kindGhost, func() {

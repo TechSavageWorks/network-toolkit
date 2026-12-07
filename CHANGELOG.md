@@ -1,3 +1,7 @@
+## 1.21.138 Beta 1 - Native terminal hover and copy
+
+- Native terminal highlights the row under the pointer. Click a highlighted address, interface or status value to copy it. A brief Copied notice appears in the pane where the copy succeeded.
+
 ## 1.21.137 Beta 1 - Terminal SFTP availability
 
 - The SFTP tab appears for recognized SFTP server software, devices that successfully offered SFTP in this window, and terminals opened from an existing SFTP connection. Other SSH devices keep Browse SFTP so the user can check once without an automatic subsystem probe on connection.

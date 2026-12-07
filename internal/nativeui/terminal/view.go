@@ -101,6 +101,14 @@ type View struct {
 	barDrag  bool
 	barGrab  float64
 
+	// Classic terminal mouse affordances (controlled by the shared Input setting).
+	CopyOnClick        bool
+	OnCopyValue        func(text, label string)
+	copyPress          *copyGesture
+	hoverRow           int // absolute line plus one, zero when outside the terminal grid
+	copyFeedback       string
+	cancelCopyFeedback func()
+
 	blinkOn    bool
 	blinkStop  func()
 	focused    bool
@@ -381,6 +389,7 @@ func (v *View) Paint(x *ui.Ctx, c ui.Canvas) {
 		return f
 	}
 	sa, sb := v.selRange()
+	hover := v.copyHoverRow(x)
 	for y := 0; y < rows; y++ {
 		abs := v.top + y
 		l := v.line(abs)
@@ -403,6 +412,10 @@ func (v *View) Paint(x *ui.Ctx, c ui.Canvas) {
 				c.FillRect(ui.Rect{X: v.inner.X + float64(i)*v.cellW, Y: top, W: float64(j-i) * v.cellW, H: v.cellH}, bg)
 			}
 			i = j
+		}
+		// Match the subtle full-row tint in Classic; paint before the normal selection.
+		if abs+1 == hover {
+			c.FillRect(ui.Rect{X: v.inner.X, Y: top, W: float64(cols) * v.cellW, H: v.cellH}, x.Theme.Accent.WithAlpha(.08))
 		}
 		// Selection.
 		if v.sel.active {
@@ -534,6 +547,7 @@ func (v *View) Paint(x *ui.Ctx, c ui.Canvas) {
 	if time.Now().Before(v.flashUntil) {
 		c.StrokeRoundRect(r, 4, 3, x.Theme.Accent)
 	}
+	v.paintCopyFeedback(x, c)
 }
 
 func (v *View) paintCursor(x *ui.Ctx, c ui.Canvas, l *term.Line, cx int, top float64, fontFor func(term.Attr) ui.Font, textY float64) {
@@ -859,6 +873,7 @@ func (v *View) Event(x *ui.Ctx, e *ui.Event) bool {
 		x.Invalidate()
 		return true
 	case ui.MouseDown:
+		v.copyPress = nil
 		if t := v.thumb(); v.look.Scrollbar && !t.Empty() && e.Pos.X >= v.Bounds.Right()-scrollbarW {
 			if t.Contains(e.Pos) {
 				v.barDrag, v.barGrab = true, e.Pos.Y-t.Y
@@ -889,6 +904,11 @@ func (v *View) Event(x *ui.Ctx, e *ui.Event) bool {
 			return true
 		}
 		if e.Button != ui.ButtonLeft {
+			return true
+		}
+		if g := v.valuePress(e); g != nil {
+			v.copyPress = g
+			x.Capture(v)
 			return true
 		}
 		now := time.Now()
@@ -931,6 +951,16 @@ func (v *View) Event(x *ui.Ctx, e *ui.Event) bool {
 		x.Invalidate()
 		return true
 	case ui.MouseMove:
+		if g := v.copyPress; g != nil {
+			if math.Hypot(e.Pos.X-g.at.X, e.Pos.Y-g.at.Y) <= valueDragThreshold {
+				return true
+			}
+			v.copyPress = nil
+			// A real drag is selection, not a copy gesture. Focus only now.
+			x.Focus(v)
+			v.sel = selection{active: true, aLine: g.anchorLine, aX: g.anchorCol, hLine: g.anchorLine, hX: g.anchorCol}
+			v.selDrag = 1
+		}
 		if v.barDrag {
 			t := v.thumb()
 			track := v.Bounds.H - 4 - t.H
@@ -954,6 +984,10 @@ func (v *View) Event(x *ui.Ctx, e *ui.Event) bool {
 			return true
 		}
 		if v.selDrag == 0 {
+			if hover := v.copyHoverRow(x); hover != v.hoverRow {
+				v.hoverRow = hover
+				x.Invalidate()
+			}
 			return false
 		}
 		// Dragging past the top or bottom scrolls.
@@ -984,7 +1018,19 @@ func (v *View) Event(x *ui.Ctx, e *ui.Event) bool {
 		}
 		x.Invalidate()
 		return true
+	case ui.MouseLeave:
+		v.copyPress = nil
+		v.hoverRow = 0
+		return false
 	case ui.MouseUp:
+		if g := v.copyPress; g != nil {
+			v.copyPress = nil
+			if v.CopyOnClick && v.OnCopyValue != nil && v.Emu.Mouse == term.MouseOff && e.Button == ui.ButtonLeft && e.Mods == 0 &&
+				math.Hypot(e.Pos.X-g.at.X, e.Pos.Y-g.at.Y) <= valueDragThreshold && v.valueAt(e.Pos) == g.value && v.copyStillCurrent(g.value) {
+				v.OnCopyValue(g.value.text, g.value.label)
+			}
+			return true
+		}
 		if v.barDrag {
 			v.barDrag = false
 			return true

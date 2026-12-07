@@ -204,6 +204,25 @@ jobs:
         env:
           GOTOOLCHAIN: local
         run: go test -mod=vendor ./cmd/network-toolkit -run '^TestTerminalShellExplicitApprovalAndLateCancellation$' -count=1 -timeout=45s -v
+      # Pull requests use the hosted Windows desktop. Keep this focused
+      # startup/ownership check off potentially noninteractive self-hosted runs.
+      - name: Verify editor readiness and acknowledged window transfers
+        if: github.event_name == 'pull_request'
+        env:
+          GOTOOLCHAIN: local
+          NETWORK_TOOLKIT_NATIVE_EDITOR_TEST: '1'
+          NETWORK_TOOLKIT_NATIVE_PERFORMANCE114: '1'
+          NETWORK_TOOLKIT_NATIVE_PERFORMANCE_BYTES: '1048576'
+          TOOLKIT_NATIVE_TEST_OUTPUT: ${{ runner.temp }}/ntk-editor-startup-checks
+        run: go test -mod=vendor ./cmd/network-toolkit -run '^TestNativeEditorTransferInstalledWebView2$' -count=1 -timeout=6m -v
+      - name: Retain editor startup and ownership evidence
+        if: always() && github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: editor-startup-checks
+          path: ${{ runner.temp }}/ntk-editor-startup-checks
+          if-no-files-found: error
+          retention-days: 7
   native-editor128-diagnostic:
     # Full suite: nightly and manual runs only.
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'

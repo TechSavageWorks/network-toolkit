@@ -80,6 +80,10 @@ let browser,page;
         }
         node=node.parentElement;
       }
+      for(const e of document.querySelectorAll('#terminalActiveActions *')) {
+        const b=e.getBoundingClientRect();
+        if(b.width && b.height && e instanceof HTMLElement) rows.push([e.id||e.className||e.tagName, [b.x,b.y,b.width,b.height].map(Math.round),e.children.length?'':e.textContent]);
+      }
       return rows;
     },request.id);
     console.log('Classic chrome '+label+' '+JSON.stringify(chrome));

@@ -75,6 +75,9 @@ async function shoot(browser, spec, theme) {
     }));
     console.log('Classic layout ' + spec.name + ' ' + JSON.stringify(rows));
   }
+  if (spec.name === 'page-overview' && await page.locator('#toolConfigFooter').isVisible()) {
+    throw new Error('Overview displayed a sidebar placement control without a sidebar.');
+  }
   await page.screenshot({path: path.join(out, spec.name + '-' + theme + '.png')});
   await context.close();
 }

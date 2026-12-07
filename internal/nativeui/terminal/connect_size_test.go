@@ -85,6 +85,10 @@ func TestFirstConnectionPromptUsesBottomRow(t *testing.T) {
 				}
 				v := s.view
 				if tc.name == "first" || tc.name == "unequal-column" {
+					ui.Walk(w.actions, func(widget ui.Widget) bool {
+						t.Logf("Native action %T %q %+v", widget, widget.Base().Label, widget.Base().Bounds)
+						return !widget.Base().Hidden
+					})
 					for _, widget := range w.panel.Children {
 						t.Logf("Native panel child %T: %+v hidden=%t", widget, widget.Base().Bounds, widget.Base().Hidden)
 					}

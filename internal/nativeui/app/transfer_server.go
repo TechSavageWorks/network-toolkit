@@ -130,7 +130,7 @@ type srvView struct {
 	sideDiv   *dragBar
 	primary   *ui.Box
 	card      *ui.Box
-	files     *ui.Box
+	files     *ui.Scroll
 	actDiv    *dragBar
 	logs      *ui.Box
 	logList   *ui.Box
@@ -164,6 +164,8 @@ type srvView struct {
 	pathTxt   *ui.Label
 	filter    *ui.TextField
 	list      *fileList
+
+	primaryScroll *ui.Scroll
 }
 
 var srvTitles = map[string][2]string{
@@ -203,11 +205,12 @@ func newSrvView(p *transferPage, proto string) *srvView {
 	}, step: 12}
 	v.primary = ui.VBox(6, v.card, v.files, v.actDiv, v.logs)
 	v.primary.Align = ui.AlignStretch
+	v.primaryScroll = ui.NewScroll(v.primary)
 	sideBox := styled(ui.AxisRow, 0, func(t ui.Theme) ui.Style {
 		return ui.Style{Background: t.Panel, Border: t.Border, BorderW: 1, Radius: 8}
 	}, v.rail, v.sideBody)
 	sideBox.Align = ui.AlignStretch
-	v.Children = []ui.Widget{sideBox, v.sideDiv, v.primary}
+	v.Children = []ui.Widget{sideBox, v.sideDiv, v.primaryScroll}
 	v.update()
 	v.refresh(true)
 	return v
@@ -1158,11 +1161,18 @@ func (v *srvView) buildFiles() {
 		return true
 	}
 	head := ui.VBox(3, title, help)
-	v.files = styled(ui.AxisColumn, 8, func(t ui.Theme) ui.Style {
-		return ui.Style{Background: t.Panel, Border: t.Border, BorderW: 1, Radius: 8, Padding: ui.Sym(12, 12)}
-	}, head, buttons, addrRow, v.crumbs, pathRow, hintBox, v.list)
-	v.files.Align = ui.AlignStretch
-	v.files.Grow = 1
+	header := ui.HBox(6, head, buttons)
+	header.Align, header.Justify, header.Wrap = ui.AlignCenter, ui.AlignBetween, true
+	hint := ui.VBox(0, hintBox)
+	hint.Align = ui.AlignStretch
+	hint.Style.Padding = ui.Sym(6, 0)
+	content := styled(ui.AxisColumn, 0, func(t ui.Theme) ui.Style {
+		return ui.Style{Background: t.Panel, Border: t.Border, BorderW: 1, Radius: 8, Padding: ui.Sym(13, 15)}
+	}, header, addrRow, v.crumbs, pathRow, hint, v.list)
+	content.Align = ui.AlignStretch
+	// Allow the header and file rows to scroll together when the activity
+	// splitter leaves less room than their combined natural height.
+	v.files = ui.NewScroll(content)
 }
 
 // loadFiles is files(p, sub, back): list the shared folder.
@@ -1932,11 +1942,13 @@ func (l *srvLogLine) Paint(x *ui.Ctx, c ui.Canvas) {
 // activityBounds is activityBounds of transfer-server.js: the shared files
 // keep 190 px, the splitter is 8 px and the column's gaps 6 px.
 func (v *srvView) activityBounds() (float64, float64) {
-	return srvActivityBounds(v.primary.Bounds.H, v.card.Bounds.H)
+	return srvActivityBounds(v.primaryScroll.Bounds.H, v.card.Bounds.H)
 }
 
+const srvSharedSpace = 190 + 8 + 6*3 // minimum file viewport + splitter + gaps
+
 func srvActivityBounds(primaryH, cardH float64) (float64, float64) {
-	space := primaryH - cardH - 190 - 8 - 6*3
+	space := primaryH - cardH - srvSharedSpace
 	return 180, math.Max(180, math.Min(1200, math.Floor(space)))
 }
 
@@ -1959,27 +1971,32 @@ func (v *srvView) Layout(x *ui.Ctx, r ui.Rect) {
 	}
 	side := v.Children[0]
 	mainW := math.Max(320, r.W-sideW-gap)
+	mainRect := ui.Rect{X: r.X, Y: r.Y, W: mainW, H: r.H}
 	if s.Side == "right" {
 		side.(*ui.Box).Children = []ui.Widget{v.sideBody, v.rail}
-		v.primary.Layout(x, ui.Rect{X: r.X, Y: r.Y, W: mainW, H: r.H})
 		v.sideDiv.Layout(x, ui.Rect{X: r.X + mainW + 1, Y: r.Y, W: gap - 2, H: r.H})
 		side.Layout(x, ui.Rect{X: r.X + mainW + gap, Y: r.Y, W: sideW, H: r.H})
 	} else {
 		side.(*ui.Box).Children = []ui.Widget{v.rail, v.sideBody}
 		side.Layout(x, ui.Rect{X: r.X, Y: r.Y, W: sideW, H: r.H})
 		v.sideDiv.Layout(x, ui.Rect{X: r.X + sideW + 1, Y: r.Y, W: gap - 2, H: r.H})
-		v.primary.Layout(x, ui.Rect{X: r.X + sideW + gap, Y: r.Y, W: mainW, H: r.H})
+		mainRect.X += sideW + gap
 	}
 	// applyActivitySize: the saved height, else min(280, max-120), within
 	// activityBounds.
-	cardH := v.card.Measure(x, ui.Size{W: v.primary.Bounds.W, H: r.H}).H
+	cardH := v.card.Measure(x, ui.Size{W: mainW, H: r.H}).H
+	if cardH+srvSharedSpace+180 > r.H {
+		// The overflow scrollbar narrows the server card and can wrap its controls.
+		cardH = v.card.Measure(x, ui.Size{W: mainW - 10, H: r.H}).H
+	}
 	lo, hi := srvActivityBounds(r.H, cardH)
 	pref := float64(s.ActivityHeight)
 	if pref == 0 {
 		pref = math.Min(280, hi-120)
 	}
 	v.logs.FixedH = math.Max(lo, math.Min(hi, pref))
-	v.primary.Layout(x, v.primary.Bounds)
+	v.primary.FixedH = math.Max(r.H, cardH+srvSharedSpace+v.logs.FixedH)
+	v.primaryScroll.Layout(x, mainRect)
 }
 
 func (v *srvView) Paint(x *ui.Ctx, c ui.Canvas)  { ui.PaintChildren(x, c, &v.Node) }
