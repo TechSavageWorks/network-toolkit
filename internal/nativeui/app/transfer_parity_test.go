@@ -3,8 +3,10 @@ package app
 import (
 	"strings"
 	"testing"
+	"time"
 
 	ui "networktoolkit/internal/nativeui"
+	"networktoolkit/internal/nativeui/nativeuitest"
 )
 
 func TestNativeFileClipboardCopiesAcrossPanesAndRejectsStaleRemote(t *testing.T) {
@@ -70,5 +72,138 @@ func TestNativeFileClipboardCopiesAcrossPanesAndRejectsStaleRemote(t *testing.T)
 			}
 			t.Fatal("the confirmed file copy was not sent")
 		})
+	}
+}
+
+func TestNativePreparedExplorerHandleNeedsRealPointerDrag(t *testing.T) {
+	hits := 0
+	handle := &preparedCopyHandle{Button: ui.NewButton("Drag to Windows Explorer to copy", "copy", ui.BtnPrimary, nil), drag: func() { hits++ }}
+	root := ui.VBox(0, handle)
+	root.Align = ui.AlignStretch
+	u := ui.NewUI(ui.Dark, nativeuitest.NewHost(), root)
+	u.Resize(ui.Size{W: 450, H: 130})
+	b := handle.Bounds
+	p := ui.Point{X: b.X + 12, Y: b.Y + 9}
+	move := func(dx float64) { u.Dispatch(&ui.Event{Kind: ui.MouseMove, Pos: ui.Point{X: p.X + dx, Y: p.Y}}) }
+	press := func() { u.Dispatch(&ui.Event{Kind: ui.MouseDown, Pos: p, Button: ui.ButtonLeft}) }
+	release := func() { u.Dispatch(&ui.Event{Kind: ui.MouseUp, Pos: p, Button: ui.ButtonLeft}) }
+	move(12)
+	press()
+	move(3)
+	release()
+	u.Dispatch(&ui.Event{Kind: ui.KeyDown, Key: ui.KeyEnter})
+	if hits != 0 {
+		t.Fatal("a hover, click or Enter should not start a native drag")
+	}
+	press()
+	move(9)
+	move(15)
+	release()
+	if hits != 1 {
+		t.Fatalf("expected exactly one native drag gesture, got %d", hits)
+	}
+}
+
+func TestNativeEditorFilesDropChecksSourceAndForwardsBindings(t *testing.T) {
+	h := newTransferHarness(t, ui.Dark)
+	h.page.setMode("client")
+	c := h.page.views["ssh"].c
+	c.cfg.Host, c.cfg.Username, c.cfg.Fingerprint = "192.0.2.12", "operator", "SHA256:exampleexampleexample"
+	c.cfg.password = "fictional"
+	c.connect()
+	h.settle("connection", func() bool { return c.connected && c.remote.loaded && c.local.loaded })
+
+	f := NewEditorFiles(h.page.shell, "ssh", "local")
+	var refs []EditorFileRef
+	var reason string
+	f.OnDropDocuments = func(_ *ui.Ctx, _ ui.Point, files []EditorFileRef, why string) bool {
+		refs, reason = files, why
+		return true
+	}
+	for _, side := range []string{"local", "remote"} {
+		f.SetSide(side)
+		pane := c.pane(side)
+		for _, e := range pane.entries {
+			if !e.Directory {
+				pane.selected = map[string]bool{e.Path: true}
+				break
+			}
+		}
+		v := f.view("ssh")
+		list := v.panes.local.list
+		if side == "remote" {
+			list = v.panes.remote.list
+		}
+		drop := list.DragAcross()
+		if drop == nil || !drop(h.page.x, ui.Point{}) || len(refs) != 1 || refs[0].Side != side || reason != "" {
+			t.Fatalf("%s did not forward one live reference: %v %q", side, refs, reason)
+		}
+		if side == "remote" && refs[0].Binding()["connectionId"] != "conn1" {
+			t.Fatal("a remote drop must keep its server binding")
+		}
+		drop = list.DragAcross()
+		pane.request++
+		if !drop(h.page.x, ui.Point{}) || reason == "" || len(refs) != 0 {
+			t.Fatal("a refreshed folder must not open stale selections")
+		}
+	}
+}
+
+func TestNativePreparedExplorerCopyStagesAndCancelsWithoutArm(t *testing.T) {
+	h := newTransferHarness(t, ui.Dark)
+	h.page.setMode("client")
+	v := h.page.views["ssh"]
+	c := v.c
+	h.settle("local listing", func() bool { return c.local.loaded })
+	h.shell.SetExplorerDrag(func() (string, error) {
+		t.Fatal("the OS drag must not run merely from preparing a copy")
+		return "", nil
+	})
+	selection := c.local.entries[:1]
+	v.prepareExplorerCopy("local", selection)
+	var handle *preparedCopyHandle
+	var dialog *ui.Dialog
+	for _, o := range h.ui.Overlays() {
+		if d, ok := o.Widget.(*ui.Dialog); ok {
+			dialog = d
+			ui.Walk(d, func(w ui.Widget) bool {
+				if b, ok := w.(*preparedCopyHandle); ok {
+					handle = b
+				}
+				return true
+			})
+		}
+	}
+	if dialog == nil || handle == nil || !handle.Disabled {
+		t.Fatal("preparation should show a disabled drag control")
+	}
+	h.settle("prepared Explorer copy", func() bool { return !handle.Disabled })
+	dialog.Close()
+	cancelled := false
+	for until := time.Now().Add(3*time.Second); !cancelled && time.Now().Before(until); time.Sleep(10*time.Millisecond) {
+		for _, p := range h.posts() {
+			if p["action"] == "cancel" && p["id"] == "prepared1" {
+				cancelled = true
+				break
+			}
+		}
+	}
+	if !cancelled {
+		t.Fatal("Cancel did not clean up the prepared Explorer copy")
+	}
+	prepared := false
+	for _, p := range h.posts() {
+		if p["action"] == "arm" {
+			t.Fatal("cancelled preparation armed a drag")
+		}
+		if p["action"] != "prepare" {
+			continue
+		}
+		paths, _ := p["paths"].([]any)
+		binding, _ := p["binding"].(map[string]any)
+		prepared = len(paths) == 1 && paths[0] == selection[0].Path && binding["kind"] == "local"
+	}
+	if !prepared {
+		t.Fatal("the prepared copy did not preserve the selected path and binding")
 	}
 }

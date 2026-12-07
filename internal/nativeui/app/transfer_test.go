@@ -194,6 +194,10 @@ func fakeTransferEngine(t *testing.T) (*httptest.Server, func() []map[string]any
 	})
 	h.HandleFunc("/api/explorer-transfer", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
+			if r.URL.Query().Get("id") == "prepared1" {
+				write(w, map[string]any{"state": "ready"})
+				return
+			}
 			write(w, map[string]any{"state": "finished", "message": "Copied 2 items to Windows Explorer.", "entries": 2, "bytes": 18022})
 			return
 		}
@@ -202,6 +206,10 @@ func fakeTransferEngine(t *testing.T) (*httptest.Server, func() []map[string]any
 		mu.Lock()
 		posts = append(posts, body)
 		mu.Unlock()
+		if body["action"] == "prepare" {
+			write(w, map[string]any{"id": "prepared1", "state": "ready"})
+			return
+		}
 		write(w, map[string]any{"id": "drag1", "state": "ready"})
 	})
 	srv := httptest.NewServer(h)
