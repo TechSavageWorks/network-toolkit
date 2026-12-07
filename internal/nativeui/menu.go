@@ -84,7 +84,32 @@ func (m *Menu) Measure(x *Ctx, _ Size) Size {
 	return Size{math.Ceil(w), h}
 }
 
-func (m *Menu) Layout(_ *Ctx, r Rect) { m.Bounds = r }
+func (m *Menu) Layout(_ *Ctx, r Rect) {
+	m.Bounds = r
+	m.scroll = clamp(m.scroll, 0, m.maxScroll())
+}
+
+func (m *Menu) maxScroll() float64 {
+	height := 8.0
+	for _, item := range m.Items {
+		height += menuItemH(item)
+	}
+	return math.Max(0, height-m.Bounds.H)
+}
+
+func (m *Menu) revealActive() {
+	if m.Active < 0 || m.Active >= len(m.Items) {
+		return
+	}
+	row := m.rows()[m.Active]
+	top, bottom := m.Bounds.Y+4, m.Bounds.Bottom()-4
+	if row.Y < top {
+		m.scroll -= top - row.Y
+	} else if row.Bottom() > bottom {
+		m.scroll += row.Bottom() - bottom
+	}
+	m.scroll = clamp(m.scroll, 0, m.maxScroll())
+}
 
 func (m *Menu) rows() []Rect {
 	out := make([]Rect, len(m.Items))
@@ -155,6 +180,9 @@ func (m *Menu) Paint(x *Ctx, c Canvas) {
 }
 
 func (m *Menu) indexAt(p Point) int {
+	if !m.Bounds.Contains(p) {
+		return -1
+	}
 	for i, r := range m.rows() {
 		if r.Contains(p) && !m.Items[i].Divider && !m.Items[i].Header && !m.Items[i].Title {
 			return i
@@ -200,6 +228,8 @@ func (m *Menu) Event(x *Ctx, e *Event) bool {
 		}
 		return true
 	case MouseWheel:
+		m.scroll = clamp(m.scroll-e.Wheel*menuRowH, 0, m.maxScroll())
+		m.Active = m.indexAt(e.Pos)
 		return true
 	case KeyDown:
 		switch e.Key {
@@ -215,9 +245,11 @@ func (m *Menu) Event(x *Ctx, e *Event) bool {
 			m.step(-1)
 		case KeyEnter, KeySpace:
 			m.choose(m.Active)
+			return true
 		default:
 			return false
 		}
+		m.revealActive()
 		return true
 	}
 	return false
@@ -240,7 +272,8 @@ func OpenMenu(x *Ctx, anchor Rect, items []MenuItem, minW float64) {
 			r.Y = anchor.Y - s.H - 4
 		}
 		if r.Bottom() > win.H-8 {
-			r.H = win.H - 8 - r.Y
+			r.H = math.Min(r.H, math.Max(0, win.H-16))
+			r.Y = math.Max(8, win.H-8-r.H)
 		}
 		if r.Right() > win.W-8 {
 			r.X = math.Max(8, win.W-8-r.W)
