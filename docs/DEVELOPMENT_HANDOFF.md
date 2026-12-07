@@ -12,6 +12,10 @@ The pre-integration checkpoint used release metadata 1.21.134. The two Node styl
 
 PR 320 integrates the reviewed native and Classic highlighting changes with the 1.21.135 window placement release and PR 129. Synthetic regression coverage includes 17 configuration variants, quoted values, custom colors and remote ANSI output. Hosted release checks apply to the final integration commit.
 
+# Terminal copy feedback parity (#330)
+
+Native and Classic show a pointer-local hint on highlighted copy targets and a themed pane-local confirmation. Hosted verification is pending on the integration branch.
+
 # Takeover brief (read first; updated 2026-12-06)
 
 For Claude Code, ChatGPT/Codex and other development tools. Read AGENTS.md and the shared Cloud agent handoff standard first. Resume the existing PR branch, read its Resume here checkpoint, and verify the exact pushed head before editing. One writer owns each branch; the release coordinator integrates changes one at a time.

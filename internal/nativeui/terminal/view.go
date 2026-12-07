@@ -105,6 +105,7 @@ type View struct {
 	CopyOnClick        bool
 	OnCopyValue        func(text, label string)
 	copyPress          *copyGesture
+	hoverCol           int
 	hoverRow           int // absolute line plus one, zero when outside the terminal grid
 	copyFeedback       string
 	cancelCopyFeedback func()
@@ -546,6 +547,9 @@ func (v *View) Paint(x *ui.Ctx, c ui.Canvas) {
 	if time.Now().Before(v.flashUntil) {
 		c.StrokeRoundRect(r, 4, 3, x.Theme.Accent)
 	}
+	if hover != 0 {
+		v.paintCopyHint(x, c)
+	}
 	v.paintCopyFeedback(x, c)
 }
 
@@ -950,6 +954,12 @@ func (v *View) Event(x *ui.Ctx, e *ui.Event) bool {
 		x.Invalidate()
 		return true
 	case ui.MouseMove:
+		v.Cursor = ui.CursorText
+		if e.Mods == 0 && v.copyHoverRow(x) != 0 {
+			if line, col, ok := v.copyCell(e.Pos); ok && v.copyHintLabel(line, col) != "" {
+				v.Cursor = ui.CursorHand
+			}
+		}
 		if g := v.copyPress; g != nil {
 			if math.Hypot(e.Pos.X-g.at.X, e.Pos.Y-g.at.Y) <= valueDragThreshold {
 				return true
@@ -983,7 +993,9 @@ func (v *View) Event(x *ui.Ctx, e *ui.Event) bool {
 			return true
 		}
 		if v.selDrag == 0 {
-			if hover := v.copyHoverRow(x); hover != v.hoverRow {
+			_, col, _ := v.copyCell(e.Pos)
+			if hover := v.copyHoverRow(x); hover != v.hoverRow || hover != 0 && col != v.hoverCol {
+				v.hoverCol = col
 				v.hoverRow = hover
 				x.Invalidate()
 			}
@@ -1018,6 +1030,7 @@ func (v *View) Event(x *ui.Ctx, e *ui.Event) bool {
 		x.Invalidate()
 		return true
 	case ui.MouseLeave:
+		v.Cursor = ui.CursorText
 		v.copyPress = nil
 		v.hoverRow = 0
 		return false

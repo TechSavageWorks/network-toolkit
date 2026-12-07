@@ -18,7 +18,7 @@ async function make(mode, options={}){
  page.on('pageerror',error=>report.errors.push(mode+': '+error.message));
  page.on('dialog',dialog=>{report.dialogs.push({mode,type:dialog.type(),message:dialog.message()});void dialog.dismiss();});
  page.on('response',response=>{if(response.url().includes('/assets/')&&response.status()>=400)report.assetFailures.push(response.url());});
- let saved={...(options.theme?{theme:options.theme,firstLaunchWelcomeSeen:true}:{}),appUpdatePreferences:{enabled:false},terminalInteraction:{copyOnSelect:false,copyOnClick:false,rightClick:'menu'},navigationCollapsed:false,welcomeDismissed:true,firstLaunchWelcome:{dismissed:true}};
+ let saved={...(options.theme?{theme:options.theme,firstLaunchWelcomeSeen:true}:{}),appUpdatePreferences:{enabled:false},terminalInteraction:{copyOnSelect:false,copyOnClick:!!options.copyOnClick,rightClick:'menu'},navigationCollapsed:false,welcomeDismissed:true,firstLaunchWelcome:{dismissed:true}};
  const session={id:'interaction-fixture',label:options.theme?'switch-core':'Synthetic terminal',type:'ssh',host:'switch.test',port:22,state:'connected',cols:100,rows:28};
  const sessions=[session];
  if(options.split) sessions.push({...session,id:'interaction-second',label:'switch-edge',host:'edge.test'});
@@ -237,7 +237,7 @@ async function terminalMenuParity(folders) {
  for (const mode of ['split', 'detached']) {
   for (const theme of ['dark', 'light']) {
    const viewport = mode === 'split' ? {width:1280, height:800} : {width:640, height:400};
-   const context = await make(mode === 'split' ? 'main' : mode, {theme, viewport, split:mode==='split'});
+   const context = await make(mode === 'split' ? 'main' : mode, {theme, viewport, split:mode==='split', copyOnClick:true});
    try {
     if (mode === 'split') await page.evaluate(() => navigate('terminal'));
     await page.waitForFunction(() => !!currentTerminal()?.xterm && terminalEntryAcceptsInput(currentTerminal()));
@@ -255,6 +255,17 @@ async function terminalMenuParity(folders) {
      const rect = el.getBoundingClientRect(), t = currentTerminal().xterm;
      return {x:4.25*rect.width/t.cols, y:.5*rect.height/t.rows};
     });
+    await screen.hover({position:pos});
+    const hint = page.locator('.nt-terminal-copy-hint.visible:visible').first();
+    await hint.waitFor();
+    assert.equal(await hint.textContent(), 'Click to copy IP / CIDR');
+    await screen.click({position:pos});
+    await page.waitForFunction(async () => (await navigator.clipboard.readText()) === '192.0.2.5');
+    const status = page.locator('.nt-terminal-copy-confirmed .nt-terminal-copy-status:visible').first();
+    await status.waitFor();
+    assert.equal(await status.textContent(), 'IP / CIDR copied');
+    const copyName = 'terminal-copy-'+mode+'-'+theme+'.png';
+    await page.screenshot({path:path.join(classicDir,copyName)});
     await screen.click({button:'right', position:pos});
     const menu = page.locator('#terminalContextMenu');
     await menu.waitFor();
@@ -270,9 +281,11 @@ async function terminalMenuParity(folders) {
     const pair = await browser.newPage({viewport:{width:2*viewport.width+8, height:viewport.height}});
     try {
      const image = file => '<img src="data:image/png;base64,'+fs.readFileSync(file).toString('base64')+'">';
-     await pair.setContent('<body style="margin:0;display:flex;gap:8px">'+image(path.join(nativeDir,name))+image(classicPath)+'</body>');
+     for (const file of [name, copyName]) {
+     await pair.setContent('<body style="margin:0;display:flex;gap:8px">'+image(path.join(nativeDir,file))+image(path.join(classicDir,file))+'</body>');
      await pair.evaluate(() => Promise.all([...document.images].map(img => img.decode())));
-     await pair.screenshot({path:path.join(pairDir,name)});
+     await pair.screenshot({path:path.join(pairDir,file)});
+     }
     } finally { await pair.close(); }
     pass(mode+' '+theme+': menu rendered in both interfaces and Classic copied the fixture line');
    } finally { await context.close(); }
