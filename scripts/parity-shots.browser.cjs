@@ -83,7 +83,7 @@ async function sideBySide(browser) {
       const native = fs.existsSync(png) ? '<img src="data:image/png;base64,' + fs.readFileSync(png).toString('base64') + '">'
         : fs.readFileSync(svg, 'utf8');
       const classic = '<img src="data:image/png;base64,' + fs.readFileSync(cl).toString('base64') + '">';
-      await page.setContent('<body style="margin:0;background:#f0f;font:16px sans-serif"><div style="height:40px;color:#fff;background:#000;padding:10px">' + n +
+      await page.setContent('<body style="margin:0;background:#f0f;font:16px sans-serif"><div style="box-sizing:border-box;height:40px;color:#fff;background:#000;padding:10px">' + n +
         ' · NATIVE (left) / CLASSIC (right)</div><div style="display:flex;gap:20px"><div style="width:1280px;height:800px;overflow:hidden">' + native +
         '</div><div style="width:1280px;height:800px;overflow:hidden">' + classic + '</div></div></body>');
       await page.evaluate(async () => {
