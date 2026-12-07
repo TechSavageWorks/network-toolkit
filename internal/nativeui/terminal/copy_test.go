@@ -174,7 +174,7 @@ func TestCopyHintTracksValuesWithinOneRow(t *testing.T) {
 			u.Dispatch(&ui.Event{Kind: ui.MouseMove, Pos: copyPoint(v, 0, tc.col)})
 			var c nullCanvas
 			v.Paint(&u.Ctx, &c)
-			if got := v.Cursor == ui.CursorHand; got != tc.want {
+			if got := v.Cursor == ui.CursorCopy; got != tc.want {
 				t.Fatalf("%s column %d: actionable cursor = %v", theme.Name, tc.col, got)
 			}
 			if got := strings.Contains(strings.Join(c.texts, "\n"), "Copy"); got != tc.want {

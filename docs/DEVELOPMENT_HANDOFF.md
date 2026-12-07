@@ -1,6 +1,10 @@
 ## Optional activity cleanup for a restart (#362)
 
-The confirmation can close Toolkit's own Terminal and idle file connections and stop eligible diagnostics only when explicitly selected. The same guarded engine policy handles switching modes and installing an exact staged update. Hard blockers are checked before stopping work; in-flight transfers, Explorer operations, local writes, capture export, detached windows and editor data remain protected. No stored opt-in or changed ordinary Quit path. Follow the linked pull request for exact checks and ship only after the current Stable release work clears.
+The confirmation can close Toolkit's own Terminal and idle file connections and stop eligible diagnostics only when explicitly selected. The same guarded engine policy handles switching modes and installing an exact staged update. Hard blockers are checked before stopping work; in-flight transfers, Explorer operations, local writes, capture export, detached windows and editor data remain protected. No stored opt-in or changed ordinary Quit path. The Classic sidebar and the Native sidebar both use this shared restart confirmation. Follow PR #363 for exact checks; retain the 1.21.151 base version until its signed publication completes, then stage the next unused full Stable version.
+
+## Update banners, copy appearance, and startup mode
+
+PR #359 batches the sidebar mode switch, the automatic Native update notice, and the Open Updates recovery button with the scoped terminal copy and mode-labelled splash changes from #360 and #361. Preserve both Win32 focus and cursor paths when merging. 1.21.150 Stable was signed and verified before staging 1.21.151. The Classic confirmation fixture now supplies the real sidebar registration and Windows state; verify both exact release gates. Keep update opt-in and download/install consent, and do not claim personal Windows verification.
 
 ## Takeover brief: batch the remaining Native parity fixes (#355)
 
