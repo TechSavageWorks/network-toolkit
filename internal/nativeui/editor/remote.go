@@ -87,6 +87,13 @@ func openFileRef(sh *app.Shell, ref app.EditorFileRef) error {
 	if e == nil {
 		return errors.New("The Text Editor is not available.")
 	}
+	return e.openFileReference(ref)
+}
+
+func (e *Editor) openFileReference(ref app.EditorFileRef) error {
+	if err := ref.Check(); err != nil {
+		return err
+	}
 	if ref.Side == "local" && !ref.Create {
 		e.OpenPath(ref.Path)
 		return nil

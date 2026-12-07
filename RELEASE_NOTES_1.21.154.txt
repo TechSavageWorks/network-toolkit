@@ -1,0 +1,9 @@
+Network Toolkit 1.21.154
+
+What's New
+- Drop files from Windows Explorer into Native Editor to open an editable copy without overwriting the original. Drop files from the Editor’s local or SFTP sidebar into the document area.
+- Native file managers support reviewed copies from Explorer into local folders and prepared copies back to Explorer, with originals left in place. Clipboard transfers between local and SFTP panes won’t use a stale connection.
+
+Additional details
+- Existing files are not silently overwritten. Use Save copy to export an imported desktop document.
+- This full release is available on the Stable update channel.

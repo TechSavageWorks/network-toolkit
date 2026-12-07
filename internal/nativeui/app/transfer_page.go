@@ -43,6 +43,7 @@ type transferPage struct {
 	resetB  *ui.Button
 	slot    *ui.Box
 	clients map[string]*rbClient
+	clip    *rbClip
 	views   map[string]*rbView
 	servers map[string]ui.Widget
 
@@ -488,6 +489,8 @@ func newRBPaneView(v *rbView, p *rbPane) *rbPaneView {
 	pv.list = &fileList{pane: p}
 	if p.side == "remote" {
 		pv.list.OnDrop = v.uploadPaths
+	} else {
+		pv.list.OnDrop = v.copyLocalDrops
 	}
 	pv.list.Focusable, pv.list.Grow = true, 1
 	pv.list.Label = title + " file list"

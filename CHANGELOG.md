@@ -1,3 +1,8 @@
+## 1.21.154 - Native Editor and file manager drag-and-drop
+
+- Drop files from Windows Explorer into Native Editor to open an editable copy without overwriting the original. Drop files from the Editor’s local or SFTP sidebar into the document area.
+- Native file managers support reviewed copies from Explorer into local folders and prepared copies back to Explorer, with originals left in place. Clipboard transfers between local and SFTP panes won’t use a stale connection.
+
 ## 1.21.153 - Clearer terminal copy and more copyable values
 
 - Both terminal modes keep the compact Copy hint with a plain pointer, without the plus badge.

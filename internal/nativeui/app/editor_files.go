@@ -211,6 +211,8 @@ type EditorFiles struct {
 	OnConnections func()
 	// OnFiles shows the Files panel on the remote side after Use.
 	OnFiles func(protocol string)
+	// OnDropDocuments handles a trusted file-list gesture over the editor body.
+	OnDropDocuments func(*ui.Ctx, ui.Point, []EditorFileRef, string) bool
 	// Detached is set in a detached editor window: saved SSH connections
 	// are requested from the main window (editor_saved.go).
 	Detached bool
@@ -368,6 +370,38 @@ func (f *EditorFiles) view(k string) *rbView {
 	c.active = f.side
 	for _, pv := range []*rbPaneView{v.panes.local, v.panes.remote} {
 		pv := pv
+		across := pv.list.DragAcross
+		pv.list.DragAcross = func() func(*ui.Ctx, ui.Point) bool {
+			fallback := across()
+			side, path, request, identity := pv.p.side, pv.p.path, pv.p.request, c.identity()
+			items := append([]rbEntry(nil), pv.p.chosen()...)
+			if f.OnDropDocuments == nil || len(items) == 0 {
+				return fallback
+			}
+			return func(x *ui.Ctx, at ui.Point) bool {
+				reason := ""
+				if f.k != k || f.side != side || c.busy || c.connecting || pv.p.request != request || pv.p.path != path ||
+					side == "remote" && (k != "ssh" || !c.connected || c.identity() != identity) {
+					reason = "The source folder or SFTP connection changed. Drag the files again."
+				}
+				files := make([]EditorFileRef, 0, len(items))
+				if len(items) > 12 {
+					reason = "Drop no more than 12 files at a time."
+				} else if reason == "" {
+					for _, item := range items {
+						if item.Directory {
+							reason = "Drop text files to open them. Folders cannot open as documents."
+							break
+						}
+						files = append(files, c.fileRef(side, item.Path, false))
+					}
+				}
+				if f.OnDropDocuments(x, at, files, reason) {
+					return true
+				}
+				return fallback != nil && fallback(x, at)
+			}
+		}
 		pv.list.OnOpen = func(e rbEntry) {
 			c.active = pv.p.side
 			if e.Directory {
