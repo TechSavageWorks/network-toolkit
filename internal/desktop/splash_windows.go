@@ -3,7 +3,9 @@
 package desktop
 
 import (
+	"context"
 	"errors"
+	"path/filepath"
 	"runtime"
 	"sync"
 	"syscall"
@@ -29,10 +31,12 @@ type splashWindow struct {
 	className *uint16
 	icon      uintptr // LR_SHARED: owned by the application resource module.
 	phase     int32
+	mode      StartupInterface
+	onCancel  func()
 }
 
-func newSplashWindow(owner *hostWindow, instance uintptr, work Rect) (*splashWindow, error) {
-	s := &splashWindow{owner: owner, instance: instance, className: utf16String("NetworkToolkit.Startup.Splash")}
+func newSplashWindow(owner *hostWindow, instance uintptr, work Rect, mode StartupInterface, onCancel func()) (*splashWindow, error) {
+	s := &splashWindow{owner: owner, instance: instance, mode: mode, onCancel: onCancel, className: utf16String("NetworkToolkit.Startup.Splash")}
 	iconID := cfgIconResource(owner.cfg)
 	icon, _, _ := wndLoadIcon.Call(instance, iconID)
 	cursor, _, _ := wndLoadCursor.Call(0, 32512)
@@ -47,7 +51,7 @@ func newSplashWindow(owner *hostWindow, instance uintptr, work Rect) (*splashWin
 	token := uintptr(wndNextToken.Add(1))
 	splashPending.Store(token, s)
 	r := splashBounds(work, owner.scale(440), owner.scale(224))
-	title := utf16String(owner.cfg.Title + " - Loading")
+	title := utf16String(owner.cfg.Title + " - " + mode.splashLabel(false))
 	hwnd, _, err := wndCreateWindow.Call(0x00000080, // WS_EX_TOOLWINDOW
 		uintptr(unsafe.Pointer(s.className)), uintptr(unsafe.Pointer(title)),
 		0x80000000|0x00080000|0x02000000, // WS_POPUP | WS_SYSMENU | WS_CLIPCHILDREN
@@ -119,11 +123,7 @@ func (s *splashWindow) paint() {
 	}
 	draw("Network Toolkit", Rect{scale(102), scale(31), scale(418), scale(69)}, s.owner.headingFont, 0x00faf6f2)
 	draw("Version "+model.Version, Rect{scale(104), scale(72), scale(412), scale(99)}, s.owner.font, 0x00baa89a)
-	label := "Loading interface..."
-	if s.owner.startup.loaded {
-		label = "Preparing workspace..."
-	}
-	draw(label, Rect{scale(28), scale(112), scale(412), scale(139)}, s.owner.font, 0x00d4c5b4)
+	draw(s.mode.splashLabel(s.owner.startup.loaded), Rect{scale(28), scale(112), scale(412), scale(139)}, s.owner.font, 0x00d4c5b4)
 	track := Rect{scale(28), scale(145), scale(412), scale(151)}
 	fill(track, 0x00443629)
 	width := track.Right - track.Left
@@ -146,11 +146,16 @@ func splashProcedure(hwnd uintptr, message uint32, wparam, lparam uintptr) uintp
 		s := value.(*splashWindow)
 		switch message {
 		case wmClose:
-			wndPostMessage.Call(s.owner.hwnd, wmClose, 0, 0)
+			s.cancel()
 			return 0
 		case wmCommand:
 			if uint16(wparam) == windowCloseButton {
-				wndPostMessage.Call(s.owner.hwnd, wmClose, 0, 0)
+				s.cancel()
+			}
+			return 0
+		case wmTimer:
+			if s.onCancel != nil {
+				s.pulse()
 			}
 			return 0
 		case wmPaint:
@@ -164,6 +169,104 @@ func splashProcedure(hwnd uintptr, message uint32, wparam, lparam uintptr) uintp
 	}
 	result, _, _ := wndDefWindowProc.Call(hwnd, uintptr(message), wparam, lparam)
 	return result
+}
+
+func (s *splashWindow) cancel() {
+	if s.onCancel != nil {
+		s.onCancel()
+		return
+	}
+	wndPostMessage.Call(s.owner.hwnd, wmClose, 0, 0)
+}
+
+const finishStandaloneSplashMessage = 0x8000 + 47 // WM_APP + private offset
+
+// StartLoadingSplash shows the same startup card for a renderer not hosted by
+// desktop.Run. A dedicated window thread keeps Cancel and painting responsive
+// while the renderer creates its own window. Finish is safe to call twice and
+// waits until the window is gone before a different renderer may start.
+func StartLoadingSplash(ctx context.Context, cfg Config, mode StartupInterface) (finish func()) {
+	loading, cancel := context.WithCancel(ctx)
+	shown := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
+		defer close(done)
+		signalled := false
+		defer func() {
+			if !signalled {
+				close(shown)
+			}
+		}()
+		instance, _, _ := wndGetModuleHandle.Call(0)
+		if instance == 0 || loading.Err() != nil {
+			return
+		}
+		saved, _ := readWindowState(filepath.Join(cfg.DataDir, windowStateFilename))
+		work := workAreaFor(saved.Bounds)
+		w := &hostWindow{cfg: cfg}
+		w.splashDPI = splashMonitorDPI(work)
+		w.setFonts()
+		defer func() {
+			for _, font := range []uintptr{w.font, w.headingFont} {
+				if font != 0 {
+					wndDeleteObject.Call(font)
+				}
+			}
+		}()
+		s, err := newSplashWindow(w, instance, work, mode, func() {
+			if loading.Err() == nil && cfg.Stop != nil {
+				cfg.Stop()
+			}
+			cancel()
+		})
+		if err != nil {
+			return // a transient splash failure must not prevent app launch
+		}
+		defer s.close()
+		hwnd := s.hwnd
+		wndSetTimer.Call(hwnd, windowStartupTimer, 100, 0)
+		defer wndKillTimer.Call(hwnd, windowStartupTimer)
+		pumpEnded, notifyDone := make(chan struct{}), make(chan struct{})
+		defer func() { close(pumpEnded); <-notifyDone }()
+		go func() {
+			defer close(notifyDone)
+			select {
+			case <-loading.Done():
+				wndPostMessage.Call(hwnd, finishStandaloneSplashMessage, 0, 0)
+			case <-pumpEnded:
+			}
+		}()
+		close(shown)
+		signalled = true
+		var msg windowMessage
+		for {
+			n, _, _ := wndGetMessage.Call(uintptr(unsafe.Pointer(&msg)), 0, 0, 0)
+			if int32(n) <= 0 || loading.Err() != nil || msg.Message == finishStandaloneSplashMessage {
+				return
+			}
+			if msg.Message == 0x0100 && msg.WParam == 0x1b { // WM_KEYDOWN, VK_ESCAPE
+				s.cancel()
+				continue
+			}
+			wndTranslateMessage.Call(uintptr(unsafe.Pointer(&msg)))
+			wndDispatchMessage.Call(uintptr(unsafe.Pointer(&msg)))
+		}
+	}()
+	<-shown
+	return func() { cancel(); <-done }
+}
+
+func splashMonitorDPI(work Rect) uintptr {
+	monitor, _, _ := wndMonitorFromRect.Call(uintptr(unsafe.Pointer(&work)), 2)
+	var x, y uint32
+	if monitor != 0 && scaleGetDpiForMonitor.Find() == nil {
+		if hr, _, _ := scaleGetDpiForMonitor.Call(monitor, 0, uintptr(unsafe.Pointer(&x)), uintptr(unsafe.Pointer(&y))); hr == 0 && x > 0 {
+			return uintptr(x)
+		}
+	}
+	return 96
 }
 
 func (w *hostWindow) startupTick() {

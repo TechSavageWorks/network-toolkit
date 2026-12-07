@@ -63,6 +63,9 @@ func envOf(s *app.Shell) *env {
 	if s.OnHelp == nil {
 		s.OnHelp = func() { e.openPalette("help") }
 	}
+	if s.View() == nil && s.App() == "" && s.Standalone() == "" {
+		s.OnInterfaceSwitch = func() { e.confirmInterfaceRestart("classic", nil) }
+	}
 	e.startUpdates()
 	e.startWelcome()
 	return e

@@ -1,3 +1,9 @@
+## 1.21.151 - Quicker interface switching and clearer update notices
+
+- Switch Native or Classic right from the sidebar. The startup splash names the interface loading.
+- Toolkit checks for updates when you return to the Native window. The filename warning opens Updates directly.
+- Click-to-copy terminal values use matching pointers and compact hints in both interfaces.
+
 ## 1.21.150 - Save an editor copy and match terminal shortcuts
 
 - Native Text Editor restores Save copy under More. It saves the current contents without replacing the open file or clearing unsaved edits.

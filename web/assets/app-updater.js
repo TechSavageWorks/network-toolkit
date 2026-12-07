@@ -314,6 +314,14 @@
     if(companionsActive(data)&&!companionsPoll&&!controller?.snapshot().busy)companionsPoll=root.setTimeout(()=>{companionsPoll=null;return getController().load(true);},2000);
     if(run?.automatic&&run.state==='added'&&!companionsNoticeShown){companionsNoticeShown=true;toast('The separate Text Editor and Terminal programs were added.');}
   }
+  function openUpdateSettings(){
+    appSettings();
+    const section=document.querySelector('[data-settings-section="updates"]');
+    section?.click();
+    const settings=document.getElementById('appUpdateSettings');
+    settings?.scrollIntoView({block:'nearest'});
+    settings?.querySelector('button')?.focus({preventScroll:true});
+  }
   function getController(){
     if(controller)return controller;
     controller=createController({
@@ -325,7 +333,7 @@
         if(!response.ok)throw new Error(value.error||'Import failed ('+response.status+').');return value;
       },
       announce:snapshotValue=>{const item=notice(snapshotValue,preferences());if(!item||item.key===announcedKey)return;announcedKey=item.key;toast('Network Toolkit '+item.version+' is available. See what\u2019s new in the update notice at the top of the app.');},
-      render:()=>{render();const data=controller?.snapshot().data;if(data?.restartedAfterUpdate&&!updateWelcomeShown){updateWelcomeShown=true;toast('Now running Network Toolkit '+data.currentVersion+'. Your saved settings are kept.');}if(data?.executable?.warning&&!namingWarningShown){namingWarningShown=true;toast('The app is running, but stable filename setup needs attention. Open App settings > Updates.','error');}companionsProgress(data);},reveal,
+      render:()=>{render();const data=controller?.snapshot().data;if(data?.restartedAfterUpdate&&!updateWelcomeShown){updateWelcomeShown=true;toast('Now running Network Toolkit '+data.currentVersion+'. Your saved settings are kept.');}if(data?.executable?.warning&&!namingWarningShown){namingWarningShown=true;toast('The app is running, but stable filename setup needs attention.','error',{label:'Open Updates',run:openUpdateSettings});}companionsProgress(data);},reveal,
       restarting:()=>{toast('Installing update. The app will close, then reopen. Allow up to 90 seconds.');}
     });return controller;
   }

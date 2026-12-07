@@ -43,18 +43,19 @@ type nativeWindowSpec struct {
 	// dataDir keeps the window's size and place (Network_Toolkit.window.json,
 	// shared with the WebView2 window of the same folder); "" keeps none.
 	dataDir string
+	onReady func()
 }
 
 // runNativeWindow runs the native main window until it closes. It talks to
 // this engine over the same routes and token as the page.
-func runNativeWindow(ctx context.Context, url, sessionToken, dataDir, title string, stop context.CancelFunc) error {
+func runNativeWindow(ctx context.Context, url, sessionToken, dataDir, title string, stop context.CancelFunc, onReady func()) error {
 	loadNativeIcons()
 	if title == appName+" Terminal" {
 		// The standalone Terminal (`--terminal`, Network_Toolkit_Terminal.exe):
 		// the Terminal page alone, over this engine's session token.
 		shell := app.NewStandaloneShell(engine.New(url, sessionToken), model.Version, "terminal")
 		return runNativeShell(ctx, url, sessionToken, stop, shell, nativeWindowSpec{
-			title: title, icon: desktop.IconTerminal, width: 1024, height: 700, minW: 640, minH: 400, dataDir: dataDir,
+			title: title, icon: desktop.IconTerminal, width: 1024, height: 700, minW: 640, minH: 400, dataDir: dataDir, onReady: onReady,
 		})
 	}
 	if title == standaloneEditorTitle {
@@ -62,12 +63,12 @@ func runNativeWindow(ctx context.Context, url, sessionToken, dataDir, title stri
 		// editor window's minimum size.
 		shell := app.NewAppShell(engine.New(url, sessionToken), model.Version, app.AppEditor)
 		return runNativeShell(ctx, url, sessionToken, stop, shell, nativeWindowSpec{
-			title: title, icon: desktop.IconEditor, width: 1280, height: 800, minW: 640, minH: 400, dataDir: dataDir,
+			title: title, icon: desktop.IconEditor, width: 1280, height: 800, minW: 640, minH: 400, dataDir: dataDir, onReady: onReady,
 		})
 	}
 	shell := app.NewShell(engine.New(url, sessionToken), model.Version)
 	return runNativeShell(ctx, url, sessionToken, stop, shell, nativeWindowSpec{
-		title: appName, icon: desktop.IconToolkit, width: 1280, height: 800, minW: 960, minH: 600, dataDir: dataDir,
+		title: appName, icon: desktop.IconToolkit, width: 1280, height: 800, minW: 960, minH: 600, dataDir: dataDir, onReady: onReady,
 	})
 }
 
@@ -201,6 +202,11 @@ func runNativeShell(ctx context.Context, url, token string, stop context.CancelF
 	return win32.Run(win32.Options{
 		Title: spec.title, Width: spec.width, Height: spec.height, MinWidth: spec.minW, MinHeight: spec.minH,
 		Dark: true, IconResource: spec.icon, Placement: placement,
+		OnFocus: func() {
+			if shell.OnWindowFocus != nil {
+				shell.OnWindowFocus()
+			}
+		},
 		OnPlacement: func(p win32.Placement) {
 			_ = desktop.SaveWindowPlacement(spec.dataDir, desktop.Rect{Left: p.Left, Top: p.Top, Right: p.Right, Bottom: p.Bottom}, p.Maximized)
 		},
@@ -312,6 +318,9 @@ func runNativeShell(ctx context.Context, url, token string, stop context.CancelF
 				}()
 			}
 			go func() { <-ctx.Done(); w.Post(func() { finished = true; w.Close() }) }()
+			if spec.onReady != nil && ctx.Err() == nil {
+				spec.onReady()
+			}
 		},
 	}, nativeui.ThemeNamed("dark"), shell)
 }
