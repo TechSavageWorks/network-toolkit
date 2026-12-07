@@ -397,3 +397,34 @@ test('copy targets include the whole LLDP MAC, SysName, VLAN name and prompt hos
   assert.equal(h.controller.tokensAtRow(7).some(t => t.kind === 'system-name'), false);
  } finally { h.dispose(); }
 });
+
+test('vendor-neutral port copy uses clear columns or labels, never bare IDs', async () => {
+ const rows = [
+  'LocalPort | ChassisId      PortId PortDescr SysName',
+  '----------+-------------------------------------------',
+  'A3          001122-aabbcc  22     22        LAB SW',
+  'B21         001122-aabbdd  Gi1/0/3 23       LAB SW2',
+  '',
+  'Interface               Status    VLAN',
+  'xe-0/0/0:0               up        42',
+  '',
+  'Source Port: 49152  Destination Port: 443',
+  'Remote Interface = X0',
+  'Port: 99999',
+  'Firmware build 12345',
+  'Port Description: port7',
+  'Port: \x1b[8mA9\x1b[0m',
+  'LocalPort',
+  '---------',
+  'C2',
+ ];
+ const h = harness({underlines:true},{cols:100,rows:24});
+ try {
+  await h.write(rows.join('\r\n'));
+  const ports = row => h.controller.tokensAtRow(row).filter(t => t.kind === 'port-value').map(t=>t.text);
+  for (const [i,want] of [[2,['A3','22']],[3,['B21','Gi1/0/3']],[6,['xe-0/0/0:0']],[8,['49152','443']],[9,['X0']],[16,['C2']]]) {
+   assert.deepEqual(Array.from(ports(i)),want,rows[i]);
+  }
+  for (const i of [0,1,4,5,7,10,11,12,13,14,15]) assert.deepEqual(Array.from(ports(i)),[],rows[i]);
+ } finally { h.dispose(); }
+});

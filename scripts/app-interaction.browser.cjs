@@ -306,7 +306,7 @@ async function terminalMenuParity(folders) {
     const hint = page.locator('.nt-terminal-copy-hint.visible:visible').first();
     await hint.waitFor();
     assert.equal(await hint.textContent(), 'Copy');
-    assert.equal(await screen.evaluate(el=>getComputedStyle(el).cursor), 'copy');
+    assert.equal(await screen.evaluate(el=>getComputedStyle(el).cursor), 'default');
     assert.equal(await screen.evaluate(el=>el.closest('.xterm').hasAttribute('title')),false);
     const hintRect=await hint.boundingBox(), screenRect=await screen.boundingBox();
     assert.equal(hintRect.height,17);
@@ -353,7 +353,7 @@ async function terminalMenuParity(folders) {
       term.reset();
       term.write(lines.join('\r\n'), resolve);
      }), rows);
-     for (const [row, value] of [[2, '001122-aabbcc'], [2, 'LAB SW'], [5, 'Staff WiFi'], [6, 'Lab-Access-01']]) {
+     for (const [row, value] of [[2, 'A3'], [2, '001122-aabbcc'], [2, 'LAB SW'], [5, 'Staff WiFi'], [6, 'Lab-Access-01']]) {
       const cell = {row, col:rows[row].indexOf(value), value};
       await page.waitForFunction(({row,col,value}) => {
        const entry = currentTerminal(), term = entry?.xterm;

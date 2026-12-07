@@ -356,6 +356,65 @@
     }
     return null;
   }
+  // Copy-only port values. Keep the bounded column/field rules in sync
+  // with Native's CopyPorts; no vendor detection or bare-number matching.
+  const PORT_LABEL = '(?:(?:local|remote|source|destination|src|dst|dest|listen|tcp|udp)[ _-]*)?(?:port(?:[ _-]*id)?|intf|interface)';
+  function copyPortValue(value) {
+    if (!/^[a-z0-9][a-z0-9._/-]{0,47}(?::[0-9]{1,3})?$/i.test(value) ||
+        !/[0-9]/.test(value) || value.includes(':') && !value.includes('/')) return false;
+    return !/^[0-9.]+$/.test(value) || /^[0-9]+$/.test(value) && Number(value) <= 65535;
+  }
+  function copyPorts(text, previous) {
+    if (!text || text.length > 512 || !/[0-9]/.test(text)) return [];
+    const result = [];
+    const field = new RegExp('\\b' + PORT_LABEL + '[ \\t]*[:=][ \\t]*([^\\s|,;]+)', 'gid');
+    for (const m of [...text.matchAll(field)].slice(0, 12)) {
+      const [start,end] = m.indices[1];
+      if (!/[^\x00-\x7f]/.test(text.slice(0, start)) && end <= 512 && copyPortValue(m[1])) {
+        result.push({start, end, kind:'port-value'});
+      }
+    }
+    if (result.length || !previous || /[^\x00-\x7f]|[#>=\[\]]/.test(text)) return result;
+    const atom = /[^ \t|,;]+/g;
+    const column = new RegExp('\\b' + PORT_LABEL + '\\b', 'gi');
+    const tableContext = /\b(?:chassis[ _-]*id|device[ _-]*id|neighbor|switch|state|status|speed|duplex|vlan|link|protocol|proto|address)\b/i;
+    const data = [];
+    let separator = false;
+    const valueAt = (line, field) => {
+      for (const a of line.matchAll(atom)) {
+        if (a.index >= field.start && a.index < field.end && copyPortValue(a[0])) {
+          return {start:a.index, end:a.index + a[0].length, kind:'port-value'};
+        }
+      }
+      return null;
+    };
+    for (let offset = 1; offset <= 24; offset++) {
+      const row = previous(offset);
+      if (!row?.trim() || row.length > 512 || /[^\x00-\x7f]/.test(row)) break;
+      if (!/[0-9]/.test(row)) {
+        const columns = [...row.matchAll(column)].slice(0, 12).filter(m =>
+          !/^[ _-](?:description|descr|name|channel)\b/i.test(row.slice(m.index + m[0].length))
+        ).map(m => ({start:m.index,end:m.index + m[0].length}));
+        if (columns.length && (separator || columns.length > 1 || tableContext.test(row))) {
+          if (data.every(line => columns.some(f => valueAt(line, f)))) {
+            for (const f of columns) {
+              const hit = valueAt(text, f);
+              if (hit) result.push(hit);
+            }
+          }
+          break;
+        }
+        if (!separator && /^[ \t+|=-]+$/.test(row) && /[-=]/.test(row)) {
+          separator = true;
+          continue;
+        }
+        break;
+      }
+      if (separator || /[#>=\[\]]/.test(row)) break;
+      data.push(row);
+    }
+    return result;
+  }
   function promptMode(options) { return options?.prompt === 'always' || options?.prompt === 'off' ? options.prompt : 'auto'; }
   // Rule-set hits around the prompt name (the name's own color wins).
   function aroundName(hits, name) {
@@ -897,12 +956,14 @@
         if (y < current.first || y > current.last) return [];
         const group = collect(current.buffer, y);
         if (!group) return [];
-        const identity = copyIdentity(group.text, offset => {
+        const previous = offset => {
           const line = current.buffer.getLine(group.rows[0].y - offset);
           return line?.isWrapped ? '' : line?.translateToString(true, 0, 513) || '';
-        });
+        };
+        const identity = copyIdentity(group.text, previous);
+        const contextual = [...(identity ? [identity] : []), ...copyPorts(group.text, previous)];
         const colored = analyze(group.text, language, selectedRules, ruleset, { prompt, promptRule });
-        const matches = identity ? [identity, ...colored] : colored, result = [];
+        const matches = [...contextual, ...colored], result = [];
         for (const hit of matches) {
           let hidden = false;
           const spans = [];
@@ -918,7 +979,7 @@
           const marked = spans.some(span => [...records.values()].some(record =>
             !record.marker.isDisposed && record.marker.line === span.row &&
             record.segments.some(part => part.kind === hit.kind && part.x < span.end && part.x + part.width > span.x)));
-          if (!hidden && (marked || hit === identity)) result.push({ text: group.text.slice(hit.start, hit.end), kind: hit.kind, spans });
+          if (!hidden && (marked || contextual.includes(hit))) result.push({ text: group.text.slice(hit.start, hit.end), kind: hit.kind, spans });
         }
         return result;
       } catch (_) { return []; }

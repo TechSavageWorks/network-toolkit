@@ -174,7 +174,7 @@ func TestCopyHintTracksValuesWithinOneRow(t *testing.T) {
 			u.Dispatch(&ui.Event{Kind: ui.MouseMove, Pos: copyPoint(v, 0, tc.col)})
 			var c nullCanvas
 			v.Paint(&u.Ctx, &c)
-			if got := v.Cursor == ui.CursorCopy; got != tc.want {
+			if got := v.Cursor == ui.CursorArrow; got != tc.want {
 				t.Fatalf("%s column %d: actionable cursor = %v", theme.Name, tc.col, got)
 			}
 			if got := strings.Contains(strings.Join(c.texts, "\n"), "Copy"); got != tc.want {
@@ -213,6 +213,47 @@ func TestClickCopiesNetworkIdentitiesExactly(t *testing.T) {
 	for _, p := range []ui.Point{copyPoint(v, 5, strings.Index(vlanRow, "active")), copyPoint(v, 6, 21), copyPoint(v, 7, 17)} {
 		if hit := v.valueAt(p); hit.label == "VLAN name" || hit.label == "System name" || hit.label == "Hostname" {
 			t.Errorf("unrelated or hidden cell got identity %q (%s)", hit.text, hit.label)
+		}
+	}
+}
+
+func TestPortCopyInNativeTerminal(t *testing.T) {
+	v, u := copyFixture(ui.Dark, nativeuitest.NewHost())
+	var got, label string
+	v.OnCopyValue = func(s, role string) { got, label = s, role }
+	rows := []string{
+		"LocalPort | ChassisId      PortId PortDescr SysName",
+		"----------+-------------------------------------------",
+		"A3          001122-aabbcc  22     99        LAB SW",
+		"",
+		"Interface               Status    VLAN",
+		"xe-0/0/0:0               up        42",
+		"",
+		"Source Port: 49152  Destination Port: 443",
+		"Remote Interface = X0",
+		"Port: \x1b[8mA9\x1b[0m",
+		"Firmware build 12345",
+	}
+	v.Write(&u.Ctx, []byte(strings.Join(rows, "\r\n")))
+	for _, tc := range []struct {
+		row   int
+		value string
+	}{{2, "A3"}, {2, "22"}, {5, "xe-0/0/0:0"}, {7, "49152"}, {7, "443"}, {8, "X0"}} {
+		col := strings.Index(rows[tc.row], tc.value)
+		if tc.row == 2 && tc.value == "22" {
+			col = strings.Index(rows[tc.row], "  22") + 2 // skip the coincidental digits in the MAC
+		}
+		p := copyPoint(v, tc.row, col)
+		got, label = "", ""
+		u.Dispatch(&ui.Event{Kind: ui.MouseDown, Button: ui.ButtonLeft, Pos: p})
+		u.Dispatch(&ui.Event{Kind: ui.MouseUp, Button: ui.ButtonLeft, Pos: p})
+		if got != tc.value || label != "Port" {
+			t.Errorf("row %d copied %q (%s), want %q (Port)", tc.row, got, label, tc.value)
+		}
+	}
+	for _, p := range []ui.Point{copyPoint(v, 2, strings.Index(rows[2], "99")), copyPoint(v, 5, strings.Index(rows[5], "42")), copyPoint(v, 9, 6), copyPoint(v, 10, strings.Index(rows[10], "12345"))} {
+		if hit := v.valueAt(p); hit.label == "Port" {
+			t.Errorf("unexpected port %q", hit.text)
 		}
 	}
 }

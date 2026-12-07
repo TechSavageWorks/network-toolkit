@@ -1,3 +1,7 @@
+## Terminal copy: plain arrow and labeled ports
+
+In both Windows Native and Classic, hover a clickable terminal value for the compact Copy hint and a plain arrow. No plus badge, no changes to ordinary text selection. Copy targets now include LocalPort, PortId and other clearly labeled port/interface values. The two bounded matchers recognize explicit fields and nearby column headers, not arbitrary numbers or hidden text. Tests cover synthetic switch, labeled field, and protected cells. Do not include real device output in shared work. Keep the version unchanged on this branch while 1.21.152 signs; stage the next unused Stable only after it publishes.
+
 ## Optional activity cleanup for a restart (#362)
 
 The confirmation can close Toolkit's own Terminal and idle file connections and stop eligible diagnostics only when explicitly selected. The same guarded engine policy handles switching modes and installing an exact staged update. Hard blockers are checked before stopping work; in-flight transfers, Explorer operations, local writes, capture export, detached windows and editor data remain protected. No stored opt-in or changed ordinary Quit path. The Classic sidebar and the Native sidebar both use this shared restart confirmation. Follow PR #363 for exact checks; 1.21.151 Stable was signed and verified before staging 1.21.152 Stable. Require both exact-head quick gates before merging and verify signed distribution before announcing.
