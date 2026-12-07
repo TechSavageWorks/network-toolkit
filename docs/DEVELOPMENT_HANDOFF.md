@@ -1,6 +1,6 @@
 ## Optional activity cleanup for a restart (#362)
 
-The confirmation can close Toolkit's own Terminal and idle file connections and stop eligible diagnostics only when explicitly selected. The same guarded engine policy handles switching modes and installing an exact staged update. Hard blockers are checked before stopping work; in-flight transfers, Explorer operations, local writes, capture export, detached windows and editor data remain protected. No stored opt-in or changed ordinary Quit path. The Classic sidebar and the Native sidebar both use this shared restart confirmation. Follow PR #363 for exact checks; retain the 1.21.151 base version until its signed publication completes, then stage the next unused full Stable version.
+The confirmation can close Toolkit's own Terminal and idle file connections and stop eligible diagnostics only when explicitly selected. The same guarded engine policy handles switching modes and installing an exact staged update. Hard blockers are checked before stopping work; in-flight transfers, Explorer operations, local writes, capture export, detached windows and editor data remain protected. No stored opt-in or changed ordinary Quit path. The Classic sidebar and the Native sidebar both use this shared restart confirmation. Follow PR #363 for exact checks; 1.21.151 Stable was signed and verified before staging 1.21.152 Stable. Require both exact-head quick gates before merging and verify signed distribution before announcing.
 
 ## Update banners, copy appearance, and startup mode
 
