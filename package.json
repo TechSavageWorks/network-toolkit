@@ -1,7 +1,7 @@
 {
   "name": "network-toolkit-local-preview",
   "private": true,
-  "version": "1.21.143",
+  "version": "1.21.144",
   "scripts": {
     "dev": "sh scripts/preview.sh"
   }

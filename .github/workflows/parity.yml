@@ -16,6 +16,8 @@ on:
       - internal/nativeui/editor/sidebar.go
       - internal/nativeui/editor/doclist.go
       - scripts/editor-sidebar117.browser.cjs
+      - internal/nativeui/editor/palette_controls.go
+      - internal/nativeui/editor/prefs_test.go
       - internal/nativeui/terminal/copy.go
       - internal/nativeui/terminal/copy_test.go
       - web/assets/terminal-copy.css
@@ -98,6 +100,14 @@ jobs:
           mkdir -p "$RUNNER_TEMP/parity/compact/native" "$RUNNER_TEMP/parity/compact/classic"
           NTK_PREVIEW="$RUNNER_TEMP/parity/compact/native" go test -mod=vendor ./internal/nativeui/editor -run '^TestCompactEditorSidebarAtDetachedMinimum$' -count=1 -v
           TOOLKIT_TEST_OUTPUT="$RUNNER_TEMP/parity/compact/classic" node scripts/editor-sidebar117.browser.cjs --compact-only "$RUNNER_TEMP/parity/compact/native" "$RUNNER_TEMP/parity/compact/side-by-side"
+      - name: Check Native editor startup and custom colors in a compact window
+        shell: bash
+        env:
+          GOTOOLCHAIN: local
+          NTK_PREVIEW_GDI: '1'
+        run: |
+          mkdir -p "$RUNNER_TEMP/parity/palette"
+          NTK_PREVIEW="$RUNNER_TEMP/parity/palette" go test -mod=vendor ./internal/nativeui/editor -run '^TestEmptyEditorTabAndCustomPalette$' -count=1
       - name: Draw the Classic screens and the side-by-side images
         shell: bash
         env:

@@ -321,3 +321,5 @@ For network configuration syntax, choose Auto, the network language or plain tex
 A decoded SonicWall settings export (the `.exp` file after **Base64 decode**, as one `name=value` pair per line or still joined by `&`) is recognized whatever the file is called, also as `.txt`, `.ini` or without an extension, and shown as **SonicWall SonicOS settings export**: names, their index numbers (`_0`, `_1`), numbers and addresses, `on`/`off`, and `%XX` escapes each have their own colour, and the values of passwords, keys and community strings stay one plain run. Names alone identify it, such as `checksumVersion`, `shortProdName` and `addrObjId_0`; see [Make a one-line encoded settings file readable](#make-a-one-line-encoded-settings-file-readable).
 
 A detached editor window keeps its own sidebar panel, width, dock and collapsed state while it is open. Editing preferences such as word wrap still apply across windows.
+
+Choose **More > Text colors** or select **Custom** under **Editor colors**. Select a swatch or enter a six-digit hex value to change that role. The editor saves the palette for both interfaces.

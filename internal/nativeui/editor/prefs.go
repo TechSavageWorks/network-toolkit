@@ -141,6 +141,7 @@ func (e *Editor) readPreferences() {
 		v.FontSize, v.maxWidth = float64(font), 0
 	}
 	e.palette.Value = e.paletteName
+	e.syncColorPanel()
 	labels := b.ToolbarLabels != nil && *b.ToolbarLabels == "text"
 	if labels != e.labels {
 		e.setLabels(labels)
