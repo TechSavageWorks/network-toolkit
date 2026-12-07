@@ -241,6 +241,7 @@ func (d *Document) open(mode string, done func(error)) {
 		}
 		return func() {
 			d.Loading = false
+			d.Lease = lease
 			if err != nil {
 				d.Err = err.Error()
 				if done != nil {
@@ -248,7 +249,6 @@ func (d *Document) open(mode string, done func(error)) {
 				}
 				return
 			}
-			d.Lease = lease
 			if mode == "" {
 				d.Format = st.Format
 			}

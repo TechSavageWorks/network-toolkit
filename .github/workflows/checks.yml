@@ -775,6 +775,8 @@ jobs:
         run: go test -race -mod=vendor ./internal/editorbuffer ./cmd/network-toolkit -run 'TestDiskEditor|TestSnapshot|TestStreamingSearch' -count=1
       - name: Test JavaScript behavior
         run: node --test scripts/*.test.cjs
+      - name: Verify Native detached SFTP editor receipts
+        run: go test -mod=vendor ./internal/nativeui/editor -run '^TestNativeDetachedEdit' -count=1
       - name: Embed Windows icon and version resources
         run: python3 scripts/build_windows_resources.py
       # A stand-in for Microsoft's WebView2 online installer, so the programs

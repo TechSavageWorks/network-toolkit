@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 
 	ui "networktoolkit/internal/nativeui"
 	"networktoolkit/internal/nativeui/engine"
@@ -59,7 +60,7 @@ func TestNativeDetachedEditSenderWaitsForFileReceipt(t *testing.T) {
 }
 
 func TestNativeDetachedEditAcknowledgesLoadedTabAndPreservesUnsavedDuplicate(t *testing.T) {
-	e, _, l, _, _ := newTestEditor(t, ui.Dark)
+	e, _, l, backend, _ := newTestEditor(t, ui.Dark)
 	path := filepath.Join(t.TempDir(), "router.cfg")
 	if err := os.WriteFile(path, []byte("before"), 0600); err != nil {
 		t.Fatal(err)
@@ -84,5 +85,41 @@ func TestNativeDetachedEditAcknowledgesLoadedTabAndPreservesUnsavedDuplicate(t *
 	e.openBoundFor(file, func(d *Document, err error) { refused = d == nil && err != nil })
 	if !refused || len(e.docs) != 1 || e.docs[0] != received || !received.Dirty() {
 		t.Fatal("a duplicate request replaced or took ownership of unsaved work")
+	}
+	// A modal may open after the remote read starts and before it is acknowledged.
+	otherPath := filepath.Join(t.TempDir(), "other.cfg")
+	if err := os.WriteFile(otherPath, []byte("other"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	other := boundFile{id: "terminal:s1:" + otherPath, path: otherPath, kind: "terminal", sessionID: "s1"}
+	// Close before the posted import completion delivers the allocated lease.
+	refused = false
+	e.openBoundFor(other, func(d *Document, err error) { refused = d == nil && err != nil })
+	closed := e.active
+	e.drop(closed)
+	l.pump(t, func() bool { return refused && !closed.Busy() })
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		backend.mu.Lock()
+		_, held := backend.docs[closed.UID]
+		backend.mu.Unlock()
+		if !held {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("closing a loading tab leaked its allocated lease")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	refused = false
+	e.openBoundFor(other, func(d *Document, err error) { refused = d == nil && err != nil })
+	pending := e.active
+	e.ask(askOptions{title: "Fixture dialog", accept: "OK"}, nil)
+	l.pump(t, func() bool { return refused && !pending.Busy() })
+	backend.mu.Lock()
+	_, kept := backend.docs[pending.UID]
+	backend.mu.Unlock()
+	if kept || !e.dialogOpen() || len(e.docs) != 1 || e.active != received || !received.Dirty() || backend.engineText(received.UID) != "edited before" {
+		t.Fatal("refusal kept an unacknowledged lease or disturbed the modal or unsaved tab")
 	}
 }
