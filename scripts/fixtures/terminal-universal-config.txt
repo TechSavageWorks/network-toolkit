@@ -1,0 +1,24 @@
+lab-access# show running-config
+hostname LAB-ACCESS
+vlan 10
+    name LAB-USERS
+spanning-tree
+interface 1/1/24
+    description LAB-EDGE-ACCESS
+    no shutdown
+    no routing
+    vlan trunk native 10
+    vlan trunk allowed 10,20,30
+    spanning-tree bpdu-guard
+    spanning-tree port-type admin-edge
+    no power-over-ethernet
+    power-over-ethernet allocate-by class
+    power-over-ethernet priority high
+    lldp transmit
+    lldp receive
+    lacp mode active
+    loop-protect
+    storm-control broadcast-level 10
+interface vlan 10
+    ip address 192.0.2.1/24
+lab-access#
