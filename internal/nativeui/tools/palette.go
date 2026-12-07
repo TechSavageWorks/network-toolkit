@@ -257,6 +257,7 @@ func (e *env) openPalette(mode string) {
 		}
 		p.list = stack(2)
 		p.scroll = ui.NewScroll(p.list)
+		p.scroll.BarW = 15
 		// .ux-command-results{max-height:min(55vh,490px)}
 		p.scroll.MaxH = 490
 		if h := lastCtx.WindowSize().H; h > 0 {
@@ -293,6 +294,7 @@ func (e *env) openPalette(mode string) {
 		// at most 100vh - 110px tall.
 		list.Style.Padding = ui.Insets{Top: 8, Right: 18, Bottom: 18, Left: 18}
 		sc := ui.NewScroll(list)
+		sc.BarW = 15
 		welcomeH := 0.0
 		if e.shell.OnWelcome != nil {
 			welcomeH = 32

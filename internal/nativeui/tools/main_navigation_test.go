@@ -169,3 +169,25 @@ func TestUseLocalSubnetAfterAdapterLoad(t *testing.T) {
 	h.shell.Show("subnet")
 	useReportedSubnet(h, envOf(h.shell))
 }
+
+func TestHelpShortcutFocusesClose(t *testing.T) {
+	h := newHarness(t, fakeEngine(t, settingsRoutes()))
+	h.shell.Show("overview")
+	h.painted()
+	h.ui.Shortcut = func(x *ui.Ctx, event *ui.Event) bool {
+		if event.Key != ui.KeyF1 {
+			return false
+		}
+		h.shell.OnHelp()
+		return true
+	}
+	h.ui.Dispatch(&ui.Event{Kind: ui.KeyDown, Key: ui.KeyF1})
+	if openPalette == nil {
+		t.Fatal("F1 did not open Help")
+	}
+	defer openPalette.dlg.Close()
+	close := findButton(h, "Close")
+	if close == nil || !h.ui.Ctx.FocusVisible(close) {
+		t.Fatal("keyboard Help did not visibly focus its Close button")
+	}
+}
