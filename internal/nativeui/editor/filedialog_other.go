@@ -8,3 +8,5 @@ var errNoPicker = errors.New("File pickers are available in the Windows edition.
 
 func openFileDialog() (string, error)       { return "", errNoPicker }
 func saveFileDialog(string) (string, error) { return "", errNoPicker }
+
+func saveCopyDialog(string) (string, error) { return "", errNoPicker }

@@ -338,18 +338,18 @@ func checkTerminalShortcutFocus(t *testing.T, w *Workspace, u *ui.UI, sessionID 
 	}
 	u.SetFocus(view)
 	keys()
-	if got := data.String(); got != "\x1bOP" {
-		t.Fatalf("focused terminal %s encoded a command-palette chord: %q", sessionID, got)
+	if got := data.String(); got != "\x1bOP\x10" {
+		t.Fatalf("focused terminal %s did not forward the same control byte as Classic: %q", sessionID, got)
 	}
 	u.Dispatch(&ui.Event{Kind: ui.KeyDown, Key: ui.Key('P'), Mods: ui.ModCtrl})
-	if got := data.String(); got != "\x1bOP\x10" || help != 0 || palette != 0 || u.Focus() != view {
+	if got := data.String(); got != "\x1bOP\x10\x10" || help != 0 || palette != 0 || u.Focus() != view {
 		t.Fatalf("focused terminal %s: data=%q help=%d palette=%d", sessionID, got, help, palette)
 	}
 	u.SetFocus(nil)
 	keys()
 	u.Dispatch(&ui.Event{Kind: ui.KeyDown, Key: ui.KeyF1, Mods: ui.ModShift})
 	u.Dispatch(&ui.Event{Kind: ui.KeyDown, Key: ui.Key('P'), Mods: ui.ModCtrl | ui.ModShift | ui.ModAlt})
-	if help != 1 || palette != 1 || data.String() != "\x1bOP\x10" {
+	if help != 1 || palette != 1 || data.String() != "\x1bOP\x10\x10" {
 		t.Fatalf("unfocused terminal: data=%q help=%d palette=%d", data.String(), help, palette)
 	}
 }

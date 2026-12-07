@@ -1,3 +1,9 @@
+## Takeover brief: batch the remaining Native parity fixes (#355)
+
+The full 1.21.150 release combines Native Editor **Save copy** (#342, PR #356) with the terminal-focus parity fix and shared-settings regression coverage (#327, PR #357). Save copy writes the current snapshot without replacing the open document or clearing its unsaved state. Terminal-focused Ctrl+Shift+P now sends the same input as Classic; the palette remains available when focus is outside the terminal.
+
+**Next:** both quick checks passed on the unversioned integration. Signed 1.21.149 was verified before staging 1.21.150. James switched 1.21.150 and subsequent releases to Stable until he says otherwise. Verify both exact Stable gates and the signed publication; Stable must advance to v1.21.150. Standalone document hand-over (#318) and sidebar parity (#332/#335) already shipped and were verified separately.
+
 ## Interface change restarts Toolkit (#352)
 
 The existing General selector asks before reopening in the chosen interface. The hosted engine uses the authenticated shutdown and waiting-copy paths, saves only the requested switch, and refuses to interrupt active work. Native preserves restorable editor work; Classic uses its normal close safeguards. Tests use fixture data only. Read the associated PR for exact checks and release state.
@@ -5,6 +11,10 @@ The existing General selector asks before reopening in the chosen interface. The
 ## Active: restore Reconnect and Windows SFTP drag-out (#350)
 
 Baseline: Network Toolkit 1.21.147 Beta, `fc3d715e`. Its hosted Windows quick check passed Explorer-to-Native upload but intermittently failed Native-to-Explorer. The candidate keeps native window message and paint storage valid during Windows callbacks and retains both real Explorer byte checks. The Terminal uses the existing Start a terminal card after disconnect, with Reconnect, R and View output. Use fixture-only testing in both interfaces. The open PR is the live checkpoint for exact heads and checks.
+
+## Active: cross-interface preferences and terminal focus (#327)
+
+The isolated #327 branch uses the production Native settings store and Classic state routes against a temporary file, reopening the engine between renderers. The Classic focused-keyboard browser fixture uses two synthetic sessions and verifies help, command palette and exact input bytes in main, split and detached panes. Ctrl+Shift+P emits Ctrl-P with Classic xterm focused; Native now does the same instead of swallowing it. The browser check joins the nightly/manual Browser Terminal job. No hardware test is implied.
 
 # 1.21.139 Beta 1 - Terminal and editor improvements
 
