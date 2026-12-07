@@ -196,7 +196,7 @@ jobs:
         env:
           GOTOOLCHAIN: local
         run: go test -mod=vendor ./internal/nativeui/win32 -count=1 -v
-      - name: Drag a real Explorer file through Native File Transfer to loopback SFTP
+      - name: Copy files between real Explorer and Native File Transfer over loopback SFTP
         if: runner.environment == 'github-hosted'
         shell: pwsh
         env:
@@ -205,9 +205,1661 @@ jobs:
           $env:NTK_NATIVE_TRANSFER_TEST_EXE = Join-Path $env:RUNNER_TEMP 'ntk-native-transfer-fixture.test.exe'
           go test -mod=vendor ./internal/nativeui/app ./internal/nativeui/terminal -run 'TestSharedFile|TestTransferExplorerDrop|TestTransferDragBetweenPanes|TestTransferPaneDragsToExplorer|TestSFTPExplorerDrop' -count=1 -v
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          go test -mod=vendor -c -o $env:NTK_NATIVE_TRANSFER_TEST_EXE ./internal/nativeui/app
+          go test -mod=vendor -tags toolkit_native_drag_trace122 -c -o $env:NTK_NATIVE_TRANSFER_TEST_EXE ./internal/nativeui/app
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          go test -mod=vendor ./cmd/network-toolkit -run '^TestExplorerToNativeSFTP$' -count=1 -timeout=2m -v
+          go test -mod=vendor ./cmd/network-toolkit -run '^(TestExplorerToNativeSFTP|TestNativeSFTPToExplorer) -v
+      - name: Persist native window placement through the shared file
+        env:
+          GOTOOLCHAIN: local
+        run: go test -mod=vendor ./internal/desktop -run '^TestWindowPlacementRoundTripsThroughTheSharedFile$' -count=1 -v
+      - name: Verify a cancelled shell launch closes the original Windows handle
+        env:
+          GOTOOLCHAIN: local
+        run: go test -mod=vendor ./cmd/network-toolkit -run '^TestTerminalShellExplicitApprovalAndLateCancellation$' -count=1 -timeout=45s -v
+      # Pull requests use the hosted Windows desktop. Keep this focused
+      # startup/ownership check off potentially noninteractive self-hosted runs.
+      - name: Verify editor readiness and acknowledged window transfers
+        if: github.event_name == 'pull_request'
+        env:
+          GOTOOLCHAIN: local
+          NETWORK_TOOLKIT_NATIVE_EDITOR_TEST: '1'
+          NETWORK_TOOLKIT_NATIVE_PERFORMANCE114: '1'
+          NETWORK_TOOLKIT_NATIVE_PERFORMANCE_BYTES: '1048576'
+          TOOLKIT_NATIVE_TEST_OUTPUT: ${{ runner.temp }}/ntk-editor-startup-checks
+        run: go test -mod=vendor ./cmd/network-toolkit -run '^TestNativeEditorTransferInstalledWebView2$' -count=1 -timeout=6m -v
+      - name: Retain editor startup and ownership evidence
+        if: always() && github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: editor-startup-checks
+          path: ${{ runner.temp }}/ntk-editor-startup-checks
+          if-no-files-found: error
+          retention-days: 7
+  native-editor128-diagnostic:
+    # Full suite: nightly and manual runs only.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.repository == 'TechSavage1989/network-toolkit' || github.repository == 'TechSavageWorks/network-toolkit') && contains(fromJSON(vars.NTK_SERVER2025_JOBS || '[]'), 'native-editor128-diagnostic') && fromJSON('["self-hosted","windows","server2025"]') || 'windows-latest' }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Observe actual native editor gestures and original ACK gates
+        env:
+          GOTOOLCHAIN: local
+          NETWORK_TOOLKIT_NATIVE_EDITOR_TEST: '1'
+          TOOLKIT_NATIVE_TEST_OUTPUT: ${{ runner.temp }}/network-toolkit-editor128-diagnostic
+        run: go test -mod=vendor ./cmd/network-toolkit -run '^TestNativeEditor(TransferInstalledWebView2|Diagnostic128SanitizedBrokerObserver)$' -count=1 -timeout=6m -v
+      - name: Retain bounded sanitized native editor diagnostics
+        uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: native-editor128-diagnostic
+          path: ${{ runner.temp }}/network-toolkit-editor128-diagnostic
+          if-no-files-found: error
+          retention-days: 14
+  native-terminal129:
+    # Full suite: nightly and manual runs only.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.repository == 'TechSavage1989/network-toolkit' || github.repository == 'TechSavageWorks/network-toolkit') && contains(fromJSON(vars.NTK_SERVER2025_JOBS || '[]'), 'native-terminal129') && fromJSON('["self-hosted","windows","server2025"]') || 'windows-latest' }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Verify continuous native pane resize and real Telnet window-size packets
+        env:
+          GOTOOLCHAIN: local
+          NETWORK_TOOLKIT_NATIVE_TERMINAL_TEST: '1'
+          NETWORK_TOOLKIT_NATIVE_TERMINAL_GESTURES: '1'
+          NETWORK_TOOLKIT_NATIVE_TERMINAL_SELECTION: '1'
+          NETWORK_TOOLKIT_NATIVE_RESIZE129: '1'
+          TOOLKIT_NATIVE_TIMING_LABEL: 129-resize
+          TOOLKIT_NATIVE_TEST_OUTPUT: ${{ runner.temp }}/network-toolkit-native129
+        run: go test -mod=vendor ./cmd/network-toolkit -run '^TestNativeTerminalTransferInstalledWebView2$' -count=1 -timeout=8m -v
+      - name: Retain native129 pane geometry and transport evidence
+        uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: native-terminal129-checks
+          path: ${{ runner.temp }}/network-toolkit-native129
+          if-no-files-found: error
+          retention-days: 14
+  browser-terminal129:
+    # Full suite: nightly and manual runs only.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Install isolated terminal resize browser
+        run: |
+          npm install --prefix "$RUNNER_TEMP/ntk-resize129" --no-audit --no-fund playwright@1.62.1
+          node "$RUNNER_TEMP/ntk-resize129/node_modules/playwright/cli.js" install --with-deps chromium
+      - name: Check real xterm pane geometry selection continuous drag and settling
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-resize129/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-resize129-results
+        run: node scripts/terminal-resize129.browser.cjs
+      - name: Retain resize129 browser evidence
+        uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: terminal-resize129-checks
+          path: ${{ runner.temp }}/ntk-resize129-results
+          if-no-files-found: error
+          retention-days: 14
+  native-terminal127:
+    # Full suite: nightly and manual runs only.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.repository == 'TechSavage1989/network-toolkit' || github.repository == 'TechSavageWorks/network-toolkit') && contains(fromJSON(vars.NTK_SERVER2025_JOBS || '[]'), 'native-terminal127') && fromJSON('["self-hosted","windows","server2025"]') || 'windows-latest' }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Verify127 native learned labels and preserved terminal transfers
+        env:
+          GOTOOLCHAIN: local
+          NETWORK_TOOLKIT_NATIVE_TERMINAL_TEST: '1'
+          NETWORK_TOOLKIT_NATIVE_TERMINAL_GESTURES: '1'
+          NETWORK_TOOLKIT_NATIVE_TERMINAL_SELECTION: '1'
+          TOOLKIT_NATIVE_TIMING_LABEL: 127-focused
+          TOOLKIT_NATIVE_TEST_OUTPUT: ${{ runner.temp }}/network-toolkit-native127
+        run: go test -mod=vendor ./cmd/network-toolkit -run '^TestNativeTerminalTransferInstalledWebView2$' -count=1 -timeout=6m -v
+      - name: Render the Native prompt-label fixtures beside the Classic captures
+        env:
+          GOTOOLCHAIN: local
+          NTK_PREVIEW_GDI: '1'
+          NTK_PREVIEW: ${{ runner.temp }}/network-toolkit-native127/prompt-labels
+        run: |
+          New-Item -ItemType Directory -Force -Path $env:NTK_PREVIEW | Out-Null
+          go test -mod=vendor ./internal/nativeui/terminal -run '^TestNativePaintsClassicTerminalLabels$' -count=1 -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (@(Get-ChildItem -LiteralPath $env:NTK_PREVIEW -Filter '*.png').Count -ne 6) { throw 'The six native GDI label captures are missing.' }
+      - name: Retain native127 terminal acceptance evidence
+        uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: native-terminal127-checks
+          path: ${{ runner.temp }}/network-toolkit-native127
+          if-no-files-found: error
+          retention-days: 14
+  browser-terminal127:
+    # Full suite: nightly and manual runs only.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Install isolated terminal test browser
+        run: |
+          npm install --prefix "$RUNNER_TEMP/ntk-browser-tests" --no-audit --no-fund playwright@1.62.1
+          node "$RUNNER_TEMP/ntk-browser-tests/node_modules/playwright/cli.js" install --with-deps chromium
+      - name: Check learned terminal names and endpoint-only fallback
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-browser-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-prompt-labels127-results
+        run: node scripts/terminal-prompt-labels127.browser.cjs
+      - name: Retain prompt labels127 browser evidence
+        uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: terminal-prompt-labels127-checks
+          path: ${{ runner.temp }}/ntk-prompt-labels127-results
+          if-no-files-found: error
+          retention-days: 14
+      - name: Check paced multiline paste review and retained raw paste
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-browser-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-paced-paste127-results
+        run: node scripts/terminal-paced-paste127.browser.cjs
+      - name: Retain paced paste127 browser evidence
+        uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: terminal-paced-paste127-checks
+          path: ${{ runner.temp }}/ntk-paced-paste127-results
+          if-no-files-found: error
+          retention-days: 14
+      - name: Check SSH sign-in notices and saved continuation preferences
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-browser-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-ssh-notices-results
+        run: node scripts/terminal-ssh-notices.browser.cjs
+      - name: Retain SSH notice browser evidence
+        uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: terminal-ssh-notices-checks
+          path: ${{ runner.temp }}/ntk-ssh-notices-results
+          if-no-files-found: error
+          retention-days: 14
+  browser-editor112:
+    # Full suite: nightly and manual runs only.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Install isolated editor test browser
+        run: |
+          npm install --prefix "$RUNNER_TEMP/ntk-editor112" --no-audit --no-fund playwright@1.62.1
+          node "$RUNNER_TEMP/ntk-editor112/node_modules/playwright/cli.js" install chromium
+      - name: Prepare exact published120 compact sidebar baseline
+        run: |
+          git fetch --no-tags --depth=1 origin 45ee25b15c1c88fdb7c77b2f06057d38ae6b5357
+          test "$(git rev-parse FETCH_HEAD)" = 45ee25b15c1c88fdb7c77b2f06057d38ae6b5357
+          mkdir -p "$RUNNER_TEMP/ntk-sidebar-baseline120"
+          git archive 45ee25b15c1c88fdb7c77b2f06057d38ae6b5357 | tar -xf - -C "$RUNNER_TEMP/ntk-sidebar-baseline120"
+      - name: Check bounded editor viewport and multi-gigabyte positions
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-editor112/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-editor112-results
+        run: node scripts/editor-disk-view.browser.cjs
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Edit, compare, and save two real 2 GiB files through the editor
+        env:
+          GOTOOLCHAIN: local
+          NTK_EDITOR_LARGE_BROWSER: '1'
+          NTK_EDITOR_STANDALONE_FIXTURE: '1'
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-editor112/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-editor112-results/large-editor
+        run: go test -mod=vendor ./cmd/network-toolkit -run '^TestEditor(LargeFileBrowser|BrowserStorage)$' -count=1 -v -timeout=8m
+      # ^TestEditorSessionBrowser also runs the other real-engine editor page checks:
+      # any file, Find window, Document Map and List, text tools and the toolbar's
+      # icon and text buttons (scripts/editor-toolbar-icons.browser.cjs).
+      - name: Keep and restore Text Editor sessions through the real editor handlers
+        if: success() || failure()
+        env:
+          GOTOOLCHAIN: local
+          NTK_EDITOR_SESSION_BROWSER: '1'
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-editor112/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-editor112-results/session-editor
+        run: go test -mod=vendor ./cmd/network-toolkit -run '^TestEditorSessionBrowser' -count=1 -v -timeout=8m
+      - name: Send text between the standalone Text Editor and Terminal through both real engines and pages
+        if: success() || failure()
+        env:
+          GOTOOLCHAIN: local
+          NTK_PEER_SEND_BROWSER: '1'
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-editor112/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-editor112-results/standalone-peer
+        run: go test -mod=vendor ./cmd/network-toolkit -run '^TestStandalonePeerSendBrowser$' -count=1 -v -timeout=5m
+      - name: Send text between the main window and its detached Terminal and Text Editor windows through one real engine
+        if: success() || failure()
+        env:
+          GOTOOLCHAIN: local
+          NTK_WINDOW_SEND_BROWSER: '1'
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-editor112/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-editor112-results/window-send
+        run: go test -mod=vendor ./cmd/network-toolkit -run '^(TestWindowSendBrowser|TestWindowSendRemoteFileBrowser)$' -count=1 -v -timeout=5m
+      - name: Pop the main window's editor out into the running standalone Text Editor through both real engines and pages
+        if: success() || failure()
+        env:
+          GOTOOLCHAIN: local
+          NTK_PEER_SEND_BROWSER: '1'
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-editor112/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-editor112-results/editor-handover
+        run: go test -mod=vendor ./cmd/network-toolkit -run '^TestEditorHandoverBrowser$' -count=1 -v -timeout=5m
+      - name: Send text between the real separate Text Editor and Terminal programs
+        if: success() || failure()
+        env:
+          GOTOOLCHAIN: local
+          NTK_SEPARATE_PROGRAMS_BROWSER: '1'
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-editor112/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-editor112-results/separate-programs
+        run: go test -mod=vendor ./cmd/network-toolkit -run '^TestSeparateProgramsBrowser$' -count=1 -v -timeout=5m
+      - name: Restore Text Editor tabs and unsaved changes in the shipped page
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-editor112/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-editor112-results
+        run: node scripts/editor-session-restore.browser.cjs
+      - name: Share saved connections between the main window, Terminal and Text Editor through real engines
+        if: success() || failure()
+        env:
+          GOTOOLCHAIN: local
+          NTK_SHARED_DATA_BROWSER: '1'
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-editor112/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-editor112-results/shared-data
+        run: go test -mod=vendor ./cmd/network-toolkit -run '^TestSharedDataBrowser$' -count=1 -v -timeout=5m
+      - name: Check compact sidebar controls and reclaimed file-list height
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-editor112/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-editor112-results
+          NTK_SIDEBAR121_BASELINE_DIR: ${{ runner.temp }}/ntk-sidebar-baseline120
+        run: node scripts/editor-sidebar121.browser.cjs
+      - name: Check real sidebar file drops into dirty editor documents
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-editor112/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-editor112-results
+        run: node scripts/editor-file-drop121.browser.cjs
+      - name: Retain focused121 sidebar and document-drop evidence
+        uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: editor-sidebar121-checks
+          path: |
+            ${{ runner.temp }}/ntk-editor112-results/editor-sidebar121-*
+            ${{ runner.temp }}/ntk-editor112-results/editor-file-drop121-*
+          if-no-files-found: error
+          retention-days: 14
+      - name: Prepare exact published119 file-drag negative control
+        if: success() || failure()
+        run: |
+          git fetch --no-tags --depth=1 origin a4b8c56f4c8692d4676d508381ec4c5a2b504aee
+          test "$(git rev-parse FETCH_HEAD)" = a4b8c56f4c8692d4676d508381ec4c5a2b504aee
+          mkdir -p "$RUNNER_TEMP/ntk-file-drag-baseline119"
+          git archive a4b8c56f4c8692d4676d508381ec4c5a2b504aee | tar -xf - -C "$RUNNER_TEMP/ntk-file-drag-baseline119"
+      - name: Check genuine file row drags with the full application loaded
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-editor112/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-editor112-results
+          NTK_FILE_DRAG_BASELINE_DIR: ${{ runner.temp }}/ntk-file-drag-baseline119
+        run: node scripts/file-row-drag120.browser.cjs
+      - name: Retain focused120 file row drag evidence
+        uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: file-row-drag120-checks
+          path: ${{ runner.temp }}/ntk-editor112-results/file-row-drag120-*
+          if-no-files-found: error
+          retention-days: 14
+      - name: Check detached editor direct local files and retained remote approval
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-editor112/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-editor112-results
+        run: node scripts/editor-local119.browser.cjs
+      - name: Retain focused119 detached local file evidence
+        uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: editor-local119-checks
+          path: ${{ runner.temp }}/ntk-editor112-results/editor-local119-*
+          if-no-files-found: error
+          retention-days: 14
+      - name: Check Connect sidebar order and shared connection icon
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-editor112/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-editor112-results
+        run: node scripts/connect-sidebar118.browser.cjs
+      - name: Retain focused118 Connect sidebar evidence
+        uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: connect-sidebar118-checks
+          path: |
+            ${{ runner.temp }}/ntk-editor112-results/connect-sidebar118-*
+            ${{ runner.temp }}/ntk-editor112-results/tcp-icon124-*
+          if-no-files-found: error
+          retention-days: 14
+      - name: Prepare exact published116 sidebar baseline
+        if: success() || failure()
+        run: |
+          git fetch --no-tags --depth=1 origin f13c4df906a0ed8124308f8f95db571a7a9be532
+          test "$(git rev-parse FETCH_HEAD)" = f13c4df906a0ed8124308f8f95db571a7a9be532
+          mkdir -p "$RUNNER_TEMP/ntk-files-baseline116"
+          git archive f13c4df906a0ed8124308f8f95db571a7a9be532 | tar -xf - -C "$RUNNER_TEMP/ntk-files-baseline116"
+      - name: Check shared vertical editor sidebar rail and scoped drive wheel
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-editor112/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-editor112-results
+          NTK_FILES_BASELINE_DIR: ${{ runner.temp }}/ntk-files-baseline116
+        run: node scripts/editor-sidebar117.browser.cjs
+      - name: Retain focused117 sidebar evidence
+        uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: editor-sidebar117-checks
+          path: ${{ runner.temp }}/ntk-editor112-results/editor-sidebar117-*
+          if-no-files-found: error
+          retention-days: 14
+      - name: Check local Terminal directory and explicit administrator controls
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-editor112/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-editor112-results
+        run: node scripts/terminal-local117.browser.cjs
+      - name: Retain focused117 local Terminal evidence
+        uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: terminal-local117-checks
+          path: ${{ runner.temp }}/ntk-editor112-results/terminal-local117-*
+          if-no-files-found: error
+          retention-days: 14
+      - name: Check persistent Files and Connections tabs and named drive buttons
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-editor112/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-editor112-results
+        run: node scripts/editor-files115.browser.cjs
+      - name: Check compact comparison options horizontal sync and difference symbols
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-editor112/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-editor112-results
+        run: node scripts/editor-compare115.browser.cjs
+      - name: Check editor pointer drag away reorder and cancelled moves
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-editor112/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-editor112-results
+        run: node scripts/editor-drag115.browser.cjs
+      - name: Check graph wheel inversion and data-aware hard zoom stops
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-editor112/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-editor112-results
+        run: node scripts/graph-zoom115.browser.cjs
+      - name: Retain focused115 visual evidence before existing regressions
+        uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: editor115-focused-checks
+          path: ${{ runner.temp }}/ntk-editor112-results
+          if-no-files-found: error
+          retention-days: 14
+      - name: Exercise independent views and the full file sidebar
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-editor112/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-editor112-results
+        run: node scripts/editor-views112.browser.cjs
+      - name: Prepare exact published112 toolbar baseline
+        if: success() || failure()
+        run: |
+          git fetch --no-tags --depth=1 origin 4d05f6a5a4eb1c315d0a19ccf2eb8daedf2dcb1c
+          test "$(git rev-parse FETCH_HEAD)" = 4d05f6a5a4eb1c315d0a19ccf2eb8daedf2dcb1c
+          mkdir -p "$RUNNER_TEMP/ntk-toolbar-baseline112"
+          git archive 4d05f6a5a4eb1c315d0a19ccf2eb8daedf2dcb1c | tar -xf - -C "$RUNNER_TEMP/ntk-toolbar-baseline112"
+      - name: Check compact113 toolbar and preserved editor operations
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-editor112/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-editor112-results
+          NTK_TOOLBAR_BASELINE_DIR: ${{ runner.temp }}/ntk-toolbar-baseline112
+        run: node scripts/editor-toolbar113.browser.cjs
+      - name: Retain complete toolbar matrix before later UI checks
+        uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: editor-toolbar113-early-checks
+          path: ${{ runner.temp }}/ntk-editor112-results/editor-toolbar113-*
+          if-no-files-found: error
+          retention-days: 7
+      - name: Check explicit saved connections and editor approval boundaries
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-editor112/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-editor112-results
+        run: node scripts/editor-saved-connections113.browser.cjs
+      - name: Check adjustable split and comparison dividers
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-editor112/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-editor112-results
+        run: node scripts/editor-divider113.browser.cjs
+      - name: Retain complete divider diagnostics before later UI checks
+        uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: editor-divider113-early-checks
+          path: ${{ runner.temp }}/ntk-editor112-results/editor-divider113-*
+          if-no-files-found: error
+          retention-days: 7
+      - name: Check editable aligned comparison and source preservation
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-editor112/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-editor112-results
+        run: node scripts/editor-alignment113.browser.cjs
+      - name: Check loaded editor activity and guarded close preferences
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-editor112/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-editor112-results
+        run: node scripts/editor-activity-close113.browser.cjs
+      # The owner retired the 390px pixel-drift motion test under
+      # docs/UX_POLISH_PLAN.md. Behavioral editing and source-integrity
+      # regressions above remain enabled. Unsupported widths cannot block UX betas.
+      - name: Check bounded16MiB normal and narrow editing search save undo and child transfer
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-editor112/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-editor112-results/capacity114
+        run: node scripts/editor-capacity114.browser.cjs
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: editor112-browser-checks
+          path: ${{ runner.temp }}/ntk-editor112-results
+          if-no-files-found: error
+          retention-days: 14
+
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Validate current release metadata
+        run: python3 scripts/github_release.py validate
+      - name: Test release publication guards
+        run: python3 -m unittest discover -s scripts -p '*_test.py' -v
+      # composites and unsafeptr are off: tests use unkeyed Format literals and
+      # the Windows API calls convert uintptr results on purpose.
+      - name: Vet Linux and Windows sources
+        run: |
+          go vet -mod=vendor -composites=false -unsafeptr=false ./cmd/... ./internal/...
+          GOOS=windows go vet -mod=vendor -composites=false -unsafeptr=false ./cmd/... ./internal/...
+      - name: Test application and terminal lifecycle
+        run: go test -mod=vendor ./cmd/network-toolkit ./internal/editorbuffer ./internal/terminal ./internal/nativeui/term ./internal/nativeui/terminal ./internal/macros ./internal/desktop ./internal/vaultcrypto ./internal/diag ./internal/deviceinfo ./internal/sharedfile ./internal/platform ./internal/capture
+      - name: Check concurrent editor buffers and file ownership
+        run: go test -race -mod=vendor ./internal/editorbuffer ./cmd/network-toolkit -run 'TestDiskEditor|TestSnapshot|TestStreamingSearch' -count=1
+      - name: Test JavaScript behavior
+        run: node --test scripts/*.test.cjs
+      - name: Embed Windows icon and version resources
+        run: python3 scripts/build_windows_resources.py
+      # A stand-in for Microsoft's WebView2 online installer, so the programs
+      # and Setup carry it as in a release (webview_bootstrapper_embed_windows.go,
+      # windows.nsi). It is not a runnable program: should a runner ever lack the
+      # runtime, both install paths fail to start it and say so.
+      - name: Make a stand-in for the WebView2 online installer
+        run: mkdir -p build && { printf 'MZ'; head -c 4094 /dev/zero; } > build/webview2-bootstrapper-standin.exe
+      - name: Build Windows x64 GUI application and Linux x86_64/aarch64 programs
+        env:
+          NTK_WEBVIEW2_BOOTSTRAPPER: build/webview2-bootstrapper-standin.exe
+        run: sh ./build.sh
+      - name: Install the Windows setup compiler
+        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends nsis
+      - name: Rehearse release packaging (Windows assets and Linux archives)
+        run: |
+          REVIEW_VERSION=$(node -p "require('./package.json').version")
+          python3 scripts/github_release.py package --tag "v${REVIEW_VERSION}" --exe build/Network_Toolkit.exe --editor-exe build/Network_Toolkit_TextEditor.exe --terminal-exe build/Network_Toolkit_Terminal.exe --linux-x86-64 build/linux-amd64/network-toolkit --linux-aarch64 build/linux-arm64/network-toolkit --webview2-bootstrapper build/webview2-bootstrapper-standin.exe
+          python3 scripts/github_release.py verify --tag "v${REVIEW_VERSION}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-setup-check-input
+          path: |
+            dist/*_Windows_x64_Setup.exe
+            dist/Network_Toolkit.exe
+            dist/*_Portable.zip
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v7
+        if: startsWith(github.ref, 'refs/heads/review/hosts-editor-')
+        with:
+          name: Network-Toolkit-Hosts-Editor-Review
+          path: dist/*_Portable.zip
+          if-no-files-found: error
+          retention-days: 30
+
+  windows-setup:
+    # Full suite: nightly and manual runs only.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    needs: check
+    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.repository == 'TechSavage1989/network-toolkit' || github.repository == 'TechSavageWorks/network-toolkit') && contains(fromJSON(vars.NTK_SERVER2025_JOBS || '[]'), 'windows-setup') && fromJSON('["self-hosted","windows","server2025"]') || 'windows-latest' }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows-setup-check-input
+          path: ${{ runner.temp }}/ntk-setup-check
+      - name: Verify Windows installation, registration, upgrade and uninstall
+        run: ./scripts/installer/verify-windows.ps1 -ArtifactDirectory "${{ runner.temp }}/ntk-setup-check"
+
+  dependency-security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Reproduce and audit pinned offline comparison view
+        run: |
+          set -o pipefail
+          cd scripts/vendor/codemirror
+          npm ci --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org
+          npm run verify 2>&1 | tee "$RUNNER_TEMP/network-toolkit-codemirror-rebuild.txt"
+          npm audit --audit-level=low --json --registry=https://registry.npmjs.org > "$RUNNER_TEMP/network-toolkit-codemirror-audit-full.json"
+          npm audit --omit=dev --audit-level=low --json --registry=https://registry.npmjs.org > "$RUNNER_TEMP/network-toolkit-codemirror-audit-runtime.json"
+      - name: Verify pinned module checksums and vendored source
+        run: |
+          go mod download
+          go mod verify
+          go mod vendor -o "$RUNNER_TEMP/network-toolkit-canonical-vendor"
+          diff -ru vendor "$RUNNER_TEMP/network-toolkit-canonical-vendor" > "$RUNNER_TEMP/network-toolkit-vendor-review.patch"
+          git diff --exit-code -- go.mod go.sum
+      - name: Install pinned Go vulnerability scanner
+        if: success() || failure()
+        run: GOBIN="$RUNNER_TEMP/network-toolkit-security-tools" go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
+      - name: Scan Linux source configuration
+        if: success() || failure()
+        env:
+          GOFLAGS: -mod=vendor
+          CGO_ENABLED: '0'
+          GOOS: linux
+          GOARCH: amd64
+        run: |
+          set -o pipefail
+          "$RUNNER_TEMP/network-toolkit-security-tools/govulncheck" -show verbose ./cmd/... ./internal/... 2>&1 | tee "$RUNNER_TEMP/network-toolkit-vuln-linux.txt"
+      - name: Scan Windows source configuration
+        if: success() || failure()
+        env:
+          GOFLAGS: -mod=vendor
+          CGO_ENABLED: '0'
+          GOOS: windows
+          GOARCH: amd64
+        run: |
+          set -o pipefail
+          "$RUNNER_TEMP/network-toolkit-security-tools/govulncheck" -show verbose ./cmd/... ./internal/... 2>&1 | tee "$RUNNER_TEMP/network-toolkit-vuln-windows.txt"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: dependency-security-review
+          path: |
+            ${{ runner.temp }}/network-toolkit-vendor-review.patch
+            ${{ runner.temp }}/network-toolkit-vuln-*.txt
+            ${{ runner.temp }}/network-toolkit-codemirror-*
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: canonical-vendor-review
+          path: ${{ runner.temp }}/network-toolkit-canonical-vendor
+          if-no-files-found: ignore
+          retention-days: 7
+
+  windows-terminal:
+    # Full suite: nightly and manual runs only.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    # Always a GitHub runner, whatever NTK_SERVER2025_JOBS lists: this job records
+    # real packets with netsh trace (TestPacketNetshTraceCapture), which needs a
+    # clean machine, and it failed on the Server 2025 runner (main run 47546465994).
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Verify text file launch and reuse of the existing editor workspace
+        env:
+          GOTOOLCHAIN: local
+        run: go test -mod=vendor ./cmd/network-toolkit -run '^Test(EditorLaunch(CLI|ReusesRegisteredWorkspace)|StandaloneEditorActivationAndPreferenceIsolation|MainEditorCloseApprovalOptIn)$' -count=1 -v
+      - name: Verify the native interface on Windows (controls, drawing, main window)
+        env:
+          GOTOOLCHAIN: local
+          NETWORK_TOOLKIT_NATIVE_MAIN_TEST: '1'
+        run: |
+          go test -mod=vendor ./internal/nativeui/... -count=1
+          go test -mod=vendor ./cmd/network-toolkit -run '^TestNative(MainWindow|MainWindowCloses|StandaloneEditorWindow|StandaloneEditorCloses|StandaloneTerminal)$' -count=1 -timeout=12m -v
+      - name: Verify the WebView2 installer signature check against Windows' own answers
+        env:
+          GOTOOLCHAIN: local
+        run: go test -mod=vendor ./cmd/network-toolkit -run '^TestWebView' -count=1 -v
+      - name: Verify the DPAPI-protected Terminal instance record and peer send between the standalone apps
+        env:
+          GOTOOLCHAIN: local
+        run: go test -mod=vendor ./cmd/network-toolkit -run '^Test(WindowsTerminalInstanceRecordUsesDPAPI|TerminalInstanceRecord|InstanceRecord|InstanceProtection|Peer)' -count=1 -v
+      - name: Verify shared-terminal SFTP timeout and shell continuity on Windows
+        env:
+          GOTOOLCHAIN: local
+        run: go test -mod=vendor ./internal/diag -run TestSharedSFTPCancellationUnblocksReadAndRetainsShell -count=1 -timeout=45s -v
+      - name: Test SSH password challenges and notice continuation on Windows
+        env:
+          GOTOOLCHAIN: local
+        run: go test -mod=vendor ./internal/terminal -run '^Test(SSHPassword|SSHNotice|SSHKeyboardInteractiveChallenges|FileConnectionUsesSharedInteractiveAuthentication|SavedSSHHostFingerprintMismatchRejectsBeforeAuthentication|ReleaseSSHAuthenticationClearsSharedBackingArray|SSHRekeyAndLiveTrafficDoNotRequireRetainedAuthentication)' -count=1 -timeout=2m -v
+      - name: Test paced paste literal commands and generation cancellation on Windows
+        env:
+          GOTOOLCHAIN: local
+        run: go test -mod=vendor ./internal/macros -count=1 -v
+      - name: Test paced paste HTTP scope and display-only names on Windows
+        env:
+          GOTOOLCHAIN: local
+        run: go test -mod=vendor ./cmd/network-toolkit -run '^TestTerminal(Paste127|PromptLabels127)' -count=1 -v
+      - name: Verify actual read-only Windows adapter administrative inventory
+        env:
+          GOTOOLCHAIN: local
+          NTK_NETWORK_ADMIN_READONLY_DIAGNOSTIC: '1'
+        run: go test -mod=vendor ./cmd/network-toolkit -run '^TestLocalNetworkAdminReadOnlyWindowsDiagnostic$' -count=1 -v -timeout 2m
+      - name: Test typed network maintenance with mocked runners only
+        run: go test -mod=vendor ./cmd/network-toolkit -run '^TestLocalNetwork' -count=1 -v
+      - name: Test Windows terminal transports and local shells
+        env:
+          GOTOOLCHAIN: local
+        run: go test -mod=vendor ./internal/terminal -run 'TestWindowsLocalShell|TestLocalShell' -count=1 -v
+      - name: Verify administrator shells, the explicit-approval helper and the restart handshake
+        env:
+          GOTOOLCHAIN: local
+        run: go test -mod=vendor ./cmd/network-toolkit -run '^(TestAdmin|TestTerminalShell(ExplicitApprovalAndLateCancellation|NativeHelper)$)' -count=1 -v
+      - name: Test native credential protection and capability isolation
+        env:
+          GOTOOLCHAIN: local
+        run: go test -mod=vendor ./cmd/network-toolkit -run 'TestWindowsCredential|TestCredential|TestSSHNotice|TestVaultV2|TestPublicBootstrap|TestTerminalActivationRecord|TestEmbeddedUI|TestTerminalWindow|TestTerminalView' -count=1 -v
+      - name: Test the portable copy's Windows registration, the held, verified full-version Setup and the Start menu shortcuts of the separate programs on Windows
+        env:
+          GOTOOLCHAIN: local
+        run: go test -mod=vendor ./cmd/network-toolkit -run '^Test(FullInstall|EditorRegistration|TextEditorRegistration|CompanionShortcuts|DocumentIconRepair)' -count=1 -v
+      - name: Test authenticated vault envelopes on Windows
+        env:
+          GOTOOLCHAIN: local
+        run: go test -mod=vendor ./internal/vaultcrypto -count=1 -v
+      # Shared app data is used by several processes at once. On Windows a file
+      # cannot be replaced while another handle has it open without delete
+      # sharing, and locks are per handle, so these run here as well: replaces
+      # under readers, the lock and the merge across real processes, the vault
+      # staying unlocked while another app saves, and the editor session rules.
+      - name: Test replacing a shared file while readers have it open on Windows
+        if: success() || failure()
+        env:
+          GOTOOLCHAIN: local
+        run: go test -mod=vendor ./internal/sharedfile -count=1 -v
+      - name: Test shared SSH host trust on Windows
+        if: success() || failure()
+        env:
+          GOTOOLCHAIN: local
+        run: go test -mod=vendor ./internal/terminal -run 'TestKnownHost|TestSharedKnownHosts' -count=1 -v
+      - name: Test shared app data across processes and the editor session rules on Windows
+        if: success() || failure()
+        env:
+          GOTOOLCHAIN: local
+        run: go test -mod=vendor ./cmd/network-toolkit -run '^Test(Shared|EditorSession|KnownHosts)' -count=1 -v -timeout=10m
+      - name: Verify real WebView2 private bootstrap
+        env:
+          GOTOOLCHAIN: local
+          NETWORK_TOOLKIT_NATIVE_SECURITY_TEST: '1'
+          TOOLKIT_NATIVE_TEST_OUTPUT: ${{ runner.temp }}/network-toolkit-native-dialogs
+        run: |
+          New-Item -ItemType Directory -Force -Path $env:TOOLKIT_NATIVE_TEST_OUTPUT | Out-Null
+          go test -mod=vendor ./internal/desktop -run 'TestNativeBootstrap|TestCredentialConfirmation|TestVaultDialog' -count=1 -v 2>&1 | Tee-Object -FilePath (Join-Path $env:TOOLKIT_NATIVE_TEST_OUTPUT 'native-bootstrap.log')
+          $nativeExitCode = $LASTEXITCODE
+          exit $nativeExitCode
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: native-vault-dialog-checks
+          path: ${{ runner.temp }}/network-toolkit-native-dialogs
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Verify capture navigation never requests administrator approval
+        env:
+          GOTOOLCHAIN: local
+        run: go test -mod=vendor ./cmd/network-toolkit -run 'TestPacketCapturePrivilegeBoundaryNavigationAndExplicitCancel|TestPacketNative|TestColorPickerPreferencesSurviveStateAndNarrowTerminalDisplays' -count=1 -v
+      - name: Record real packets with Windows network tracing (no Packet Monitor path)
+        env:
+          GOTOOLCHAIN: local
+          TOOLKIT_NETSH_CAPTURE_TEST: "1"
+        run: go test -mod=vendor ./cmd/network-toolkit -run '^Test(PacketNetsh|ETWLayouts|NDISCapture)' -count=1 -v -timeout=6m
+      - name: Test confined local and SFTP staged publication on Windows
+        env:
+          GOTOOLCHAIN: local
+        run: |
+          go test -mod=vendor ./cmd/network-toolkit -run 'TestExplorer|TestSFTPDropRename|TestRemoteBrowserPersistent|TestEditorCapacity114|TestLocalDriveNames115' -count=1 -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go test -mod=vendor ./internal/diag -run TestSFTPStaged -count=1 -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go test -mod=vendor ./cmd/network-toolkit -run 'TestEditorExplorer|TestEditorLayout' -count=1 -v
+      - name: Test delayed file data and caller-bound copy cancellation on Windows
+        if: success() || failure()
+        env:
+          GOTOOLCHAIN: local
+        run: go test -mod=vendor ./cmd/network-toolkit ./internal/desktop -run '^TestExplorerDirect121|^TestNativeDeferred121' -count=1 -v
+      - name: Reproduce published122 Terminal export Save dialog safely
+        if: success() || failure()
+        env:
+          GOTOOLCHAIN: local
+          NETWORK_TOOLKIT_NATIVE_TERMINAL_SFTP123_TEST: '1'
+          NETWORK_TOOLKIT_NATIVE_TERMINAL_SFTP123_PHASE: baseline122
+          TOOLKIT_NATIVE_TEST_OUTPUT: ${{ runner.temp }}/network-toolkit-terminal-sftp123-baseline
+        run: |
+          $tokens = $null; $parseErrors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path scripts/native-terminal-sftp123.ps1), [ref]$tokens, [ref]$parseErrors) | Out-Null
+          if ($parseErrors.Count) { $parseErrors | Format-List; exit 1 }
+          git fetch --no-tags --depth=1 origin 60b02cae25c1bfaf14d0c15a038706d193c99a37
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((git rev-parse FETCH_HEAD).Trim() -ne '60b02cae25c1bfaf14d0c15a038706d193c99a37') { throw 'Published122 baseline changed' }
+          $baseline = Join-Path $env:RUNNER_TEMP 'network-toolkit-terminal-sftp122-baseline'
+          # A self-hosted runner keeps the checkout's .git between runs but empties
+          # RUNNER_TEMP, so forget worktrees whose folder is gone before adding it.
+          git worktree prune
+          git worktree add --detach $baseline 60b02cae25c1bfaf14d0c15a038706d193c99a37
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($file in @('cmd/network-toolkit/terminal_sftp123_windows_test.go', 'scripts/native-terminal-sftp123.ps1', 'scripts/terminal-sftp123-native-driver.js')) {
+            Copy-Item -LiteralPath $file -Destination (Join-Path $baseline $file)
+          }
+          Push-Location $baseline
+          try {
+            go test -mod=vendor ./cmd/network-toolkit -run '^TestNativeTerminalSFTP123InstalledWebView2$' -count=1 -timeout=8m -v
+            $testExit = $LASTEXITCODE
+          } finally {
+            Pop-Location
+            git worktree remove --force $baseline
+          }
+          exit $testExit
+      - name: Verify Terminal own-session copy boundaries and real main/workspace file drags
+        if: success() || failure()
+        env:
+          GOTOOLCHAIN: local
+          NETWORK_TOOLKIT_NATIVE_TERMINAL_SFTP123_TEST: '1'
+          NETWORK_TOOLKIT_NATIVE_TERMINAL_SFTP123_PHASE: candidate123
+          TOOLKIT_NATIVE_TEST_OUTPUT: ${{ runner.temp }}/network-toolkit-terminal-sftp123-candidate
+        run: |
+          go test -mod=vendor ./cmd/network-toolkit -run '^TestTerminalSFTP123' -count=1 -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go test -mod=vendor ./cmd/network-toolkit -run '^TestNativeTerminalSFTP123InstalledWebView2$' -count=1 -timeout=8m -v
+      - name: Retain focused123 Terminal SFTP native evidence
+        uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: terminal-sftp123-native-checks
+          path: |
+            ${{ runner.temp }}/network-toolkit-terminal-sftp123-baseline
+            ${{ runner.temp }}/network-toolkit-terminal-sftp123-candidate
+          if-no-files-found: error
+          retention-days: 14
+      - name: Verify direct SFTP row copies to real Windows Explorer
+        if: success() || failure()
+        env:
+          GOTOOLCHAIN: local
+          NETWORK_TOOLKIT_NATIVE_SFTP121_TEST: '1'
+          TOOLKIT_NATIVE_TEST_OUTPUT: ${{ runner.temp }}/network-toolkit-native-sftp121
+        run: go test -mod=vendor ./cmd/network-toolkit -run '^TestNativeSFTPDirect121InstalledWebView2$' -count=1 -timeout=8m -v
+      - name: Retain focused121 native SFTP copy evidence
+        uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: native-sftp121-checks
+          path: ${{ runner.temp }}/network-toolkit-native-sftp121
+          if-no-files-found: error
+          retention-days: 14
+      - name: Verify native detached editor local files with no main window
+        env:
+          GOTOOLCHAIN: local
+          NETWORK_TOOLKIT_NATIVE_LOCAL119_TEST: '1'
+          TOOLKIT_NATIVE_TEST_OUTPUT: ${{ runner.temp }}/network-toolkit-native-local119
+        run: go test -mod=vendor ./cmd/network-toolkit -run '^TestNativeEditorLocal119InstalledWebView2$' -count=1 -timeout=3m -v
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: native-editor-local119-checks
+          path: ${{ runner.temp }}/network-toolkit-native-local119
+          if-no-files-found: error
+          retention-days: 14
+      - name: Verify real Windows Explorer file drops into native WebView2
+        env:
+          GOTOOLCHAIN: local
+          NETWORK_TOOLKIT_NATIVE_EXPLORER_TEST: '1'
+          TOOLKIT_NATIVE_TEST_OUTPUT: ${{ runner.temp }}/network-toolkit-native107
+        run: go test -mod=vendor ./internal/desktop -run TestNativeExplorerDropInstalledWebView2 -count=1 -v
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: native-explorer107-checks
+          path: ${{ runner.temp }}/network-toolkit-native107
+          if-no-files-found: error
+          retention-days: 7
+      - name: Verify native editor dirty-close consent and acknowledged two-window moves
+        env:
+          GOTOOLCHAIN: local
+          NETWORK_TOOLKIT_NATIVE_EDITOR_TEST: '1'
+          TOOLKIT_NATIVE_TEST_OUTPUT: ${{ runner.temp }}/network-toolkit-native-editor108
+        # TestNativeEditorTransferInstalledWebView2 in this same mode runs in the
+        # dedicated native-editor128-diagnostic job; it is not repeated here.
+        run: go test -mod=vendor ./internal/desktop -run '^TestNativeEditorClose(ApprovalInstalledWebView2|ScriptUsesExplicitAction)$' -count=1 -timeout=3m -v
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: native-editor108-checks
+          path: ${{ runner.temp }}/network-toolkit-native-editor108
+          if-no-files-found: error
+          retention-days: 7
+      - name: Verify actual Explorer files folders cancellation and junction confinement
+        env:
+          GOTOOLCHAIN: local
+          NETWORK_TOOLKIT_NATIVE_EXPLORER_TEST: '1'
+          TOOLKIT_NATIVE_TEST_OUTPUT: ${{ runner.temp }}/network-toolkit-native-files114
+        run: go test -mod=vendor ./internal/desktop -run 'TestNativeExplorerFiles114|TestNativeFileDrag' -count=1 -timeout=6m -v
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: native-files114-checks
+          path: ${{ runner.temp }}/network-toolkit-native-files114
+          if-no-files-found: error
+          retention-days: 7
+      # The names/gestures/selection Terminal transfer scenario (same environment,
+      # label 127-focused) runs in the dedicated native-terminal127 job; the
+      # resize variant runs in native-terminal129. Neither is repeated here.
+      - name: Verify native4MiB editor handoff state and timings
+        env:
+          GOTOOLCHAIN: local
+          NETWORK_TOOLKIT_NATIVE_EDITOR_TEST: '1'
+          NETWORK_TOOLKIT_NATIVE_PERFORMANCE114: '1'
+          NETWORK_TOOLKIT_NATIVE_PERFORMANCE_BYTES: '4194304'
+          TOOLKIT_NATIVE_TEST_OUTPUT: ${{ runner.temp }}/network-toolkit-native-transfer114/editor
+        run: go test -mod=vendor ./cmd/network-toolkit -run '^TestNativeEditorTransferInstalledWebView2$' -count=1 -timeout=6m -v
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: native-transfer114-checks
+          path: ${{ runner.temp }}/network-toolkit-native-transfer114
+          if-no-files-found: error
+          retention-days: 7
+      - name: Test visible Windows installer progress
+        env:
+          GOTOOLCHAIN: local
+        run: go test -mod=vendor ./cmd/network-toolkit -run TestUpdateProgressWindowLifecycle -count=1 -v
+
+      - name: Test native timestamp acquisition and packet statistics
+        env:
+          GOTOOLCHAIN: local
+        run: go test -mod=vendor ./cmd/network-toolkit ./internal/platform ./internal/capture -run 'TestSnapshotRows|TestStatistics|TestLocalSnapshotTimes|TestUnavailableLocalSnapshots' -count=1 -v
+
+  browser:
+    # Full suite: nightly and manual runs only.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    # Keep the real five-minute updater timer and all existing acceptance checks.
+    # Allow cleanup headroom beyond the observed 20-minute job boundary.
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Install isolated browser test tools
+        run: |
+          npm install --prefix "$RUNNER_TEMP/ntk-browser-tests" --no-audit --no-fund playwright@1.62.1
+          node "$RUNNER_TEMP/ntk-browser-tests/node_modules/playwright/cli.js" install chromium
+          # Hosted images normally provide Chromium's shared libraries. Avoid
+          # downloading unrelated font/library upgrades from a slow apt mirror;
+          # retain the full dependency installer when a browser cannot launch.
+          if ! PLAYWRIGHT_MODULE="$RUNNER_TEMP/ntk-browser-tests/node_modules/playwright" node -e 'require(process.env.PLAYWRIGHT_MODULE).chromium.launch({headless:true}).then(browser=>browser.close()).catch(error=>{console.error(error.message);process.exitCode=1})'; then
+            node "$RUNNER_TEMP/ntk-browser-tests/node_modules/playwright/cli.js" install --with-deps chromium
+          fi
+      - name: Check app selection, context menus and owned dialogs
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-browser-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-browser-results
+        run: node scripts/app-interaction.browser.cjs
+      - name: Retain app interaction evidence immediately
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-interaction-checks
+          path: |
+            ${{ runner.temp }}/ntk-browser-results/app-interaction-results.json
+            ${{ runner.temp }}/ntk-browser-results/app-interaction-*.png
+          if-no-files-found: error
+          retention-days: 14
+      - name: Check stable Local Network layout and automatic snapshots
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-browser-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-browser-results
+        run: node scripts/features-89.browser.cjs
+      - name: Check full-history Fit and proportional timeline navigators
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-browser-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-browser-results
+        run: node scripts/features-98.browser.cjs
+      - name: Check smooth graph compression, direct controls and visible-value scaling
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-browser-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-browser-results
+        run: node scripts/features-97.browser.cjs
+      - name: Check fitted graph tabs, shared following and responsive time axes
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-browser-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-browser-results
+        run: node scripts/features-96.browser.cjs
+      - name: Check condensed history, time navigation and held entry selections
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-browser-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-browser-results
+        run: node scripts/features-95.browser.cjs
+      - name: Check graph zoom, statistics filters and latest tracking
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-browser-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-browser-results
+        run: node scripts/features-94.browser.cjs
+      - name: Retain complete early graph acceptance evidence
+        uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: graph-viewport107-checks
+          path: ${{ runner.temp }}/ntk-browser-results/ui9[4-8]*
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Check macro folders, local terminal UI, scan sizing, copy controls and update progress
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-browser-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-browser-results
+        run: node scripts/features-83.browser.cjs
+      - name: Check editor languages, local formatting and shell colors
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-browser-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-browser-results
+        run: node scripts/features-84.browser.cjs
+      - name: Check local shell colors, close preferences and collapsed tool navigation
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-browser-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-browser-results
+        run: node scripts/features-85.browser.cjs
+      - name: Check editor actions, in-app dialogs, wrapped syntax and shell output
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-browser-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-browser-results
+        run: node scripts/editor-source-review.browser.cjs
+      - name: Check remote picker columns, public IP placement and compact network layouts
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-browser-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-browser-results
+        run: node scripts/features-88.browser.cjs
+      - name: Check proportional headers, shared controls and sidebar toggles
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-browser-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-browser-results
+        run: node scripts/features-90.browser.cjs
+      - name: Check stationary navigation icons and full generated subnet list
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-browser-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-browser-results
+        run: node scripts/features-91.browser.cjs
+      - name: Check recorded local times and interactive result graphs
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-browser-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-browser-results
+        run: node scripts/features-92.browser.cjs
+      - name: Check persistent graph interactions, timestamp preferences and split results
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-browser-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-browser-results
+        run: node scripts/features-93.browser.cjs
+      - name: Check application layout and consistent copy controls
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-browser-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-browser-results
+        run: node scripts/ui-consistency.browser.cjs
+      - uses: actions/setup-go@v7
+        if: success() || failure()
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Check real diagnostic copy actions and clipboard
+        if: success() || failure()
+        env:
+          GOTOOLCHAIN: local
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-browser-tests/node_modules/playwright
+          NTK_APP_EXECUTABLE: ${{ runner.temp }}/Network_Toolkit_UI_Test
+          NTK_BROWSER_OUTPUT_DIR: ${{ runner.temp }}/ntk-browser-results
+        run: |
+          CGO_ENABLED=0 go build -mod=vendor -o "$NTK_APP_EXECUTABLE" ./cmd/network-toolkit
+          node scripts/value-copy-live.cjs
+      - name: Check the Linux edition window, private launch link, menu entry and Quit
+        if: success() || failure()
+        env:
+          GOTOOLCHAIN: local
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-browser-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-browser-results/linux-window
+        run: node scripts/linux-window.browser.cjs
+      - name: Check terminal selection deletion with trailing empty cells
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-browser-tests/node_modules/playwright
+          NTK_APP_EXECUTABLE: ${{ runner.temp }}/Network_Toolkit_UI_Test
+          NTK_BROWSER_OUTPUT_DIR: ${{ runner.temp }}/ntk-browser-results
+        run: node scripts/terminal-selection-live.cjs
+      - name: Check the Terminal sidebar rail toggle, divider, macro tabs and saved layout through a real reload
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-browser-tests/node_modules/playwright
+          NTK_APP_EXECUTABLE: ${{ runner.temp }}/Network_Toolkit_UI_Test
+          NTK_BROWSER_OUTPUT_DIR: ${{ runner.temp }}/ntk-browser-results/terminal-sidebar-layout
+        run: node scripts/terminal-sidebar-layout-live.cjs
+      - name: Check Hosts editor interactions and responsive layouts
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-browser-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-browser-results
+        run: node scripts/hosts-editor.browser.cjs
+      - name: Check server selectors, saved addresses and responsive layouts
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-browser-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-browser-results
+        run: node scripts/transfer-server-layout.browser.cjs
+      - name: Check client connection controls and activity layout
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-browser-tests/node_modules/playwright
+        run: node scripts/transfer-client-layout.browser.cjs
+      - name: Check SMTP password retention and navigation clearing
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-browser-tests/node_modules/playwright
+        run: node scripts/smtp-password.browser.cjs
+      - name: Check saved session folders and persistence
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-browser-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-browser-results
+        run: node scripts/saved-session-folders.browser.cjs
+      - name: Check terminal command input without scrollbar tracks
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-browser-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-browser-results
+        run: node scripts/terminal-commandbar.browser.cjs
+      - name: Check restored terminal connection dialog and sidebar
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-browser-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-browser-results
+        run: node scripts/terminal-connection-dialog.browser.cjs
+      - name: Check SSH, Telnet and serial links open a prefilled form and never connect on their own
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-browser-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-browser-results
+        run: node scripts/terminal-links.browser.cjs
+      - name: Check files open at the start in the text editor
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-browser-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-browser-results
+        run: node scripts/file-editor-start.browser.cjs
+      - name: Check automatic update startup and release notes
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-browser-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-browser-results
+        run: node scripts/app-updater-startup.browser.cjs
+      - name: Check native Chromium update timers and released regression control
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-browser-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-browser-results
+        run: node scripts/app-updater-native-timers.browser.cjs
+      - name: Check the update progress bar animates under the app stylesheets
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-browser-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-browser-results
+        run: node scripts/progress-animation.browser.cjs
+      - name: Check Text Editor Save As dialog, SFTP folder picker and overwrite consent
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-browser-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-browser-results
+        run: node scripts/editor-save-as.browser.cjs
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: transfer-browser-checks
+          path: ${{ runner.temp }}/ntk-browser-results
+          if-no-files-found: ignore
+          retention-days: 7
+
+  browser-security:
+    # Full suite: nightly and manual runs only.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Install isolated security browser tools
+        run: |
+          npm install --prefix "$RUNNER_TEMP/ntk-security-browser-tests" --no-audit --no-fund playwright@1.62.1
+          node "$RUNNER_TEMP/ntk-security-browser-tests/node_modules/playwright/cli.js" install chromium
+          if ! PLAYWRIGHT_MODULE="$RUNNER_TEMP/ntk-security-browser-tests/node_modules/playwright" node -e 'require(process.env.PLAYWRIGHT_MODULE).chromium.launch({headless:true}).then(browser=>browser.close()).catch(error=>{console.error(error.message);process.exitCode=1})'; then
+            node "$RUNNER_TEMP/ntk-security-browser-tests/node_modules/playwright/cli.js" install --with-deps chromium
+          fi
+      - name: Check real Terminal tab selection close and retained drag behavior
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-security-browser-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-terminal-click116-results
+        run: node scripts/terminal-tab-click116.browser.cjs
+      - name: Retain focused Terminal hotfix evidence
+        uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: terminal-tab-click116-checks
+          path: ${{ runner.temp }}/ntk-terminal-click116-results
+          if-no-files-found: error
+          retention-days: 14
+      - name: Check Saved session reordering by drag and keyboard
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-security-browser-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-saved-order-results
+        run: node scripts/session-saved-order.browser.cjs
+      - name: Check Overview customization and reorderable test tabs
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-security-browser-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-customize-results
+        run: node scripts/customize-layout.browser.cjs
+      - name: Check scrollable tab strips and sending between Text Editor and Terminal
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-security-browser-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-tab-scroll-send-results
+        run: node scripts/tab-scroll-send.browser.cjs
+      - name: Check sending between the standalone Text Editor and Terminal apps
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-security-browser-tests/node_modules/playwright
+          NTK_BROWSER_OUTPUT_DIR: ${{ runner.temp }}/ntk-security-browser-results
+        run: node scripts/standalone-send.browser.cjs
+      - name: Check credential UI boundaries with synthetic fixtures
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-security-browser-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-security-browser-results
+        run: node scripts/credential-security.browser.cjs
+      - name: Check terminal paging and full command/paste output
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-security-browser-tests/node_modules/playwright
+          NTK_BROWSER_OUTPUT_DIR: ${{ runner.temp }}/ntk-security-browser-results
+        run: node scripts/terminal-pager.browser.cjs
+      - name: Check SSH authentication banner line endings and rendering
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-security-browser-tests/node_modules/playwright
+          NTK_BROWSER_OUTPUT_DIR: ${{ runner.temp }}/ntk-security-browser-results
+        run: node scripts/terminal-banner.browser.cjs
+      - name: Check discovery multi-item filters
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-security-browser-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-security-browser-results
+        run: node scripts/discovery-filter.browser.cjs
+      - name: Check explicit discovery port actions
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-security-browser-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-security-browser-results
+        run: node scripts/discovery-port-actions.browser.cjs
+      - name: Check macro recording controls and selected sidebar view
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-security-browser-tests/node_modules/playwright
+          NTK_BROWSER_OUTPUT_DIR: ${{ runner.temp }}/ntk-security-browser-results
+        run: node scripts/terminal-macro-recording.browser.cjs
+      - name: Check explicit transfer location copies and clipboard
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-security-browser-tests/node_modules/playwright
+          NTK_BROWSER_OUTPUT_DIR: ${{ runner.temp }}/ntk-security-browser-results
+        run: node scripts/transfer-locations.browser.cjs
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: credential-security-browser-checks
+          path: ${{ runner.temp }}/ntk-security-browser-results
+          if-no-files-found: ignore
+          retention-days: 7
+
+
+  browser-workflows107:
+    # Full suite: nightly and manual runs only.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Install isolated browser test tools
+        run: |
+          mkdir -p "$RUNNER_TEMP/ntk-workflow107-tests"
+          npm install --prefix "$RUNNER_TEMP/ntk-workflow107-tests" playwright@1.62.1
+          "$RUNNER_TEMP/ntk-workflow107-tests/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Check network maintenance reviews and states without native actions
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-workflow107-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-workflow107-results
+        run: node scripts/local-network-actions124.browser.cjs
+      - name: Retain isolated network maintenance UI evidence
+        uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: local-network-actions124-checks
+          path: ${{ runner.temp }}/ntk-workflow107-results/local-network-actions124-*
+          if-no-files-found: error
+          retention-days: 14
+      - name: Prepare exact123 graph negative control
+        run: |
+          git fetch --no-tags --depth=1 origin c0530bbb710e1023c68b835a565fbf89e19d74a8
+          test "$(git rev-parse FETCH_HEAD)" = c0530bbb710e1023c68b835a565fbf89e19d74a8
+          mkdir -p "$RUNNER_TEMP/ntk-graph-baseline123"
+          git archive c0530bbb710e1023c68b835a565fbf89e19d74a8 | tar -xf - -C "$RUNNER_TEMP/ntk-graph-baseline123"
+      - name: Reproduce published123 mature Recent left-gap before correction
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-workflow107-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-workflow107-results/negative124
+          GRAPH_SCALE_SOURCE_ROOT: ${{ runner.temp }}/ntk-graph-baseline123
+        run: |
+          set +e
+          node scripts/graph-scale119.browser.cjs
+          result=$?
+          set -e
+          test "$result" -ne 0
+          node -e 'const r=require(process.env.TOOLKIT_TEST_OUTPUT+"/graph-scale119-report.json"); if(r.passed || !r.errors.some(e=>/Mature10s actual left endpoint, cycle 0/.test(e)))process.exit(1)'
+      - name: Check stable graph density time windows follow anchors and elapsed clocks
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-workflow107-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-workflow107-results
+        run: node scripts/graph-scale119.browser.cjs
+      - name: Retain focused graph time and120 density evidence
+        uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: graph-scale119-checks
+          path: |
+            ${{ runner.temp }}/ntk-workflow107-results/graph-scale119-*
+            ${{ runner.temp }}/ntk-workflow107-results/graph-scale120-*
+            ${{ runner.temp }}/ntk-workflow107-results/negative124/**
+          if-no-files-found: error
+          retention-days: 14
+      - name: Prepare exact published108 UI for measured before-after layouts
+        if: success() || failure()
+        run: |
+          git fetch --no-tags --depth=1 origin 59a82b13bb31899206d383ea58166ec9a4f4faf0
+          test "$(git rev-parse FETCH_HEAD)" = 59a82b13bb31899206d383ea58166ec9a4f4faf0
+          mkdir -p "$RUNNER_TEMP/ntk-layout-baseline108"
+          git archive 59a82b13bb31899206d383ea58166ec9a4f4faf0 | tar -xf - -C "$RUNNER_TEMP/ntk-layout-baseline108"
+      - name: Prepare exact published109 UI for temporal graph comparison
+        if: success() || failure()
+        run: |
+          git fetch --no-tags --depth=1 origin d3494a879604fb2523e0867ad1fb175a2f9abbf5
+          test "$(git rev-parse FETCH_HEAD)" = d3494a879604fb2523e0867ad1fb175a2f9abbf5
+          mkdir -p "$RUNNER_TEMP/ntk-graph-baseline109"
+          git archive d3494a879604fb2523e0867ad1fb175a2f9abbf5 | tar -xf - -C "$RUNNER_TEMP/ntk-graph-baseline109"
+      - name: Prepare exact published112 UI for graph and reader comparisons
+        if: success() || failure()
+        run: |
+          git fetch --no-tags --depth=1 origin 4d05f6a5a4eb1c315d0a19ccf2eb8daedf2dcb1c
+          test "$(git rev-parse FETCH_HEAD)" = 4d05f6a5a4eb1c315d0a19ccf2eb8daedf2dcb1c
+          mkdir -p "$RUNNER_TEMP/ntk-ui-baseline112"
+          git archive 4d05f6a5a4eb1c315d0a19ccf2eb8daedf2dcb1c | tar -xf - -C "$RUNNER_TEMP/ntk-ui-baseline112"
+      - name: Check pinned graph endpoints and interactive compression curves
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-workflow107-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-workflow107-results
+          NTK_UI_BASELINE_DIR: ${{ runner.temp }}/ntk-ui-baseline112
+        run: node scripts/graph-curve113.browser.cjs
+      - name: Check concise result readers and preserved technical fields
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-workflow107-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-workflow107-results
+          NTK_UI_BASELINE_DIR: ${{ runner.temp }}/ntk-ui-baseline112
+        run: node scripts/result-readers113.browser.cjs
+      - name: Retain new graph and reader evidence before legacy workflows
+        uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: graph-readers113-early-checks
+          path: |
+            ${{ runner.temp }}/ntk-workflow107-results/graph-curve113-*
+            ${{ runner.temp }}/ntk-workflow107-results/result-readers113-*
+          if-no-files-found: error
+          retention-days: 7
+      - name: Check exact saved sessions, persistent filter controls and recorded sources
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-workflow107-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-workflow107-results
+          NTK_BROWSER_OUTPUT_DIR: ${{ runner.temp }}/ntk-workflow107-results
+        run: node scripts/discovery-saved.browser.cjs
+      - name: Check transactional shared color controls and normal/narrow layouts
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-workflow107-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-workflow107-results
+          NTK_BROWSER_OUTPUT_DIR: ${{ runner.temp }}/ntk-workflow107-results
+        run: node scripts/color-picker.browser.cjs
+      - name: Check app-styled dropdown lists and suggestion fields
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-workflow107-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-workflow107-results
+          NTK_BROWSER_OUTPUT_DIR: ${{ runner.temp }}/ntk-workflow107-results
+        run: node scripts/dropdowns.browser.cjs
+      - name: Check device prompt name color, link underlines and the Universal Customize page
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-workflow107-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-workflow107-results
+          NTK_BROWSER_OUTPUT_DIR: ${{ runner.temp }}/ntk-workflow107-results
+        run: node scripts/terminal-prompt-links.browser.cjs
+      - name: Check the Terminal without a Tools menu (sidebar footer, pane shortcuts, separate window)
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-workflow107-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-workflow107-results
+          NTK_BROWSER_OUTPUT_DIR: ${{ runner.temp }}/ntk-workflow107-results
+        run: node scripts/terminal-tools-removed.browser.cjs
+      - name: Check each standalone app shows only its own tools and the Terminal keeps local shells
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-workflow107-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-workflow107-results
+          NTK_BROWSER_OUTPUT_DIR: ${{ runner.temp }}/ntk-workflow107-results
+        run: node scripts/standalone-apps.browser.cjs
+      - name: Check the initial terminal screen and bottom-row prompt after reconnect
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-workflow107-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-workflow107-results/terminal-initial-size
+        run: node scripts/terminal-initial-size.browser.cjs
+      - name: Check highlighting on the Appearance tab with the pinned preview
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-workflow107-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-workflow107-results
+          NTK_BROWSER_OUTPUT_DIR: ${{ runner.temp }}/ntk-workflow107-results
+        run: node scripts/terminal-appearance-highlighting.browser.cjs
+      - name: Check Universal configuration coverage and contrast in both themes
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-workflow107-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-workflow107-results/universal-highlight
+        run: node scripts/terminal-universal-highlight.browser.cjs
+      - name: Check conservative terminal highlights, local font fallback and resize
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-workflow107-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-workflow107-results
+          NTK_BROWSER_OUTPUT_DIR: ${{ runner.temp }}/ntk-workflow107-results
+        run: node scripts/terminal-style107.browser.cjs
+      - name: Check ordinary capture navigation and explicit cancelled Start
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-workflow107-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-workflow107-results
+          NTK_BROWSER_OUTPUT_DIR: ${{ runner.temp }}/ntk-workflow107-results
+        run: node scripts/packet-capture-privilege.browser.cjs
+      - name: Check reviewed file drops, destination validation and cancellation
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-workflow107-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-workflow107-results
+          NTK_BROWSER_OUTPUT_DIR: ${{ runner.temp }}/ntk-workflow107-results
+        run: node scripts/transfer-drop.browser.cjs
+      - name: Check authoritative sidebar activity, cross-window state and responsive indicators
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-workflow107-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-workflow107-results
+          NTK_BROWSER_OUTPUT_DIR: ${{ runner.temp }}/ntk-workflow107-results
+        run: node scripts/sidebar-activity108.browser.cjs
+      - name: Check inline saved bookmarks, details access and independent copying
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-workflow107-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-workflow107-results
+          NTK_BROWSER_OUTPUT_DIR: ${{ runner.temp }}/ntk-workflow107-results
+        run: node scripts/saved-bookmarks.browser.cjs
+      - name: Check stable status-colored graphs and time-aligned pointer selection
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-workflow107-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-workflow107-results
+          NTK_BROWSER_OUTPUT_DIR: ${{ runner.temp }}/ntk-workflow107-results
+        run: node scripts/graph-interaction108.browser.cjs
+      - name: Check first paste creates an unsaved document and survives navigation
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-workflow107-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-workflow107-results
+          NTK_BROWSER_OUTPUT_DIR: ${{ runner.temp }}/ntk-workflow107-results
+        run: node scripts/editor-empty-paste.browser.cjs
+      - name: Reproduce the pinned 107 empty-editor regression as a negative control
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-workflow107-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-workflow107-results
+          NTK_BROWSER_OUTPUT_DIR: ${{ runner.temp }}/ntk-workflow107-results
+          TOOLKIT_EXPECT_EMPTY_PASTE_BUG: '1'
+        run: |
+          git fetch --no-tags --depth=1 origin ab0d0daeff5e2ea8f5d4da457544fc96b8202fab
+          git show ab0d0daeff5e2ea8f5d4da457544fc96b8202fab:web/assets/file-editor.js > "$RUNNER_TEMP/ntk-editor-107.js"
+          printf '5a6d23f20146b44c39a2d057a2d113f6721be0ef0c511752d7666b2d505faeb9  %s\n' "$RUNNER_TEMP/ntk-editor-107.js" | sha256sum --check
+          TOOLKIT_EDITOR_SOURCE="$RUNNER_TEMP/ntk-editor-107.js" node scripts/editor-empty-paste.browser.cjs
+      - name: Check editor tabs, local comparison, change-map geometry and appearance
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-workflow107-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-workflow107-results
+          NTK_BROWSER_OUTPUT_DIR: ${{ runner.temp }}/ntk-workflow107-results
+        run: node scripts/editor-workflows108.browser.cjs
+      - name: Check acknowledged editor window moves and scoped startup
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-workflow107-tests/node_modules/playwright
+          NTK_BROWSER_OUTPUT_DIR: ${{ runner.temp }}/ntk-workflow107-results
+        run: node scripts/editor-windows108.browser.cjs
+      - name: Check reclaimed app workspace and reachable compact navigation
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-workflow107-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-workflow107-results
+          NTK_BROWSER_OUTPUT_DIR: ${{ runner.temp }}/ntk-workflow107-results
+          NTK_LAYOUT_BASELINE_DIR: ${{ runner.temp }}/ntk-layout-baseline108
+        run: node scripts/app-chrome109.browser.cjs
+      - name: Check compact editor controls and measured document height gains
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-workflow107-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-workflow107-results
+          NTK_BROWSER_OUTPUT_DIR: ${{ runner.temp }}/ntk-workflow107-results
+          NTK_LAYOUT_BASELINE_DIR: ${{ runner.temp }}/ntk-layout-baseline108
+        run: node scripts/editor-height109.browser.cjs
+      - name: Check full-width detached editor and direct detach controls against109
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-workflow107-tests/node_modules/playwright
+          NTK_BROWSER_OUTPUT_DIR: ${{ runner.temp }}/ntk-workflow107-results
+          NTK_EDITOR_BASELINE109_DIR: ${{ runner.temp }}/ntk-graph-baseline109
+        run: node scripts/editor-window110.browser.cjs
+      - name: Check real temporal graph outlines against the published109 negative control
+        if: success() || failure()
+        timeout-minutes: 10
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-workflow107-tests/node_modules/playwright
+          NTK_BROWSER_OUTPUT_DIR: ${{ runner.temp }}/ntk-workflow107-results
+          NTK_GRAPH_BASELINE_DIR: ${{ runner.temp }}/ntk-graph-baseline109
+        run: node scripts/graph-temporal110.browser.cjs
+      - name: Prepare published110 editor baseline
+        if: success() || failure()
+        run: |
+          git fetch --no-tags --depth=1 origin a71f98c4f418077cfeefa5546cfb77de1d8e7742
+          test "$(git rev-parse FETCH_HEAD)" = a71f98c4f418077cfeefa5546cfb77de1d8e7742
+          mkdir -p "$RUNNER_TEMP/ntk-layout-baseline110"
+          git archive a71f98c4f418077cfeefa5546cfb77de1d8e7742 | tar -xf - -C "$RUNNER_TEMP/ntk-layout-baseline110"
+      - name: Check compact editor and two-document map with real pointer input
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-workflow107-tests/node_modules/playwright
+          NTK_BROWSER_OUTPUT_DIR: ${{ runner.temp }}/ntk-workflow107-results
+          NTK_LAYOUT_BASELINE110_DIR: ${{ runner.temp }}/ntk-layout-baseline110
+        run: node scripts/editor-layout-map.browser.cjs
+      - name: Check ten-second graph density elapsed labels and timeline wheel navigation
+        if: success() || failure()
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-workflow107-tests/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-workflow107-results/navigation114
+        run: node scripts/graph-navigation114.browser.cjs
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: workflow107-browser-checks
+          path: ${{ runner.temp }}/ntk-workflow107-results
+          if-no-files-found: error
+          retention-days: 7
+ -count=1 -timeout=4m -v
       - name: Persist native window placement through the shared file
         env:
           GOTOOLCHAIN: local

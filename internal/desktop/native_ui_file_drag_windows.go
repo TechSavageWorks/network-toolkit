@@ -56,6 +56,10 @@ func RunExplorerDrag(ctx context.Context, hwnd uintptr, base, token string, rele
 	if err != nil || !validNativeFileDrag(job) {
 		return "", ErrNoExplorerDrag
 	}
+	if trace := newNativeFileTrace(hwnd); trace != nil {
+		ctx = context.WithValue(ctx, nativeFileTraceContextKey{}, trace)
+		trace.emit(NativeFileDragObservation{Kind: "claim-received", Flags: nativeFileAdmissionFlags(ctx, hwnd, false)})
+	}
 	if !nativeFileDragTransition(ctx, client, endpoint, token, job.ID, job.Gesture, "start", "") {
 		return "", ErrNoExplorerDrag
 	}
