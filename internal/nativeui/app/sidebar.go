@@ -213,6 +213,7 @@ func (s *Shell) connectState() {
 		return
 	}
 	a := appstate.Of(s.Engine, s.Post)
+	s.connectWorkspaceNavigation(a.State)
 	ever := false
 	update := func() {
 		jobs := a.Jobs.List()
