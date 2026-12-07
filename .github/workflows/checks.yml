@@ -196,6 +196,18 @@ jobs:
         env:
           GOTOOLCHAIN: local
         run: go test -mod=vendor ./internal/nativeui/win32 -count=1 -v
+      - name: Drag a real Explorer file through Native File Transfer to loopback SFTP
+        if: runner.environment == 'github-hosted'
+        shell: pwsh
+        env:
+          GOTOOLCHAIN: local
+        run: |
+          $env:NTK_NATIVE_TRANSFER_TEST_EXE = Join-Path $env:RUNNER_TEMP 'ntk-native-transfer-fixture.test.exe'
+          go test -mod=vendor ./internal/nativeui/app ./internal/nativeui/terminal -run 'TestSharedFile|TestTransferExplorerDrop|TestTransferDragBetweenPanes|TestTransferPaneDragsToExplorer|TestSFTPExplorerDrop' -count=1 -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go test -mod=vendor -c -o $env:NTK_NATIVE_TRANSFER_TEST_EXE ./internal/nativeui/app
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go test -mod=vendor ./cmd/network-toolkit -run '^TestExplorerToNativeSFTP$' -count=1 -timeout=2m -v
       - name: Persist native window placement through the shared file
         env:
           GOTOOLCHAIN: local
@@ -333,6 +345,16 @@ jobs:
           TOOLKIT_NATIVE_TIMING_LABEL: 127-focused
           TOOLKIT_NATIVE_TEST_OUTPUT: ${{ runner.temp }}/network-toolkit-native127
         run: go test -mod=vendor ./cmd/network-toolkit -run '^TestNativeTerminalTransferInstalledWebView2$' -count=1 -timeout=6m -v
+      - name: Render the Native prompt-label fixtures beside the Classic captures
+        env:
+          GOTOOLCHAIN: local
+          NTK_PREVIEW_GDI: '1'
+          NTK_PREVIEW: ${{ runner.temp }}/network-toolkit-native127/prompt-labels
+        run: |
+          New-Item -ItemType Directory -Force -Path $env:NTK_PREVIEW | Out-Null
+          go test -mod=vendor ./internal/nativeui/terminal -run '^TestNativePaintsClassicTerminalLabels$' -count=1 -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (@(Get-ChildItem -LiteralPath $env:NTK_PREVIEW -Filter '*.png').Count -ne 6) { throw 'The six native GDI label captures are missing.' }
       - name: Retain native127 terminal acceptance evidence
         uses: actions/upload-artifact@v7
         if: always()

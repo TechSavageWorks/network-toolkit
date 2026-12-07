@@ -47,6 +47,7 @@ type Menu struct {
 	MinW    float64
 	onClose func()
 	scroll  float64
+	console bool // Terminal context menu uses terminal-interaction.css sizing.
 }
 
 const menuRowH = 30
@@ -54,17 +55,41 @@ const menuRowH = 30
 // menuHeaderH is an optgroup label row: 6 px above, 2 px below a 10 px line.
 const menuHeaderH = 22
 
+func (m *Menu) inset() float64 {
+	if m.console {
+		return 7 // border plus six pixels of padding
+	}
+	return 4
+}
+
+func (m *Menu) rowHeight(it MenuItem) float64 {
+	if m.console {
+		switch {
+		case it.Divider:
+			return 11
+		case it.Header:
+			return 31
+		default:
+			return 34
+		}
+	}
+	return menuItemH(it)
+}
+
 func (m *Menu) Measure(x *Ctx, _ Size) Size {
 	f := x.Theme.SansFont(12, WeightNormal)
 	w := m.MinW
-	h := 8.0
+	h := 2 * m.inset()
 	for _, it := range m.Items {
+		h += m.rowHeight(it)
 		if it.Divider {
-			h += 9
 			continue
 		}
 		if it.Header {
-			h += menuHeaderH
+			if m.console {
+				w = math.Max(w, math.Min(320, 30+x.Measure(x.Theme.SansFont(12, WeightSemibold), it.Text).W))
+				continue
+			}
 			w = math.Max(w, 20+x.Measure(x.Theme.SansFont(10, WeightBold), strings.ToUpper(it.Text)).W+float64(len([]rune(it.Text)))*0.4)
 			continue
 		}
@@ -79,19 +104,44 @@ func (m *Menu) Measure(x *Ctx, _ Size) Size {
 			iw += 24 + x.Measure(x.Theme.SansFont(11, WeightNormal), it.Hint).W
 		}
 		w = math.Max(w, iw)
-		h += menuItemH(it)
 	}
 	return Size{math.Ceil(w), h}
 }
 
-func (m *Menu) Layout(_ *Ctx, r Rect) { m.Bounds = r }
+func (m *Menu) Layout(_ *Ctx, r Rect) {
+	m.Bounds = r
+	m.scroll = clamp(m.scroll, 0, m.maxScroll())
+}
+
+func (m *Menu) maxScroll() float64 {
+	height := 2 * m.inset()
+	for _, item := range m.Items {
+		height += m.rowHeight(item)
+	}
+	return math.Max(0, height-m.Bounds.H)
+}
+
+func (m *Menu) revealActive() {
+	if m.Active < 0 || m.Active >= len(m.Items) {
+		return
+	}
+	row := m.rows()[m.Active]
+	top, bottom := m.Bounds.Y+m.inset(), m.Bounds.Bottom()-m.inset()
+	if row.Y < top {
+		m.scroll -= top - row.Y
+	} else if row.Bottom() > bottom {
+		m.scroll += row.Bottom() - bottom
+	}
+	m.scroll = clamp(m.scroll, 0, m.maxScroll())
+}
 
 func (m *Menu) rows() []Rect {
 	out := make([]Rect, len(m.Items))
-	y := m.Bounds.Y + 4 - m.scroll
+	inset := m.inset()
+	y := m.Bounds.Y + inset - m.scroll
 	for i, it := range m.Items {
-		h := menuItemH(it)
-		out[i] = Rect{m.Bounds.X + 4, y, m.Bounds.W - 8, h}
+		h := m.rowHeight(it)
+		out[i] = Rect{m.Bounds.X + inset, y, m.Bounds.W - 2*inset, h}
 		y += h
 	}
 	return out
@@ -107,14 +157,21 @@ func (m *Menu) Paint(x *Ctx, c Canvas) {
 	defer c.PopClip()
 	f := t.SansFont(12, WeightNormal)
 	hf := t.SansFont(11, WeightNormal)
+	if m.console {
+		hf = t.SansFont(10, WeightNormal)
+	}
 	for i, row := range m.rows() {
 		it := m.Items[i]
 		if it.Divider {
-			c.FillRect(Rect{row.X + 4, row.Y + 4, row.W - 8, 1}, t.Line)
+			c.FillRect(Rect{row.X + 4, row.Y + (row.H-1)/2, row.W - 8, 1}, t.Line)
 			continue
 		}
 		if it.Header {
-			paintMenuHeader(c, t, row, it.Text)
+			if m.console {
+				c.Text(t.SansFont(12, WeightSemibold), t.Muted, row.X+8, row.Y+5, it.Text)
+			} else {
+				paintMenuHeader(c, t, row, it.Text)
+			}
 			continue
 		}
 		if it.Title {
@@ -124,17 +181,26 @@ func (m *Menu) Paint(x *Ctx, c Canvas) {
 		}
 		fg := t.Text
 		if i == m.Active && !it.Disabled {
-			c.FillRoundRect(row, 6, t.Hover)
+			if m.console {
+				c.FillRoundRect(row, 5, t.AccentBg)
+				c.StrokeRoundRect(row.Inset(Uniform(1)), 5, 2, t.Accent)
+			} else {
+				c.FillRoundRect(row, 6, t.Hover)
+			}
 		}
 		if it.Disabled {
 			fg = fg.WithAlpha(0.45)
 		}
 		px := row.X + 10
+		iconY := row.Y + 7
+		if m.console {
+			iconY = row.Y + (row.H-16)/2
+		}
 		if it.Checked {
-			Icon(c, "check", Rect{px, row.Y + 7, 16, 16}, t.Accent)
+			Icon(c, "check", Rect{px, iconY, 16, 16}, t.Accent)
 			px += 24
 		} else if it.Icon != "" {
-			Icon(c, it.Icon, Rect{px, row.Y + 7, 16, 16}, t.Muted)
+			Icon(c, it.Icon, Rect{px, iconY, 16, 16}, t.Muted)
 			px += 24
 		}
 		if it.Sub != "" {
@@ -155,6 +221,9 @@ func (m *Menu) Paint(x *Ctx, c Canvas) {
 }
 
 func (m *Menu) indexAt(p Point) int {
+	if !m.Bounds.Contains(p) {
+		return -1
+	}
 	for i, r := range m.rows() {
 		if r.Contains(p) && !m.Items[i].Divider && !m.Items[i].Header && !m.Items[i].Title {
 			return i
@@ -200,6 +269,8 @@ func (m *Menu) Event(x *Ctx, e *Event) bool {
 		}
 		return true
 	case MouseWheel:
+		m.scroll = clamp(m.scroll-e.Wheel*menuRowH, 0, m.maxScroll())
+		m.Active = m.indexAt(e.Pos)
 		return true
 	case KeyDown:
 		switch e.Key {
@@ -215,9 +286,11 @@ func (m *Menu) Event(x *Ctx, e *Event) bool {
 			m.step(-1)
 		case KeyEnter, KeySpace:
 			m.choose(m.Active)
+			return true
 		default:
 			return false
 		}
+		m.revealActive()
 		return true
 	}
 	return false
@@ -225,7 +298,17 @@ func (m *Menu) Event(x *Ctx, e *Event) bool {
 
 // OpenMenu shows items below (or above, when there is no room) anchor.
 func OpenMenu(x *Ctx, anchor Rect, items []MenuItem, minW float64) {
-	m := &Menu{Items: items, Active: -1, MinW: minW}
+	openMenu(x, anchor, &Menu{Items: items, Active: -1, MinW: minW})
+}
+
+// OpenTerminalMenu displays the terminal's commands at the pointer or keyboard anchor.
+func OpenTerminalMenu(x *Ctx, at Point, items []MenuItem) {
+	m := &Menu{Items: items, Active: -1, MinW: 250, console: true}
+	m.step(1)
+	openMenu(x, Rect{X: at.X, Y: at.Y}, m)
+}
+
+func openMenu(x *Ctx, anchor Rect, m *Menu) {
 	m.Focusable = true
 	var o *Overlay
 	o = &Overlay{Widget: m}
@@ -233,14 +316,25 @@ func OpenMenu(x *Ctx, anchor Rect, items []MenuItem, minW float64) {
 	m.onClose = close
 	o.Dismiss = close
 	o.Place = func(x *Ctx, win Rect) Rect {
+		if m.console && win.W <= 700 {
+			m.MinW = 230
+		} else if m.console {
+			m.MinW = 250
+		}
 		s := m.Measure(x, Size{win.W, win.H})
+		if m.console {
+			s.W = math.Min(s.W, math.Max(0, win.W-12))
+			s.H = math.Min(s.H, math.Max(0, win.H-12))
+			return Rect{clamp(anchor.X, 6, win.W-6-s.W), clamp(anchor.Y, 6, win.H-6-s.H), s.W, s.H}
+		}
 		s.W = math.Max(s.W, anchor.W)
 		r := Rect{anchor.X, anchor.Bottom() + 4, s.W, s.H}
 		if r.Bottom() > win.H-8 && anchor.Y-s.H-4 >= 8 {
 			r.Y = anchor.Y - s.H - 4
 		}
 		if r.Bottom() > win.H-8 {
-			r.H = win.H - 8 - r.Y
+			r.H = math.Min(r.H, math.Max(0, win.H-16))
+			r.Y = math.Max(8, win.H-8-r.H)
 		}
 		if r.Right() > win.W-8 {
 			r.X = math.Max(8, win.W-8-r.W)

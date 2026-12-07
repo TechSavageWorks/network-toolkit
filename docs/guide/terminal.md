@@ -68,6 +68,8 @@ Settings → Appearance → **Syntax highlighting** chooses how terminal output 
 
 **Colors:** click any color in the legend under the menu to change it for that profile; **Reset colors** goes back to the scheme's colors. In Customize, the color square beside each rule does the same for any rule set.
 
+Terminal tabs and the split-pane picker use a name you set in Saved or Recent, then a recognized device prompt name, then its address. A name learned in a detached workspace returns with the session. Use **Rename** on the tab to set your own name or **Use automatic name** to resume detection.
+
 **Device prompt name:** choose how the device's name in its prompt (`user@host` in `user@host:~$`, `switch` in `switch#`) is colored, with its color beside the choice. *Color it unless the device does* is the default; *Always my color* uses your color even when the device colors its own prompt (such as the green Linux prompt); *No color* shows the name as plain text. It works with every profile.
 
 **Underlines:** *Underline highlighted text* and *Underline URLs and network paths* are separate switches, so links can stay underlined when other highlights are color only.
@@ -101,6 +103,8 @@ Before text is pasted, the terminal checks it for commands that download and run
 ## Review and send multiple commands
 
 With **Review multi-line paste** on, text containing line breaks opens a review before anything is sent. **One line at a time - wait for prompt** sends each complete command to an SSH or serial session and waits for its next prompt (a serial session ends each line as its **Enter sends** setting says). When a console is at an empty prompt this is the method the review starts with. This includes standard VMware ESXi shell prompts such as "[root@lab-esxi:~]" and datastore paths. Blank lines are kept, and the last command must end with a line break.
+
+**Choose context-menu tools** in Terminal settings under **Mouse & keyboard** controls the console menu in Native and Classic. Shift+right-click opens the menu when an ordinary right-click pastes. In Native, the Menu key or Shift+F10 also opens it from the focused console. Scroll a long menu with the wheel, or press End to reach **Mouse and keyboard settings**.
 
 The review opens with the cursor at the end of the pasted text, so you can add a line before sending. **End multiline pastes with Enter** (Terminal settings → Mouse & keyboard, off by default) adds a line break after a multiline paste of your own that does not end with one, so its last command runs too; you see it in the review before anything is sent. It applies to Ctrl+V, Ctrl+Shift+V, Shift+Insert, right-click and the menu's Paste, never to text sent from the Text Editor or another window. After a paste is sent, the console scrolls to its end.
 

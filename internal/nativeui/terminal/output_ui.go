@@ -232,7 +232,10 @@ func (w *Workspace) jumpOutput(which string) {
 	if s == nil {
 		return
 	}
-	b := s.out.current()
+	w.jumpOutputBlock(s, s.out.current(), which)
+}
+
+func (w *Workspace) jumpOutputBlock(s *session, b *outBlock, which string) {
 	if b == nil {
 		return
 	}
@@ -295,7 +298,10 @@ func (w *Workspace) selectOutput() {
 	if s == nil {
 		return
 	}
-	b := s.out.current()
+	w.selectOutputBlock(s, s.out.current())
+}
+
+func (w *Workspace) selectOutputBlock(s *session, b *outBlock) {
 	include := w.prefs(s).include
 	res := b.output(s.view.Emu, include)
 	if b != nil && b.screen(s.view.Emu, include) == nil && res != nil && res.text != "" {
@@ -393,7 +399,11 @@ func (w *Workspace) copyOutput() {
 	if s == nil {
 		return
 	}
-	res := s.out.current().output(s.view.Emu, w.prefs(s).include)
+	w.copyOutputBlock(s, s.out.current(), w.prefs(s).include)
+}
+
+func (w *Workspace) copyOutputBlock(s *session, block *outBlock, include bool) {
+	res := block.output(s.view.Emu, include)
 	if res == nil || res.text == "" {
 		w.shell.Toast("No retained output is available for this block yet.", "")
 		return

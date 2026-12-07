@@ -29,18 +29,25 @@ type findTransparency struct {
 // UsePreferences reads the editor's preferences from the app's settings and
 // follows them when another window or app changes them.
 func (e *Editor) UsePreferences(s PrefStore) {
+	e.useEditorPreferences(s)
+	e.sidebar.store = s
+	e.readFilesPreferences()
+	s.Subscribe(filesPrefKey, e.readFilesPreferences)
+}
+
+// Detached editor windows share editing preferences and keep their sidebar
+// layout in the window, like Classic's ntk.editor.files session storage.
+func (e *Editor) useEditorPreferences(s PrefStore) {
 	e.prefs = s
 	e.readPreferences()
 	s.Subscribe(prefKey, e.readPreferences)
-	e.readFilesPreferences()
-	s.Subscribe(filesPrefKey, e.readFilesPreferences)
 }
 
 // readFilesPreferences applies editorFilesPreferences (the sidebar).
 func (e *Editor) readFilesPreferences() {
 	e.reading = true
 	defer func() { e.reading = false }()
-	e.sidebar.readFiles(e.prefs.Raw(filesPrefKey))
+	e.sidebar.readFiles(e.sidebar.store.Raw(filesPrefKey))
 	e.placeWorkspace()
 	e.relayout()
 }

@@ -34,11 +34,13 @@ type session struct {
 	// engine to accept a returned display; restoring writes a snapshot;
 	// viewNote is the notice of a moved session; outRev counts output and
 	// snapRev is the outRev of the last checkpoint.
-	lastSeq         uint64
-	busy, awaiting  bool
-	restoring       bool
-	viewNote        string
-	outRev, snapRev uint64
+	lastSeq            uint64
+	busy, awaiting     bool
+	restoring          bool
+	viewNote           string
+	outRev, snapRev    uint64
+	promptDisplayName  string
+	cancelDisplayProbe func()
 }
 
 // Workspace is #terminalWorkspace: the terminal panel, the divider and the
@@ -50,6 +52,7 @@ type Workspace struct {
 	api      API
 	feed     *Feed
 	x        *ui.Ctx
+	displayProfiles, displayRecent displayProfileList
 	sessions map[string]*session
 	order    []string
 	active   string
@@ -465,6 +468,7 @@ func (w *Workspace) apply(b *Batch) {
 			s.view.Write(w.x, ev.Data)
 			s.out.observe(ev.Data)
 			w.schedulePager(s)
+			w.observeDisplayPrompt(s)
 			outputSeen = true
 		}
 	}
@@ -494,6 +498,7 @@ func (w *Workspace) upsert(info SessionInfo) *session {
 	if s == nil {
 		raw, _ := json.Marshal(info)
 		s = &session{info: info, cfg: SafeConfig(raw), answered: map[string]bool{}, out: newOutState()}
+		s.promptDisplayName = w.rememberedDisplay(info)
 		s.view = NewView(w.look(), w.termOptions())
 		// The feed can include output before the first layout. Read absolute
 		// cursor addresses using the size the device was actually given.
@@ -577,6 +582,9 @@ func (w *Workspace) notifyStartup(s *session) {
 }
 
 func (w *Workspace) drop(id string) {
+	if s := w.sessions[id]; s != nil && s.cancelDisplayProbe != nil {
+		s.cancelDisplayProbe()
+	}
 	delete(w.sessions, id)
 	if w.files != nil {
 		w.files.forget(id)
@@ -880,6 +888,9 @@ func (w *Workspace) shortcut(x *ui.Ctx, e *ui.Event) bool {
 		return true
 	}
 	switch {
+	case s != nil && x.Focused(s.view) && !e.Ctrl() && !e.Alt() && (e.Key == ui.Key(0x5D) || e.Shift() && e.Key == ui.KeyF10):
+		w.showConsoleMenu(x, s, ui.Point{X: s.view.inner.X + 16, Y: s.view.inner.Y + 16}, true)
+		return true
 	case e.Ctrl() && e.Shift() && e.Key == 0x46: // F
 		w.toggleFind(w.find.Hidden)
 		return true
@@ -928,33 +939,7 @@ func (w *Workspace) rightClick(x *ui.Ctx, at ui.Point, shift bool) {
 		w.pasteClipboard()
 		return
 	}
-	line, col, ok := s.view.copyCell(at)
-	row := copySnapshot{}
-	value := copySnapshot{}
-	if ok {
-		row = s.view.copyLine(line)
-		value = s.view.copyToken(line, col, row)
-	}
-	copyFrom := func(snapshot copySnapshot) func() {
-		return func() {
-			if w.sessions[s.info.ID] != s || !s.view.copyStillCurrent(snapshot) {
-				w.toast("The terminal output changed. Choose the line or value again.")
-				return
-			}
-			w.copyConsoleValue(s.view, snapshot.text, snapshot.label)
-		}
-	}
-	ui.OpenMenu(x, ui.Rect{X: at.X, Y: at.Y}, []ui.MenuItem{
-		{Text: "Copy selection", Icon: "copy", Hint: "Ctrl+Shift+C", Disabled: !s.view.HasSelection(), Action: w.copySelection},
-		{Text: "Copy line", Icon: "copy", Disabled: row.text == "", Action: copyFrom(row)},
-		{Text: "Copy highlighted value", Icon: "copy", Disabled: value.text == "", Action: copyFrom(value)},
-		{Text: "Paste", Icon: "clipboard", Hint: "Ctrl+V", Disabled: s.info.State != "connected", Action: w.pasteClipboard},
-		{Divider: true},
-		{Text: "Scroll to top", Icon: "arrowUp", Action: s.view.ScrollToTop},
-		{Text: "Scroll to bottom", Icon: "arrowDown", Action: s.view.ScrollToBottom},
-		{Text: "Select all", Icon: "selectAll", Action: func() { s.view.SelectAll() }},
-		{Text: "Clear scrollback", Icon: "trash", Action: w.clearScrollback},
-	}, 224)
+	w.showConsoleMenu(x, s, at, false)
 }
 
 func (w *Workspace) copyConsoleValue(view *View, text, label string) {
