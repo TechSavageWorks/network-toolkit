@@ -1,0 +1,9 @@
+Network Toolkit 1.21.136
+
+## What's New
+
+- Universal terminal highlighting now colors more switch configuration output, including spanning-tree and PoE commands. Commands, options and values are easier to distinguish in light and dark themes.
+
+## Additional Details
+
+- Native and Classic use the same configuration rules. Custom colors, imported rule sets, remote ANSI colors and copied text are preserved.
