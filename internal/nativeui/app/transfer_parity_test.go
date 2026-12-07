@@ -1,6 +1,8 @@
 package app
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -206,4 +208,39 @@ func TestNativePreparedExplorerCopyStagesAndCancelsWithoutArm(t *testing.T) {
 	if !prepared {
 		t.Fatal("the prepared copy did not preserve the selected path and binding")
 	}
+}
+
+func TestNativeExplorerToLocalPaneCopiesAfterReview(t *testing.T) {
+	h := newTransferHarness(t, ui.Dark)
+	h.page.setMode("client")
+	c := h.page.views["ssh"].c
+	h.settle("local listing", func() bool { return c.local.loaded })
+	source := filepath.Join(t.TempDir(), "explorer fixture.cfg")
+	if err := os.WriteFile(source, []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	at := c.local.lists[0].Bounds
+	h.ui.Dispatch(&ui.Event{Kind: ui.FileDrop, Pos: ui.Point{X: at.X + 20, Y: at.Y + 42}, Files: []string{source}})
+	h.settle("local copy review", func() bool { return len(h.ui.Overlays()) > 0 })
+	if c.busy {
+		t.Fatal("Explorer drop must wait for Copy confirmation")
+	}
+	var confirm *ui.Button
+	ui.Walk(h.ui.Overlays()[0].Widget, func(w ui.Widget) bool {
+		if b, ok := w.(*ui.Button); ok && b.Text == "Copy" {
+			confirm = b
+		}
+		return true
+	})
+	if confirm == nil {
+		t.Fatal("the local drop did not present a Copy review")
+	}
+	confirm.OnClick()
+	h.settle("local copy", func() bool { return !c.busy })
+	for _, p := range h.posts() {
+		if p["action"] == "copy" && p["path"] == source && p["newPath"] == rbJoinLocal(c.local.path, filepath.Base(source)) && p["overwrite"] == false {
+			return
+		}
+	}
+	t.Fatal("the local drop did not preserve source, exact destination, and no-overwrite")
 }

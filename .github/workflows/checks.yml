@@ -219,7 +219,7 @@ jobs:
       - name: Check Native Editor drop and file clipboard parity with synthetic files
         env:
           GOTOOLCHAIN: local
-        run: go test -mod=vendor ./internal/nativeui/editor ./internal/nativeui/app -run '^(TestNativeEditorExplorerDropImportsADraft|TestNativeEditorDropStreamsBoundedExactBytes|TestNativeFileClipboardCopiesAcrossPanesAndRejectsStaleRemote|TestNativePreparedExplorerHandleNeedsRealPointerDrag|TestNativePreparedExplorerCopyStagesAndCancelsWithoutArm|TestNativeEditorFilesDropChecksSourceAndForwardsBindings)$' -count=1 -v
+        run: go test -mod=vendor ./internal/nativeui/editor ./internal/nativeui/app -run '^(TestNativeEditorExplorerDropImportsADraft|TestNativeEditorDropStreamsBoundedExactBytes|TestNativeFileClipboardCopiesAcrossPanesAndRejectsStaleRemote|TestNativePreparedExplorerHandleNeedsRealPointerDrag|TestNativePreparedExplorerCopyStagesAndCancelsWithoutArm|TestNativeEditorFilesDropChecksSourceAndForwardsBindings|TestNativeExplorerToLocalPaneCopiesAfterReview)$' -count=1 -v
       - name: Persist native window placement through the shared file
         env:
           GOTOOLCHAIN: local

@@ -2,10 +2,12 @@ package app
 
 import (
 	"errors"
-	ui "networktoolkit/internal/nativeui"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+
+	ui "networktoolkit/internal/nativeui"
 )
 
 // LocalTransferEntry validates an OS-picked path before an upload. Do not
@@ -60,4 +62,62 @@ func (c *rbClient) paneDrop(from string) func(*ui.Ctx, ui.Point) bool {
 		}
 		return false
 	}
+}
+
+// Explorer-to-Local is a copy, never a move, using the same guarded engine
+// path as Paste. An existing destination is not silently overwritten.
+func (v *rbView) copyLocalDrops(paths []string) {
+	c, p := v.c, v.c.local
+	if c.busy || c.connecting || p.loading || !p.loaded || p.path == "" || c.page.x == nil {
+		c.setNote("Open a local destination folder before dropping files.", "error")
+		return
+	}
+	if len(paths) == 0 || len(paths) > 128 {
+		return
+	}
+	request, dest := p.request, p.path
+	paths = append([]string(nil), paths...)
+	valid := func() bool {
+		return c.page.x != nil && !c.busy && !c.connecting && !p.loading && p.loaded &&
+			p.request == request && p.path == dest
+	}
+	Go(c.page.shell, func() ([]rbEntry, error) {
+		items := make([]rbEntry, 0, len(paths))
+		for _, path := range paths {
+			name, dir, err := LocalTransferEntry(path)
+			if err != nil {
+				return nil, fmt.Errorf("could not copy %s: %w", filepath.Base(path), err)
+			}
+			target := rbJoinLocal(dest, name)
+			if strings.EqualFold(filepath.Clean(target), filepath.Clean(path)) {
+				return nil, errors.New("drop files into a different folder")
+			}
+			items = append(items, rbEntry{Name: name, Path: path, Directory: dir})
+		}
+		return items, nil
+	}, func(items []rbEntry, err error) {
+		if err != nil {
+			c.setNote(err.Error(), "error")
+			return
+		}
+		if !valid() {
+			c.setNote("The local folder changed. Drop the files again.", "error")
+			return
+		}
+		var dialog *ui.Dialog
+		cancel := ui.NewButton("Cancel", "", ui.BtnGhost, func() { dialog.Close() })
+		copyBtn := ui.NewButton("Copy", "", ui.BtnPrimary, func() {
+			dialog.Close()
+			if !valid() {
+				c.setNote("The local folder changed. Drop the files again.", "error")
+				return
+			}
+			c.perform(rbOp{action: "paste", side: "local", entries: items, dest: dest})
+		})
+		body := ui.VBox(8,
+			para(fmt.Sprintf("Copy %d item(s) into this folder? Originals stay unchanged. Existing files are not replaced.", len(items)), 12, ui.ToneText),
+			para(dest, 11, ui.ToneMuted))
+		dialog = ui.NewDialog("Copy files from Windows Explorer", body, cancel, copyBtn)
+		dialog.Show(c.page.x)
+	})
 }
