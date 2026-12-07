@@ -1,0 +1,9 @@
+Network Toolkit 1.21.142
+
+## What's New
+
+- Edit from a detached Native SFTP window now opens the remote file in the main Text Editor. If the request expires, retry it without first closing a stuck tab.
+
+## Additional Details
+
+- The editor waits for permission to save to that remote file before enabling edits. Existing tabs and unsaved work are kept. Verified with a synthetic SFTP server and hosted Windows checks.

@@ -1,3 +1,7 @@
+## 1.21.142 Beta 1 - Edit from a detached SFTP window
+
+- Detached Native SFTP opens remote files in the main Text Editor. Expired edit requests no longer leave an unusable tab; unsaved work in other tabs is preserved.
+
 ## 1.21.141 Beta 1 - Copy terminal names and scroll Discovery results
 
 - Terminal copies LLDP MAC addresses and system names, VLAN names and prompt hostnames. Native has a smaller hover hint and copied badge.
