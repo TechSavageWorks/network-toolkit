@@ -39,7 +39,7 @@ do {
  foreach($window in @($shell.Windows())) {
   try {
    $actualFolder=[string]$window.Document.Folder.Self.Path
-   $seen[$actualFolder]=@($window.Document.SelectedItems() | ForEach-Object { $_.Path })
+   $seen[$actualFolder]=@{selected=@($window.Document.SelectedItems() | ForEach-Object { $_.Path });items=@($window.Document.Folder.Items() | ForEach-Object { $_.Path })}
    if($window.Document.Folder.Self.Path -eq $folder) {
     $selected=$window.Document.SelectedItems()
     if($selected.Count -eq 1 -and $selected.Item(0).Path -eq $path) { Write-Output 'Exact preserved file selected'; $window.Quit(); exit 0 }
