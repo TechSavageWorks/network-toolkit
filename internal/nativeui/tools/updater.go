@@ -176,7 +176,9 @@ func (u *updater) render() {
 	}
 	if d != nil && d.Executable != nil && d.Executable.Warning != "" && !u.warned {
 		u.warned = true
-		u.e.toast("The app is running, but stable filename setup needs attention. Open App settings > Updates.", "error")
+		u.e.shell.ToastAction("The app is running, but stable filename setup needs attention.", "error", "Open Updates", func() {
+			u.e.openAppSettings("updates")
+		})
 	}
 	if d != nil && d.CompanionsInstall != nil {
 		run := d.CompanionsInstall
@@ -631,6 +633,19 @@ func (e *env) startUpdates() {
 	if u.generation > 0 {
 		return
 	}
+	e.shell.OnWindowFocus = u.wake
+	online := e.app.Jobs.Online()
+	e.app.Jobs.Subscribe(func() {
+		current := e.app.Jobs.Online()
+		if current == online {
+			return
+		}
+		online = current
+		u.render()
+		if online {
+			u.wake()
+		}
+	})
 	u.schedule(0, u.nextGen(), "check")
 }
 
@@ -682,7 +697,7 @@ func (u *updater) fire(gen int) {
 	// Never contact the release feed with default preferences: wait for the
 	// saved choice first.
 	if !u.e.app.State.Loaded() {
-		after("retry")
+		u.schedule(time.Second, gen, "waiting")
 		return
 	}
 	if !u.prefs().Enabled || !u.e.app.Jobs.Online() || float64(time.Now().UnixMilli()) < u.checkAfter {
@@ -734,7 +749,8 @@ func (u *updater) reset() {
 
 // wake is the focus/reconnect check after more than ten minutes away.
 func (u *updater) wake() {
-	if u.generation == 0 || u.running || !u.prefs().Enabled || u.nextKind == "retry" || float64(time.Now().UnixMilli()) < u.checkAfter {
+	if u.generation == 0 || u.running || !u.e.app.State.Loaded() || !u.e.app.Jobs.Online() ||
+		!u.prefs().Enabled || u.nextKind == "retry" || float64(time.Now().UnixMilli()) < u.checkAfter {
 		return
 	}
 	if !u.lastAttempt.IsZero() && time.Since(u.lastAttempt) < updateFreshness {

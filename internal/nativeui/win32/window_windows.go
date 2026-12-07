@@ -27,6 +27,8 @@ type Options struct {
 	IconResource int
 	// OnClose decides whether a close request closes the window.
 	OnClose func() bool
+	// OnFocus runs on the UI thread when the window gains keyboard focus.
+	OnFocus func()
 	// Ready runs on the UI thread once the window exists.
 	Ready func(w *Window)
 	// Placement, when valid, is where the window opens (a placement it
@@ -683,6 +685,9 @@ func wndProc(hwnd uintptr, m uint32, wp, lp uintptr) uintptr {
 		w.UI.Dispatch(&nativeui.Event{Kind: nativeui.Char, Rune: rune(u), Mods: mods()})
 		return 0
 	case wmSetFocus, wmKillFocus:
+		if m == wmSetFocus && w.opts.OnFocus != nil {
+			w.opts.OnFocus()
+		}
 		w.Invalidate()
 		return 0
 	case wmTimer:

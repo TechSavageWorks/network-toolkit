@@ -122,6 +122,8 @@ type Shell struct {
 	OnWelcome func()
 	// OnQuit closes the window and stops the app (Quit app); set by the host.
 	OnQuit func()
+	// OnWindowFocus runs when the native host regains keyboard focus.
+	OnWindowFocus func()
 	// OnInterfaceRestart closes the main window after its restart preflight.
 	OnInterfaceRestart func(mode string)
 	// InstallBlockers name work that must be closed before an update installs

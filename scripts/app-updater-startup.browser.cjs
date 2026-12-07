@@ -93,6 +93,14 @@ const pause=()=>{let resolve;const promise=new Promise(r=>resolve=r);return {pro
       await h.settings();assert.match(await h.page.locator('[data-app-update-schedule]').innerText(),/Last automatic attempt.*Update available: 1.17.62.*Next automatic check/s);
       await h.page.evaluate(()=>closeModal());assert.match(await h.notice(),/1.17.62 is available/);
     });
+    await scenario('filename warning opens the Updates section without installing',{release:{...available,executable:{warning:'Fixture filename recovery is needed.'}}},async h=>{
+      await h.advance(100);
+      const action=h.page.getByRole('button',{name:'Open Updates',exact:true});
+      await action.click();
+      await h.page.waitForFunction(()=>document.getElementById('appUpdateSettings')?.checkVisibility()===true);
+      assert.match(await h.page.locator('#appUpdateSettings').innerText(),/Fixture filename recovery is needed/);
+      assert.equal(await action.count(),0);
+    });
     await scenario('delayed preferences honor saved opt-out',{holdState:true,preferences:{enabled:false}},async h=>{
       await h.advance(6000);assert.equal(h.checks,0);await h.settings();assert.equal(await h.page.locator('[data-app-update-auto]').isDisabled(),true);
       h.stateGate.resolve();await h.page.waitForFunction(()=>window.__networkToolkitStartupState===1);await h.advance(5100);assert.equal(h.checks,0);

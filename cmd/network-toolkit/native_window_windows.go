@@ -201,6 +201,11 @@ func runNativeShell(ctx context.Context, url, token string, stop context.CancelF
 	return win32.Run(win32.Options{
 		Title: spec.title, Width: spec.width, Height: spec.height, MinWidth: spec.minW, MinHeight: spec.minH,
 		Dark: true, IconResource: spec.icon, Placement: placement,
+		OnFocus: func() {
+			if shell.OnWindowFocus != nil {
+				shell.OnWindowFocus()
+			}
+		},
 		OnPlacement: func(p win32.Placement) {
 			_ = desktop.SaveWindowPlacement(spec.dataDir, desktop.Rect{Left: p.Left, Top: p.Top, Right: p.Right, Bottom: p.Bottom}, p.Maximized)
 		},

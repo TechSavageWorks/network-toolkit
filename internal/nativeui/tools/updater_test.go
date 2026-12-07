@@ -1,7 +1,12 @@
 package tools
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"networktoolkit/internal/nativeui/engine"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -175,4 +180,109 @@ func TestInstallPromptNamesOpenWork(t *testing.T) {
 		}
 		u.installDlg.Close()
 	}
+}
+
+// Check the live scheduler path on Terminal before anyone opens Settings.
+// The feed moves from no update at startup to a beta while the app is open.
+func TestNativeAutomaticBetaBannerOnWindowReturn(t *testing.T) {
+	var checks atomic.Int32
+	routes := settingsRoutes()
+	routes["/api/state"] = map[string]any{"appUpdatePreferences": map[string]any{"enabled": true, "beta": true}}
+	routes["/api/updates/status"] = map[string]any{"currentVersion": "1.21.149", "supported": true, "channel": "beta"}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/updates/check" && r.Method == http.MethodPost {
+			var req map[string]string
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req["channel"] != "beta" {
+				t.Errorf("automatic check ignored the saved beta channel: %v (%v)", req, err)
+			}
+			ready := checks.Add(1) > 1
+			v := map[string]any{"currentVersion": "1.21.149", "supported": true, "channel": "beta", "hasUpdate": ready}
+			if ready {
+				v["latest"] = map[string]any{"version": "1.21.150", "beta": true}
+			}
+			_ = json.NewEncoder(w).Encode(v)
+			return
+		}
+		v, ok := routes[r.URL.Path]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(v)
+	}))
+	t.Cleanup(server.Close)
+	autoUpdates = true
+	defer func() { autoUpdates = false }()
+	h := newHarness(t, engine.New(server.URL, "tok"))
+	e := envOf(h.shell)
+	u := e.updater()
+	defer func() {
+		u.nextGen()
+		if u.timer != nil {
+			u.timer.Stop()
+		}
+		delete(updaters, e)
+	}()
+	h.shell.Show("terminal")
+	h.pump(func() bool { return checks.Load() == 1 && u.lastResult == "ok" && !u.running })
+	if strings.Contains(h.painted(), "1.21.150 is available") {
+		t.Fatal("banner appeared before release")
+	}
+	if h.shell.OnWindowFocus == nil {
+		t.Fatal("native window focus is disconnected")
+	}
+	h.shell.OnWindowFocus()
+	if u.nextAt.Before(time.Now().Add(5 * time.Minute)) {
+		t.Fatal("fresh window focus needlessly rescheduled the check")
+	}
+	u.lastAttempt = time.Now().Add(-updateFreshness - time.Minute)
+	h.shell.OnWindowFocus()
+	h.pump(func() bool { return checks.Load() == 2 && !u.running && findBtnIn(h.shell, "See what's new") != nil })
+	if !strings.Contains(h.painted(), "Network Toolkit 1.21.150 is available") {
+		t.Fatal("automatic check did not paint the banner over Terminal")
+	}
+	if openSettings != nil && openSettings.e == e {
+		t.Fatal("banner needed Settings to open")
+	}
+}
+
+func TestUpdateNamingWarningOpensExactSettings(t *testing.T) {
+	r := settingsRoutes()
+	status := r["/api/updates/status"].(map[string]any)
+	status["executable"].(map[string]any)["warning"] = "A fixture blocks update filename setup."
+	h := newHarness(t, fakeEngine(t, r))
+	e := envOf(h.shell)
+	h.shell.Show("overview")
+	h.painted()
+	defer func() {
+		if openSettings != nil && openSettings.e == e {
+			openSettings.dlg.Close()
+		}
+		delete(updaters, e)
+	}()
+	u := e.updater()
+	u.load(false)
+	var button *ui.Button
+	h.pump(func() bool {
+		if !strings.Contains(h.painted(), "Open Updates") {
+			return false
+		}
+		for _, ov := range h.ui.Overlays() {
+			var find func(ui.Widget)
+			find = func(w ui.Widget) {
+				if b, ok := w.(*ui.Button); ok && b.Text == "Open Updates" {
+					button = b
+				}
+				for _, kid := range w.Base().Children {
+					find(kid)
+				}
+			}
+			find(ov.Widget)
+		}
+		return button != nil
+	})
+	button.OnClick()
+	h.pump(func() bool {
+		return openSettings != nil && openSettings.e == e && strings.Contains(h.painted(), "A fixture blocks update filename setup.")
+	})
 }
