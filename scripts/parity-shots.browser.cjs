@@ -58,13 +58,21 @@ async function checkEmptyConsole(page) {
     seen.add(focused.index);
   }
   assert(seen.size > 2, 'expected keyboard focus to visit controls');
-  await position.click();
-  await page.keyboard.press('Escape');
+  assert(await position.isEnabled(), 'Position must work without a session');
   await position.focus();
-  await page.keyboard.press('ArrowDown');
-  assert.equal(await position.inputValue(), 'bottom');
-  await page.keyboard.press('ArrowUp');
-  assert.equal(await position.inputValue(), 'top');
+  assert(await position.evaluate(el => el === document.activeElement), 'Position must accept keyboard focus');
+  // Exercise the real change handler and layout, not OS-specific popup arrow handling.
+  for (const value of ['bottom', 'top']) {
+    await position.selectOption(value);
+    assert.equal(await position.inputValue(), value);
+    const actions = page.locator('#terminalActiveActions');
+    assert.equal(await actions.getAttribute('data-position'), value);
+    assert(await actions.evaluate((row, side) => {
+      const anchor = side === 'bottom' ? document.querySelector('#terminalConsoleBar') :
+        (document.querySelector('#terminalTabs') || document.querySelector('#terminalStage'));
+      return anchor?.previousElementSibling === row;
+    }, value), 'Position did not move the console controls to ' + value);
+  }
   await position.evaluate(el => el.blur());
 }
 
