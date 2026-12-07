@@ -1288,12 +1288,15 @@ func (v *rbView) copyLocation() {
 }
 
 func (v *rbView) copyFiles() {
+	if v.c.busy || v.c.connecting || v.c.active == "remote" && !v.c.connected {
+		return
+	}
 	items := v.c.pane(v.c.active).chosen()
 	if len(items) == 0 {
 		v.c.page.shell.Toast("Select files or folders first.", "info")
 		return
 	}
-	v.c.clip = &rbClip{side: v.c.active, epoch: v.c.epoch, items: items}
+	v.c.page.clip = &rbClip{side: v.c.active, protocol: v.c.k, identity: v.c.identity(), items: append([]rbEntry(nil), items...)}
 	v.c.page.shell.Toast(fmt.Sprintf("%d item(s) copied", len(items)), "success")
 }
 
@@ -1391,7 +1394,7 @@ func (c *rbClient) confirmTransfer(action string, items []rbEntry) {
 			c.page.shell.Toast("The transfer folder or connection changed. Confirm the transfer again.", "error")
 			return
 		}
-		c.perform(rbOp{action: action, entries: items})
+		c.perform(rbOp{action: action, entries: items, dest: dest})
 	})
 	d = ui.NewDialog(text, body, cancel, ok)
 	d.Show(c.page.x)
@@ -1491,7 +1494,7 @@ func (v *rbView) menu(side string, at ui.Rect) {
 	m = append(m,
 		ui.MenuItem{Text: "Preview", Disabled: !one || items[0].Directory || unavailable, Action: func() { c.preview() }},
 		ui.MenuItem{Text: "Copy", Disabled: none || unavailable, Action: func() { v.copyFiles() }},
-		ui.MenuItem{Text: "Paste", Disabled: c.clip == nil || unavailable, Action: func() { c.paste() }},
+		ui.MenuItem{Text: "Paste", Disabled: c.page.clip == nil || unavailable, Action: func() { c.paste() }},
 		ui.MenuItem{Text: "Copy path", Disabled: none, Action: func() { v.copyPaths() }},
 		ui.MenuItem{Text: "Copy location", Action: func() { v.copyLocation() }},
 		ui.MenuItem{Text: "New folder", Disabled: unavailable, Action: func() { v.mkdirDialog() }},
@@ -1499,8 +1502,11 @@ func (v *rbView) menu(side string, at ui.Rect) {
 		ui.MenuItem{Text: "Delete", Disabled: none || unavailable, Action: func() { v.deleteDialog() }},
 		ui.MenuItem{Text: "Refresh", Disabled: unavailable, Action: func() { c.load(side, c.pane(side).path, true) }},
 	)
+	if c.page.shell.CanDragToExplorer() && c.explorerBinding(side) != nil {
+		m = append(m, ui.MenuItem{Text: "Copy to Windows Explorer…", Disabled: none || unavailable || c.busy, Action: func() { v.prepareExplorerCopy(side, items) }})
+	}
 	if c.page.x != nil {
-		ui.OpenMenu(c.page.x, at, m, 190)
+		ui.OpenMenu(c.page.x, at, m, 230)
 	}
 }
 

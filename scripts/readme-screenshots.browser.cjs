@@ -15,12 +15,16 @@ const version=require(path.join(root,'package.json')).version;
 let browser,stored={appUpdatePreferences:{enabled:false},profiles:[{id:'kept',name:'Branch office router',target:'192.0.2.1',note:'Edge router',tool:'ping'}],firstLaunchWelcomeSeen:true,target:'example.com'};
 let syntheticJobs=[],activity={tools:{}},extraApi=()=>undefined,liveApp=null;
 const errors=[];
-// What's New text of the published 1.20.2 release (RELEASE_NOTES_1.20.2.txt).
-const updateNotes="What's new\n- The progress bar shown while an update downloads, installs and restarts moves again. A shared style from the redesign had stopped it animating.";
+// Keep the shown update notes in sync with the version captured. Some older
+// release checkouts put the notes in the archive rather than the root.
+const notesName='RELEASE_NOTES_'+version+'.txt';
+const notesPath=[path.join(root,notesName),path.join(root,'docs','releases',notesName)].find(file=>fs.existsSync(file));
+const notesText=notesPath?fs.readFileSync(notesPath,'utf8').trim():'';
+const updateNotes=notesText.split(/^Additional details[ \t]*$/im)[0].trim()||"What's new\n- Release notes are not included in this fixture checkout.";
 const systemInfo={hostname:'EXAMPLE-PC',os:'windows',arch:'amd64',gateways:['192.0.2.1'],dnsServers:['192.0.2.53'],warnings:[],interfaces:[{index:7,name:'Ethernet',addresses:['192.0.2.60/24','fe80::5efe:c000:23c/64'],dns:['192.0.2.53'],gateway:'192.0.2.1',gateways:['192.0.2.1'],loopback:false,mac:'00:00:5E:00:53:60',mtu:1500,up:true},{index:12,name:'Wi-Fi',addresses:['10.20.40.31/24'],dns:['10.20.40.1'],gateway:'',gateways:[],loopback:false,mac:'00:00:5E:00:53:61',mtu:1500,up:true},{index:15,name:'Bluetooth Network Connection',addresses:[],dns:[],gateways:[],loopback:false,mac:'00:00:5E:00:53:62',mtu:1500,up:false}]};
 const stamp=n=>new Date(Date.parse('2026-11-02T09:00:00Z')+n*1000).toISOString();
 async function make(viewport){
- const context=await browser.newContext({viewport,serviceWorkers:'block'}),p=await context.newPage();
+ const context=await browser.newContext({viewport,timezoneId:'UTC',serviceWorkers:'block'}),p=await context.newPage();
  p.setDefaultTimeout(15000);p.on('pageerror',e=>errors.push(e.message));
  await context.route('**/*',async route=>{
   if(await handleEditorActivityMetadata(route,'https://readme.toolkit.test'))return;
