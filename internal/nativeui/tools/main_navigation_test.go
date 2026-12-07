@@ -191,3 +191,30 @@ func TestHelpShortcutFocusesClose(t *testing.T) {
 		t.Fatal("keyboard Help did not visibly focus its Close button")
 	}
 }
+
+func checkCaptureStartRow(h *harness, e *env) {
+	for _, size := range []ui.Size{{W: 960, H: 600}, {W: 1920, H: 1080}, {W: 1280, H: 800}} {
+		h.ui.Resize(size)
+		var start *ui.Button
+		var duration *ui.TextField
+		ui.Walk(h.shell, func(w ui.Widget) bool {
+			switch v := w.(type) {
+			case *ui.Button:
+				if v.Text == "Start capture" && v.Height == 36 {
+					start = v
+				}
+			case *ui.TextField:
+				if v.Label == "Stop after (seconds)" {
+					duration = v
+				}
+			}
+			return true
+		})
+		if start == nil || duration == nil || start.Bounds.H == 0 || duration.Bounds.H == 0 {
+			h.t.Fatalf("capture start controls missing at %+v", size)
+		}
+		if start.Bounds.Bottom() != duration.Bounds.Bottom() {
+			h.t.Fatalf("capture start and duration are misaligned at %+v: %v and %v", size, start.Bounds, duration.Bounds)
+		}
+	}
+}

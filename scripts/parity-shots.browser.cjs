@@ -62,6 +62,17 @@ async function shoot(browser, spec, theme) {
     try { await page.evaluate(js => eval(js), spec.classic); } catch (e) { console.log(spec.name, 'action failed:', e.message); }
     await page.waitForTimeout(900);
   }
+  if (spec.name === 'page-capture') {
+    for (const [width, height] of [[960, 600], [1920, 1080], [1280, 800]]) {
+      await page.setViewportSize({width, height});
+      const controls = await Promise.all(['.packet-start-big', '#packetDuration'].map(selector => page.locator(selector).boundingBox()));
+      if (controls.some(box => !box)) throw new Error('Missing capture setup controls');
+      const [start, duration] = controls;
+      if (Math.round(start.y + start.height) !== Math.round(duration.y + duration.height)) {
+        throw new Error('Capture start and duration are misaligned at ' + width + 'x' + height);
+      }
+    }
+  }
   if (spec.name === 'settings-general' || spec.name === 'settings-appearance') {
     const scale = page.locator('[data-settings-panel="general"] [data-ui-scale]');
     await scale.waitFor({state: spec.name === 'settings-general' ? 'visible' : 'hidden'});

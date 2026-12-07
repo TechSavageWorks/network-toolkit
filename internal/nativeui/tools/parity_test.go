@@ -66,7 +66,11 @@ func parityRoutes() map[string]any {
 func paritySpecs(t *testing.T) []paritySpec {
 	var specs []paritySpec
 	for _, id := range []string{"overview", "profiles", "reports", "ping", "http", "smtp", "discover", "capture", "speedtest", "terminal", "wol", "sftp", "local", "subnet", "editor"} {
-		specs = append(specs, paritySpec{Name: "page-" + id, Page: id, Routes: parityRoutes()})
+		scene := paritySpec{Name: "page-" + id, Page: id, Routes: parityRoutes()}
+		if id == "capture" {
+			scene.native = checkCaptureStartRow
+		}
+		specs = append(specs, scene)
 	}
 	jobs := diagJobs(t)
 	for _, name := range []string{"ping", "dns", "tcp", "trace", "http", "tls", "smtp", "discover"} {
