@@ -16,7 +16,7 @@ const NOTES='C:\\fixture\\notes.txt',PLAN='C:\\fixture\\plan.txt',CLEAN='C:\\fix
  const files=new Map([[NOTES,{content:'First saved line\nSecond saved line\n',hash:digest('1')}],[PLAN,{content:'Plan v1\n',hash:digest('2')}],[CLEAN,{content:'Nothing to change here.\n',hash:digest('3')}]]);
  for(const [file,c] of [[OUTSIDE,'5'],[SECOND,'6'],[THIRD,'7']])files.set(file,{content:'Opened from outside: '+path.win32.basename(file)+'\n',hash:digest(c)});
  // launch: the engine's inbox of files to open (POST /api/editor-launch takes them). It is offered only in the last part.
- let mode='main',launch=null,sessionDelay=0;
+ let mode='main',launch=null,sessionDelay=0,savedState={appUpdatePreferences:{enabled:false}};
  let index={version:1,active:-1,tabs:[]},copyCount=0;const copies=new Map(),writes=[],errors=[],unloadPrompts=[];
  const browser=await chromium.launch({headless:true,args:['--no-sandbox'],...(process.env.TOOLKIT_BROWSER_EXECUTABLE?{executablePath:process.env.TOOLKIT_BROWSER_EXECUTABLE}:{})});
  const page=await browser.newPage({viewport:{width:1280,height:860}});
@@ -28,7 +28,7 @@ const NOTES='C:\\fixture\\notes.txt',PLAN='C:\\fixture\\plan.txt',CLEAN='C:\\fix
    const body=request.postData()?request.postDataJSON():null;let data={},status=200;
    if(p==='/api/status')data={version,os:'windows',arch:'amd64',windowMode:mode,editorDiskAvailable:false,editorSessionAvailable:true,...(launch?{editorLaunchAvailable:true,editorLaunchReusable:true}:{})};
    else if(p==='/api/editor-launch'&&launch){data={requests:launch.splice(0).map(file=>({path:file}))};}
-   else if(p==='/api/state')data=method==='GET'?{appUpdatePreferences:{enabled:false}}:{};
+   else if(p==='/api/state'){if(method==='GET')data=savedState;else if(method==='PUT')savedState=body;}
    else if(p==='/api/jobs')data=[];
    else if(p==='/api/terminals')data={sessions:[]};
    else if(p==='/api/file-editor/local'){
@@ -84,8 +84,12 @@ const NOTES='C:\\fixture\\notes.txt',PLAN='C:\\fixture\\plan.txt',CLEAN='C:\\fix
   // Every unsaved change is kept, so closing the app would not ask about it.
   assert.equal(await page.evaluate(async()=>{const closing=NetworkToolkitFileEditor.windowAdapter.prepareWindowClose(),result=await closing,dialog=!!document.querySelector('.nt-editor-dialog');NetworkToolkitFileEditor.windowAdapter.cancelWindowClose();return result&&!dialog;}),true);
 
-  await page.reload();await openEditor();
-  await page.waitForFunction(()=>NetworkToolkitFileEditor.documents.size===4);
+  // Native writes the same main-window navigation and engine session index as
+  // Classic. A reload with that state must open the editor without a click.
+  savedState={...savedState,activePage:'editor',interfaceMode:'classic'};
+  await page.reload();
+  await page.waitForFunction(()=>window.__networkToolkitStartupState===1&&online&&state.activePage==='editor'&&NetworkToolkitFileEditor.session.phase==='ready'&&NetworkToolkitFileEditor.documents.size===4);
+  assert.equal(await page.locator('#workspaceScroll').locator('.nt-editor-code').isVisible(),true);
   assert.deepEqual(await tabs(),[{name:'notes.txt',dirty:true,selected:true},{name:'plan.txt',dirty:true,selected:false},{name:'Untitled.txt',dirty:true,selected:false},{name:'clean.txt',dirty:false,selected:false}]);
   assert.deepEqual(await texts(),before);
   assert.equal(await input.inputValue(),before[0],'the active restored tab shows its unsaved text');
