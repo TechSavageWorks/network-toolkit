@@ -11,10 +11,10 @@ const origin='http://initial-size.toolkit.test',report={passed:false,checks:[],e
 let browser,page;
 (async()=>{
  fs.mkdirSync(out,{recursive:true});
- browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_EXECUTABLE||undefined,args:['--no-sandbox']});
+ browser=await chromium.launch(process.env.PARITY_EDGE==='1' ? {channel:'msedge',headless:false} : {headless:true,executablePath:process.env.CHROMIUM_EXECUTABLE||undefined,args:['--no-sandbox']});
  page=await browser.newPage({viewport:{width:1280,height:800}});page.setDefaultTimeout(15000);
  page.on('pageerror',error=>report.errors.push(error.message));
- const sessions=[],requests=[];let saved={activePage:'terminal',theme:'dark',appUpdatePreferences:{enabled:false},terminalSidebarSide:'right',terminalSidebarWidth:280,terminalFontSize:13,terminalProfiles:[{id:'lab',name:'Lab switch',type:'ssh',host:'192.0.2.10',port:22,username:'operator',authMethod:'password'}]};
+ const sessions=[],requests=[];let saved={activePage:'terminal',theme:'dark',appUpdatePreferences:{enabled:false},terminalSidebarSide:'right',terminalSidebarWidth:process.env.PARITY_EDGE==='1'?300:280,terminalFontSize:13,terminalProfiles:[{id:'lab',name:'Lab switch',type:'ssh',host:'192.0.2.10',port:22,username:'operator',authMethod:'password'}]};
  await page.route(origin+'/**',async route=>{
   const request=route.request(),pathname=new URL(request.url()).pathname,method=request.method();
   if(pathname.startsWith('/api/')){
@@ -64,9 +64,11 @@ let browser,page;
    await terminalDisplayBarrier(e);
    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
    const b=t.buffer.active,screen=e.element.querySelector('.xterm-screen').getBoundingClientRect(),view=e.element.getBoundingClientRect();
-   return {cols:t.cols,rows:t.rows,cursorRow:b.cursorY+1,prompt:b.getLine(b.baseY+b.cursorY).translateToString(true),lastRenderedRow:e.element.querySelector('.xterm-rows').lastElementChild.textContent,unusedPixels:view.bottom-screen.bottom,cellHeight:screen.height/t.rows};
+   const scroll=e.element.querySelector('.xterm-viewport');
+   return {cols:t.cols,rows:t.rows,cursorRow:b.cursorY+1,prompt:b.getLine(b.baseY+b.cursorY).translateToString(true),lastRenderedRow:e.element.querySelector('.xterm-rows').lastElementChild.textContent,unusedPixels:view.bottom-screen.bottom,cellHeight:screen.height/t.rows,cellWidth:screen.width/t.cols,consoleWidth:view.width,consoleHeight:view.height,viewportWidth:innerWidth,viewportHeight:innerHeight,dpiScale:devicePixelRatio,font:t.options.fontFamily,fontSize:t.options.fontSize,lineHeight:t.options.lineHeight,scrollbarStyle:getComputedStyle(scroll).scrollbarWidth,scrollbarGutter:scroll.offsetWidth-scroll.clientWidth};
   },request);
   report.checks.push({label,request,geometry});
+  if(process.env.PARITY_EDGE==='1') console.log('Classic grid',label,JSON.stringify({geometry,firstPTY:[request.cols,request.rows]}));
   if(label==='first saved connection')await page.screenshot({path:path.join(out,'terminal-prompt-bottom-classic.png')});
   assert.equal(request.rows,geometry.rows,label+': first PTY request must match the visible grid');
   assert.equal(request.cols,geometry.cols,label+': first PTY columns must match the visible grid');
