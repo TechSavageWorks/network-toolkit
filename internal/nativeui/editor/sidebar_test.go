@@ -127,3 +127,34 @@ func TestDocumentListMenuIsTheTabMenu(t *testing.T) {
 		t.Fatal("the tab menu did not open")
 	}
 }
+
+func TestDetachedEditorSidebarLayoutStaysInItsWindow(t *testing.T) {
+	store := &memStore{values: map[string]json.RawMessage{}, subs: map[string][]func(){}}
+	main, _, _, _, _ := newTestEditor(t, ui.Light)
+	main.UsePreferences(store)
+	main.sidebar.swapDock()
+	main.sidebar.show("documents")
+	original := string(store.Raw(filesPrefKey))
+
+	detached, _, _, _, _ := newTestEditor(t, ui.Dark)
+	detached.useEditorPreferences(store)
+	if detached.sidebar.prefs.Dock != "left" || detached.sidebar.panel() != "files" {
+		t.Fatalf("detached window inherited the main layout: %+v", detached.sidebar.prefs)
+	}
+	detached.sidebar.show("connections")
+	detached.sidebar.setWidth(450)
+	detached.sidebar.remember()
+	if string(store.Raw(filesPrefKey)) != original || main.sidebar.panel() != "documents" {
+		t.Fatal("detached changes overwrote the main editor layout")
+	}
+	main.sidebar.show("files")
+	if detached.sidebar.panel() != "connections" || detached.sidebar.prefs.Width != 450 {
+		t.Fatal("main layout changes overwrote the detached editor layout")
+	}
+	if err := store.Set(prefKey, map[string]any{"wordWrap": true}); err != nil {
+		t.Fatal(err)
+	}
+	if !main.wordWrap || !detached.wordWrap {
+		t.Fatal("normal editing preferences must still reach both windows")
+	}
+}
