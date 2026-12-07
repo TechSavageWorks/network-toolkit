@@ -137,7 +137,7 @@ func (f *fakeBackend) Buffer(ctx context.Context, uid string, req Request, out a
 			return err
 		}
 		return roundTrip(m, out)
-	case "save":
+	case "save", "save-copy":
 		s, err := b.Snapshot()
 		if err != nil {
 			return err
@@ -157,6 +157,9 @@ func (f *fakeBackend) Buffer(ctx context.Context, uid string, req Request, out a
 			return err
 		}
 		file.Close()
+		if req.Action == "save-copy" {
+			return roundTrip(copyResult{Path: path}, out)
+		}
 		d.path = path
 		d.imp.Format = format
 		return roundTrip(map[string]any{"metadata": s.MarkSaved(), "path": path}, out)

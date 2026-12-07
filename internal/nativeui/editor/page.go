@@ -110,6 +110,7 @@ type Editor struct {
 	// dialogs abstract the native file pickers (tests replace them).
 	pickOpen func() (string, error)
 	pickSave func(suggest string) (string, error)
+	pickCopy func(suggest string) (string, error)
 }
 
 // errCancelled is a closed file picker.
@@ -117,7 +118,7 @@ var errCancelled = errors.New("cancelled")
 
 // New makes the editor over a backend; post runs a function on the window thread.
 func NewEditor(b Backend, post func(func())) *Editor {
-	e := &Editor{backend: b, post: post, buttons: map[string]*toolButton{}, highlight: true, askOnClose: true, paletteName: "auto", customColors: map[string]string{}, pickOpen: openFileDialog, pickSave: saveFileDialog}
+	e := &Editor{backend: b, post: post, buttons: map[string]*toolButton{}, highlight: true, askOnClose: true, paletteName: "auto", customColors: map[string]string{}, pickOpen: openFileDialog, pickSave: saveFileDialog, pickCopy: saveCopyDialog}
 	e.Grow = 1
 	e.Label = "Network Toolkit text editor"
 	e.buildToolbar()
@@ -1109,6 +1110,7 @@ func (e *Editor) openMore() {
 	}
 	b := e.buttons["more"]
 	items := []ui.MenuItem{
+		{Text: "Save copy", Disabled: !canSaveCopy(e.active), Action: e.saveCopy},
 		{Text: "Text colors", Action: e.toggleColorPanel},
 		{Divider: true},
 		{Text: "Document map", Checked: e.mapOn, Action: func() { e.setDocumentMap(!e.mapOn) }},

@@ -1067,11 +1067,6 @@ func (v *View) Event(x *ui.Ctx, e *ui.Event) bool {
 		if v.OnKey != nil && v.OnKey(x, e) {
 			return true
 		}
-		// Classic leaves the app palette chord with the focused xterm, which
-		// emits no bytes for it. Preserve explicit session bindings above.
-		if e.Key == ui.Key('P') && e.Mods == ui.ModCtrl|ui.ModShift {
-			return true
-		}
 		if s, ok := v.keySequence(e); ok {
 			v.typed(x, s)
 			return true
