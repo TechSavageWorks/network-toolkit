@@ -288,25 +288,31 @@ async function terminalMenuParity(folders) {
      }
     } finally { await pair.close(); }
     if (mode === 'split' && theme === 'dark') {
-     const lldp = 'A3          001122-aabbcc  22     22        LAB CABINET 2';
-     const vlan = '10   Staff Wireless     active    Eth1';
+     const header = 'LocalPort ChassisId         SysName';
+     const lldp = 'A3        001122-aabbcc  22 LAB SW';
+     const vlan = '10   Staff WiFi    active';
      const prompt = 'Lab-Access-01(config)# show vlan';
-     const rows = ['LocalPort | ChassisId      PortId PortDescr SysName',
-      '----------+-------------------------------------------', lldp, '',
-      'VLAN Name               Status    Ports', vlan, prompt];
+     assert.equal(header.indexOf('SysName'),lldp.indexOf('LAB SW'));
+     const rows = [header, '---------------------------------', lldp, '', 'VLAN Name          Status', vlan, prompt];
      await page.evaluate(lines => new Promise(resolve => {
       const term = currentTerminal().xterm;
       term.reset();
       term.write(lines.join('\r\n'), resolve);
      }), rows);
-     for (const [row, value] of [[2, '001122-aabbcc'], [2, 'LAB CABINET 2'], [5, 'Staff Wireless'], [6, 'Lab-Access-01']]) {
-      const position = await screen.evaluate((el, cell) => {
-       const rect = el.getBoundingClientRect(), term = currentTerminal().xterm;
-       return {x:(cell.col+.4)*rect.width/term.cols, y:(cell.row+.5)*rect.height/term.rows};
-      }, {row, col:rows[row].indexOf(value)});
-      await screen.hover({position});
+     for (const [row, value] of [[2, '001122-aabbcc'], [2, 'LAB SW'], [5, 'Staff WiFi'], [6, 'Lab-Access-01']]) {
+      const cell = {row, col:rows[row].indexOf(value), value};
+      await page.waitForFunction(({row,col,value}) => {
+       const entry = currentTerminal(), term = entry?.xterm;
+       return term && col >= 0 && row < term.rows &&
+        entry.highlighter?.tokenAt(col, term.buffer.active.viewportY + row)?.text === value;
+      }, cell).catch(error => { throw new Error('No complete copy target for '+value, {cause:error}); });
+      const position = await page.evaluate(({row,col}) => {
+       const term = currentTerminal().xterm, rect = term.element.querySelector('.xterm-screen').getBoundingClientRect();
+       return {x:rect.left+(col+.4)*rect.width/term.cols, y:rect.top+(row+.5)*rect.height/term.rows};
+      }, cell);
+      await page.mouse.move(position.x,position.y);
       await hint.waitFor();
-      await screen.click({position});
+      await page.mouse.click(position.x,position.y);
       await page.waitForFunction(async text => (await navigator.clipboard.readText()) === text, value);
      }
     }
