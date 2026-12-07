@@ -533,3 +533,87 @@ func TestSFTPExplorerDropDetachedIsReadOnlyAndDragOutUsesTheFileName(t *testing.
 		t.Fatal("double-click in read-only SFTP did not preview the file")
 	}
 }
+
+func TestSFTPExplorerDropCompanionFileDialogs(t *testing.T) {
+	fake := newFakeSFTP()
+	var dirs []string
+	var dirMu sync.Mutex
+	w, u, settle := engineWorkspace(t, http.HandlerFunc(func(out http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/transfer/local-files" {
+			var req map[string]string
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req["action"] != "mkdir" {
+				http.Error(out, "unexpected local operation", http.StatusBadRequest)
+				return
+			}
+			dirMu.Lock()
+			dirs = append(dirs, req["path"])
+			dirMu.Unlock()
+			_ = json.NewEncoder(out).Encode(map[string]bool{"ok": true})
+			return
+		}
+		fake.serve(out, r)
+	}))
+	likely(w)
+	w.sidebar.show("files")
+	settle()
+	f := w.files
+	run := func(action, selected, dest string) {
+		t.Helper()
+		f.current().selected = selected
+		f.command(action)
+		d := topDialog(u)
+		if d == nil {
+			t.Fatalf("%s dialog did not open", action)
+		}
+		var path *ui.TextField
+		ui.Walk(d, func(widget ui.Widget) bool {
+			if input, ok := widget.(*ui.TextField); ok {
+				path = input
+			}
+			return true
+		})
+		if path == nil {
+			t.Fatal("missing local path input")
+		}
+		path.SetValue(dest)
+		path.OnEnter()
+		settle()
+		if msg := f.current().err; msg != "" {
+			t.Fatal(msg)
+		}
+	}
+	root := t.TempDir()
+	file := filepath.Join(root, "sample.cfg")
+	run("upload", "", file)
+	run("download", "/home/admin/notes9.txt", file)
+	run("download", "/home/admin/configs", root)
+	sub := localJoin(root, "configs")
+	dirMu.Lock()
+	defer dirMu.Unlock()
+	if len(dirs) != 1 || dirs[0] != sub {
+		t.Fatalf("unexpected local folder requests: %v", dirs)
+	}
+	want := map[string]string{
+		"upload /home/admin/sample.cfg": file,
+		"download /home/admin/notes9.txt": file,
+		"download /home/admin/configs/core.cfg": localJoin(sub, "core.cfg"),
+	}
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	for _, req := range fake.requests {
+		action, _ := req["action"].(string)
+		if action != "upload" && action != "download" {
+			continue
+		}
+		p, _ := req["path"].(string)
+		key := action + " " + p
+		dest, ok := want[key]
+		if !ok || req["localPath"] != dest || req["overwrite"] != false || req["protocol"] != "ssh" || req["sessionId"] != f.current().id {
+			t.Fatalf("unexpected transfer: %v", req)
+		}
+		delete(want, key)
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing expected transfers: %v", want)
+	}
+}
