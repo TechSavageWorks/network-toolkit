@@ -1835,7 +1835,8 @@ function showTerminalLayoutHelp(){openModal('Terminal panes','<p>Display up to f
 function terminalReconnectAllowed(entry){return !!entry&&terminalSessions.get(entry.info.id)===entry&&online&&!OFFLINE&&terminalAssetsReady()&&['connected','closed','error'].includes(entry.info.state)&&!entry.reconnectBusy&&!entry.transferBusy&&!terminalWorkspaceTransferBusy&&!terminalDetachedReturning&&terminalEntryShown(entry)&&terminalOwnerCanMutate(entry);}
 function renderTerminalConnectionState(pane,entry,remote){
 const screen=$('[data-terminal-connection-status]',pane),outputBar=$('[data-terminal-connection-output]',pane);if(!screen||!outputBar)return;
-const disconnected=!!entry&&!remote&&(['closed','error'].includes(entry.info.state)||entry.reconnectBusy),show=disconnected&&!entry._ntDisconnectedOutput,showOutput=disconnected&&!!entry._ntDisconnectedOutput;
+// The explicit boolean is the force argument for toggling inert and visibility.
+const disconnected=!!entry&&!remote&&(['closed','error'].includes(entry.info.state)||entry.reconnectBusy===true),show=disconnected&&!entry._ntDisconnectedOutput,showOutput=disconnected&&!!entry._ntDisconnectedOutput;
 screen.classList.toggle('hidden',!show);if(entry?.element){entry.element.toggleAttribute('inert',show);entry.element.classList.toggle('terminal-output-covered',show);}outputBar.classList.toggle('hidden',!showOutput);const wasVisible=outputBar.dataset.visible==='true';outputBar.dataset.visible=String(showOutput);if(wasVisible!==showOutput)scheduleTerminalFit();
 if(!disconnected){screen.dataset.signature='';outputBar.dataset.signature='';return;}
 const message=entry.reconnectError||entry.info.error||'Reconnect using this session’s previous connection settings.',index=Number(pane.dataset?.terminalPane)||0,title=entry.reconnectBusy?'Reconnecting...':'Disconnected';

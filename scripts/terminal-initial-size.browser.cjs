@@ -100,6 +100,14 @@ let browser,page;
   await page.waitForFunction(()=>terminalSessions.size===1);
   await checkPrompt(requests[0],'first saved connection');
   assert.equal(await page.locator('.terminal-view').count(),1,'the measurement terminal is disposed');
+  const visibleAcrossRenders=await page.evaluate(()=>{
+   const entry=currentTerminal();
+   return Array.from({length:4},()=>{
+    renderTerminalChrome();
+    return !entry.element.inert&&!entry.element.classList.contains('terminal-output-covered');
+   }).every(Boolean);
+  });
+  assert(visibleAcrossRenders,'a connected console stays exposed and interactive across repeated renders');
   // A second connection belongs to its chosen, wider pane, not the first entry.
   await page.evaluate(()=>{setTerminalLayout('columns');updateTerminalPaneRatio('column',.35,true);});await settled();
   const leftCols=await page.evaluate(()=>terminalVisibleEntries()[0].xterm.cols);
