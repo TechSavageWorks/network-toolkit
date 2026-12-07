@@ -1,0 +1,9 @@
+Network Toolkit 1.21.140
+
+## What's New
+
+- Native Terminal now makes it clear which console controls need an open session. The Position selector still works before connecting.
+
+## Additional Details
+
+- Windows fixtures compare Native and Classic in light and dark themes and check that disabled controls do not respond to pointer or keyboard input.
