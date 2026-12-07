@@ -49,7 +49,7 @@ Network Toolkit is for network and systems administrators who want their everyda
 
 ### Connect and transfer
 
-- **Terminal:** connect with SSH, Telnet and supported serial terminals, using saved connections, multiple tabs and macros. Macros run ordered command lists, including multiline Command + Enter steps.
+- **Terminal:** connect with SSH, Telnet and supported serial terminals, using saved connections, multiple tabs and macros. Macros run ordered command lists, including multiline Command + Enter steps. Native and Classic share your terminal context-menu choices.
 - **Password manager:** save usernames with passwords or SSH keys in an encrypted vault, with or without a master password; a strength gauge helps you choose one. Save a device's password before you ever connect to it; its SSH host key is checked on the first connection, and a saved password can also answer a Telnet device's login prompts. Each approval prompt can be turned off in Password manager.
 - **File Transfer:** browse, transfer and host files over SFTP, FTP/FTPS and TFTP from one page.
 
