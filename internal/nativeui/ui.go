@@ -88,6 +88,9 @@ type Overlay struct {
 	Widget Widget
 	// Modal overlays draw the backdrop and keep input from what is under them.
 	Modal bool
+	// PassShortcuts lets passive notifications coexist with window commands.
+	// Menus and dialogs underneath a notification still reserve their keys.
+	PassShortcuts bool
 	// Dismiss is called on Escape and, for non-modal overlays, on a press
 	// and release both outside the overlay (never on a drag that ends outside).
 	Dismiss func()
@@ -354,7 +357,7 @@ func (u *UI) Dispatch(e *Event) {
 				return
 			}
 		}
-		if e.Kind == KeyDown && u.Shortcut != nil && u.top() == nil && u.Shortcut(x, e) {
+		if e.Kind == KeyDown && u.Shortcut != nil && u.allowWindowShortcuts() && u.Shortcut(x, e) {
 			x.Invalidate()
 			return
 		}
@@ -367,6 +370,15 @@ func (u *UI) Dispatch(e *Event) {
 			x.Invalidate()
 		}
 	}
+}
+
+func (u *UI) allowWindowShortcuts() bool {
+	for _, overlay := range u.overlays {
+		if overlay.Modal || !overlay.PassShortcuts {
+			return false
+		}
+	}
+	return true
 }
 
 // bubble sends e to target, then its ancestors, until one handles it.

@@ -343,6 +343,8 @@ func checkTerminalShortcutFocus(t *testing.T, w *Workspace, u *ui.UI, sessionID 
 	}
 	u.SetFocus(nil)
 	keys()
+	u.Dispatch(&ui.Event{Kind: ui.KeyDown, Key: ui.KeyF1, Mods: ui.ModShift})
+	u.Dispatch(&ui.Event{Kind: ui.KeyDown, Key: ui.Key('P'), Mods: ui.ModCtrl | ui.ModShift | ui.ModAlt})
 	if help != 1 || palette != 1 || data.String() != "\x1bOP\x10" {
 		t.Fatalf("unfocused terminal: data=%q help=%d palette=%d", data.String(), help, palette)
 	}
