@@ -461,8 +461,9 @@ func (a *application) handleUpdates(w http.ResponseWriter, r *http.Request) {
 		jsonResponse(w, 200, a.updateStatusLocked())
 	case "/api/updates/install":
 		var request struct {
-			Confirm bool   `json:"confirm"`
-			Version string `json:"version"`
+			Confirm         bool   `json:"confirm"`
+			Version         string `json:"version"`
+			CloseActivities bool   `json:"closeActivities"`
 		}
 		if e := decodeBody(w, r, 4096, &request); e != nil {
 			jsonError(w, 400, e.Error())
@@ -473,11 +474,37 @@ func (a *application) handleUpdates(w http.ResponseWriter, r *http.Request) {
 			jsonError(w, 409, "Review the staged update and explicitly confirm its version before installing.")
 			return
 		}
-		if busy := a.updateBusy(); len(busy) > 0 {
-			jsonError(w, 409, "Finish or stop these activities before updating: "+strings.Join(busy, ", ")+".")
+		if r.Context().Err() != nil {
 			return
 		}
-		if e := startUpdateInstaller(staged); e != nil {
+		prepared := false
+		defer func() {
+			if prepared && !a.updater.installing {
+				_ = a.editorViews.cancelHomeClose()
+			}
+		}()
+		if !request.CloseActivities {
+			if busy := a.updateBusy(); len(busy) > 0 {
+				jsonError(w, 409, "Finish or stop these activities before updating: "+strings.Join(busy, ", ")+".")
+				return
+			}
+		}
+		beforeLaunch := func() error {
+			if err := r.Context().Err(); err != nil {
+				return err
+			}
+			if !request.CloseActivities {
+				return nil
+			}
+			if a.editorViews != nil {
+				if err := a.editorViews.beginHomeClose(); err != nil {
+					return err
+				}
+				prepared = true
+			}
+			return a.closeActivitiesForRestart(r.Context(), true)
+		}
+		if e := startUpdateInstaller(staged, beforeLaunch); e != nil {
 			jsonError(w, 409, "Update could not start; the current app is unchanged. "+e.Error())
 			return
 		}

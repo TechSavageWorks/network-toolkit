@@ -93,7 +93,7 @@
       catch(e){progress=null;error='The update could not be downloaded: '+e.message;message='';}
       finally{stop();busy=false;render();changed();}
     }
-    async function install(version){
+    async function install(version,closeActivities=false){
       const guardEditor=()=>{const reason=env.editorInstallBlockReason?.();if(reason)throw new Error(reason);};
       if(busy||data?.installing)return;
       if(!data?.staged||data.staged.version!==version){error='The staged update changed. Refresh update status and try again.';render();return;}
@@ -106,9 +106,9 @@
         guardEditor();
         const current=await env.api('/updates/status');data=current;guardEditor();
         if(!current.staged||current.staged.version!==version)throw new Error('The staged update changed. Refresh update status and try again.');
-        if(current.busy?.length)throw new Error('Finish or stop active operations first: '+current.busy.join(', '));
+        if(current.busy?.length&&!closeActivities)throw new Error('Finish or stop active operations first: '+current.busy.join(', '));
         progress={phase:'installing',version};message='Requesting installation. Do not close the app until it restarts.';render();
-        guardEditor();const result=await env.api('/updates/install','POST',{confirm:true,version});
+        guardEditor();const result=await env.api('/updates/install','POST',{confirm:true,version,...(closeActivities?{closeActivities:true}:{})});
         if(!result?.restarting)throw new Error('The app did not confirm a restart. Refresh status before trying again.');
         data={...data,installing:true};progress={phase:'restarting',version};message='Installation requested. The app will close and restart. Settings are kept.';
         env.restarting();
@@ -340,7 +340,7 @@
   function showInstallConfirmation(version){
     const state=getController().snapshot();if(state.busy||state.data?.staged?.version!==version)return;
     openModal('Install Network Toolkit '+version,
-      releaseNotes(state.data,version)+'<p>Replace the current app with version '+escape(version)+' and restart?</p>'+openWorkHTML(state)+'<div data-app-update-progress-host></div><div id="appUpdateInstallError" class="help-line" role="alert"></div>',
+      releaseNotes(state.data,version)+'<p>Replace the current app with version '+escape(version)+' and restart?</p>'+openWorkHTML(state)+'<label class="check"><input type="checkbox" id="appUpdateCloseActivities"> Close connections and stop safe diagnostic tools for me</label><p class="help-line">Export results and terminal output you want to keep. In-flight transfers and unsaved work are still protected.</p><div data-app-update-progress-host></div><div id="appUpdateInstallError" class="help-line" role="alert"></div>',
       '<button class="btn ghost" data-action="close-modal">Cancel</button><button class="btn primary" data-app-update="confirm" data-version="'+escape(version)+'">Install and restart</button>');
   }
   document.addEventListener('click',async event=>{
@@ -364,7 +364,7 @@
     else if(action==='companions'){button.disabled=true;await c.installCompanions(button.dataset.version);}
     else if(action==='import')await c.importPackage(document.getElementById('appUpdatePackage')?.files?.[0],document.getElementById('appUpdateChecksums')?.files?.[0]);
     else if(action==='confirm'){
-      const error=document.getElementById('appUpdateInstallError');button.disabled=true;await c.install(button.dataset.version);
+      const error=document.getElementById('appUpdateInstallError');button.disabled=true;await c.install(button.dataset.version,document.getElementById('appUpdateCloseActivities')?.checked===true);
       if(error?.isConnected)error.textContent=c.snapshot().error||c.snapshot().message;
       if(button.isConnected)button.disabled=c.snapshot().data?.installing===true;
     }

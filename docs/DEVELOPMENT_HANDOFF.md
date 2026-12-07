@@ -1,3 +1,7 @@
+## Optional activity cleanup for a restart (#362)
+
+The confirmation can close Toolkit's own Terminal and idle file connections and stop eligible diagnostics only when explicitly selected. The same guarded engine policy handles switching modes and installing an exact staged update. Hard blockers are checked before stopping work; in-flight transfers, Explorer operations, local writes, capture export, detached windows and editor data remain protected. No stored opt-in or changed ordinary Quit path. Follow the linked pull request for exact checks and ship only after the current Stable release work clears.
+
 ## Takeover brief: batch the remaining Native parity fixes (#355)
 
 The full 1.21.150 release combines Native Editor **Save copy** (#342, PR #356) with the terminal-focus parity fix and shared-settings regression coverage (#327, PR #357). Save copy writes the current snapshot without replacing the open document or clearing its unsaved state. Terminal-focused Ctrl+Shift+P now sends the same input as Classic; the palette remains available when focus is outside the terminal.

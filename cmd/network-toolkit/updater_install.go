@@ -174,7 +174,7 @@ func updateRestartArgs(args []string) []string {
 	}
 	return out
 }
-func startUpdateInstaller(s *stagedUpdate) error {
+func startUpdateInstaller(s *stagedUpdate, beforeLaunch func() error) error {
 	if !updateInstallSupported() {
 		return errors.New("Installing updates is supported on Windows only.")
 	}
@@ -232,6 +232,15 @@ func startUpdateInstaller(s *stagedUpdate) error {
 	if e = updateWriteExclusive(filepath.Join(s.dir, "plan.json"), encoded, 0600); e != nil {
 		os.Remove(helper)
 		return e
+	}
+	// Stop work only after the exact staged files and install plan have been
+	// checked. A rejected drain removes only the helper files we just made.
+	if beforeLaunch != nil {
+		if e = beforeLaunch(); e != nil {
+			_ = os.Remove(helper)
+			_ = os.Remove(filepath.Join(s.dir, "plan.json"))
+			return e
+		}
 	}
 	cmd := exec.Command(helper, "--apply-update", s.dir)
 	configureUpdateHelperProcess(cmd)

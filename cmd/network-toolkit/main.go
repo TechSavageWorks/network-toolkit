@@ -76,6 +76,7 @@ type application struct {
 	host                         string
 	extraHost                    string
 	primaryShutdownMu            sync.Mutex
+	interfaceRestarting          atomic.Bool
 	uiHost                       string
 	dataPath                     string
 	stateMu                      sync.Mutex
@@ -695,7 +696,8 @@ func newApplicationForRoot(parent context.Context, dataPath, sharedRoot string) 
 func (a *application) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	a.httpGate.RLock()
 	defer a.httpGate.RUnlock()
-	if r.URL.Path == "/api/updates/install" {
+	_, switching := r.URL.Query()["interface"]
+	if r.Method == http.MethodPost && (r.URL.Path == "/api/updates/install" || (r.URL.Path == "/api/shutdown" && switching)) {
 		a.updater.requestGate.Lock()
 		defer a.updater.requestGate.Unlock()
 	} else {
@@ -707,6 +709,10 @@ func (a *application) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	a.updater.mu.Unlock()
 	if updating {
 		jsonError(w, http.StatusServiceUnavailable, "The application is restarting to install an update.")
+		return
+	}
+	if a.interfaceRestarting.Load() && r.Method != http.MethodGet && r.Method != http.MethodHead {
+		jsonError(w, http.StatusServiceUnavailable, "Network Toolkit is restarting in the selected interface.")
 		return
 	}
 	if a.updateFinalizing.Load() && r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -982,7 +988,32 @@ func (a *application) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				jsonError(w, http.StatusBadRequest, "Choose Native or Classic.")
 				return
 			}
-			if err := a.startInterfaceRestart(modes[0]); err != nil {
+			err := r.Context().Err()
+			var options struct {
+				CloseActivities bool `json:"closeActivities"`
+			}
+			if err == nil && r.Body != nil && r.ContentLength != 0 {
+				if parseErr := decodeBody(w, r, 4096, &options); parseErr != nil {
+					if a.editorViews != nil {
+						_ = a.editorViews.cancelHomeClose()
+					}
+					jsonError(w, http.StatusBadRequest, parseErr.Error())
+					return
+				}
+			}
+			if err == nil && options.CloseActivities {
+				err = a.checkInterfaceRestartHost()
+				if err == nil {
+					err = a.closeActivitiesForRestart(r.Context(), false)
+				}
+			}
+			if err == nil {
+				err = r.Context().Err()
+			}
+			if err == nil {
+				err = a.startInterfaceRestart(modes[0])
+			}
+			if err != nil {
 				if a.editorViews != nil {
 					_ = a.editorViews.cancelHomeClose()
 				}
@@ -995,6 +1026,9 @@ func (a *application) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				jsonError(w, http.StatusConflict, err.Error())
 				return
 			}
+		}
+		if switching {
+			a.interfaceRestarting.Store(true)
 		}
 		// Stop accepting window activations before acknowledging shutdown.
 		// The short response grace must not make a closing host look reusable.

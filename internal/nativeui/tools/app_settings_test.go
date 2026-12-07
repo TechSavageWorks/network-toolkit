@@ -188,7 +188,11 @@ func TestNativeInterfaceSwitchConfirmsBeforeRequestingRestart(t *testing.T) {
 	h.shell.Show("overview")
 	h.pump(func() bool { h.painted(); return lastCtx != nil && e.app.State.Loaded() })
 	var requested []string
-	h.shell.OnInterfaceRestart = func(mode string) { requested = append(requested, mode) }
+	var closeRequested []bool
+	h.shell.OnInterfaceRestart = func(mode string, closeActivities bool) {
+		requested = append(requested, mode)
+		closeRequested = append(closeRequested, closeActivities)
+	}
 	e.openAppSettings("general")
 	t.Cleanup(func() {
 		if openSettings != nil {
@@ -222,9 +226,22 @@ func TestNativeInterfaceSwitchConfirmsBeforeRequestingRestart(t *testing.T) {
 		t.Fatal("Cancel changed the interface or launched the app")
 	}
 	field.OnChange("classic")
-	dialog().Foot[1].(*ui.Button).OnClick()
+	d := dialog()
+	var checkbox *ui.Checkbox
+	ui.Walk(d, func(w ui.Widget) bool {
+		if c, ok := w.(*ui.Checkbox); ok && strings.Contains(c.Text, "Close connections") {
+			checkbox = c
+			return false
+		}
+		return true
+	})
+	if checkbox == nil || checkbox.Checked {
+		t.Fatal("closing activities must be unchecked for each restart")
+	}
+	checkbox.Checked = true
+	d.Foot[1].(*ui.Button).OnClick()
 	h.pump(func() bool { return len(requested) == 1 })
-	if requested[0] != "classic" {
-		t.Fatalf("restart chose %q", requested[0])
+	if requested[0] != "classic" || len(closeRequested) != 1 || !closeRequested[0] {
+		t.Fatalf("restart chose %q and close options %v", requested[0], closeRequested)
 	}
 }
