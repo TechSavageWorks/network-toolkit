@@ -4,12 +4,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"reflect"
 	"testing"
 )
 
 type vectors struct {
-	Lines   []string `json:"lines"`
-	Configs []struct {
+	Lines    []string                     `json:"lines"`
+	Palettes map[string]map[string]string `json:"palettes"`
+	Configs  []struct {
 		Name     string          `json:"name"`
 		Language string          `json:"language"`
 		Rules    map[string]bool `json:"rules"`
@@ -34,6 +36,9 @@ func TestMatchesThePage(t *testing.T) {
 	var v vectors
 	if err := json.Unmarshal(data, &v); err != nil {
 		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(Palettes, v.Palettes) {
+		t.Errorf("Universal palettes differ from the page: got %v, want %v", Palettes, v.Palettes)
 	}
 	for _, c := range v.Convert {
 		got, caseless := Convert(c[0].(string))
@@ -70,5 +75,19 @@ func TestMatchesThePage(t *testing.T) {
 	}
 	if failures > 0 {
 		t.Errorf("%d differences", failures)
+	}
+}
+
+func TestPaletteKeepsCustomColors(t *testing.T) {
+	for _, light := range []bool{false, true} {
+		custom := map[string]string{}
+		for _, kind := range Kinds {
+			custom[kind[0]] = "#12AB34"
+		}
+		for kind, color := range Palette(light, custom) {
+			if color != "#12ab34" {
+				t.Errorf("light=%v %s custom color changed to %s", light, kind, color)
+			}
+		}
 	}
 }

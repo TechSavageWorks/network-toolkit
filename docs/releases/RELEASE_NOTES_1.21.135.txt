@@ -1,0 +1,12 @@
+Network Toolkit 1.21.135
+
+## What's New
+
+- The native window remembers its size, position and maximized state after a restart or update.
+- Main, separate Terminal and Text Editor programs, and detached windows keep their placement in their own workspace.
+
+## Additional Details
+
+- Saved placement uses the same settings file as Classic and is fitted to an available monitor when the display arrangement changes.
+- Moving, resizing, maximizing, restoring and closing the window save the current placement.
+- Regression checks exercise a real Windows window and persistence through the shared placement file.
