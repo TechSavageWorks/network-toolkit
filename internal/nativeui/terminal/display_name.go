@@ -268,6 +268,9 @@ type displayProfile struct {
 	ID string
 	Name string
 	NameExplicit *bool
+	NameRevision uint64
+	NamePending bool `json:"_namePending"`
+	NameNew bool `json:"_nameNew"`
 	LabelSource string
 	Type, Host, Username, SerialPort string
 	Port int
@@ -319,6 +322,15 @@ func manualDisplayName(value string, explicit *bool, source string, info Session
 	return name
 }
 
+// An acknowledged rename can arrive on the session feed before the shared
+// settings refresh. Match Classic's revision rule without rewriting settings.
+func (p displayProfile) manualFor(info SessionInfo) string {
+	if !p.NameNew && !p.NamePending && info.NameRevision > p.NameRevision {
+		return manualDisplayName(info.ManualName, &info.NameExplicit, info.LabelSource, info)
+	}
+	return manualDisplayName(p.Name, p.NameExplicit, p.LabelSource, p.info())
+}
+
 func (w *Workspace) sessionLabels(s *session) (string, string) {
 	info := s.info
 	key, ok := promptDisplay(info, "").key()
@@ -344,7 +356,7 @@ func (w *Workspace) sessionLabels(s *session) (string, string) {
 	}
 	name := ""
 	if profile != nil {
-		name = manualDisplayName(profile.Name, profile.NameExplicit, profile.LabelSource, profile.info())
+		name = profile.manualFor(info)
 	} else if info.ProfileID == "" || w.detached() || info.LabelSource == "manual" {
 		label := info.ManualName
 		if label == "" {
@@ -359,7 +371,7 @@ func (w *Workspace) sessionLabels(s *session) (string, string) {
 	if name == "" && profile == nil && info.ProfileID == "" {
 		for _, p := range w.displayRecent.read(w.store().Raw("terminalRecent")) {
 			if k, valid := promptDisplay(p.info(), "").key(); valid && k == key {
-				name = manualDisplayName(p.Name, p.NameExplicit, p.LabelSource, p.info())
+				name = p.manualFor(info)
 				break
 			}
 		}

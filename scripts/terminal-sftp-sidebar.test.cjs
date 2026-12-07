@@ -64,16 +64,28 @@ test('unsupported SSH or non-SSH sessions never expose SFTP browser tools',async
  h.entry.info.type='telnet';assert.equal(h.api.sync(h.entry),false);assert.equal(h.api.available(h.entry),false);
  h.entry.info.type='ssh';h.entry.info.state='closed';assert.equal(h.api.available(h.entry),false);
 });
+test('the SFTP tab shows from the start only for servers known to offer SFTP or that offered it',async()=>{
+ const h=harness();h.entry.info.sftpLikely=false;
+ h.api.sync(h.entry);assert.equal(h.api.offered(h.entry),false,'a switch is not offered a tab');assert.equal(h.calls.length,0,'nothing is checked on connect');
+ h.entry.info.sftpLikely=true;assert.equal(h.api.offered(h.entry),true,'an OpenSSH-like server is');
+ // Browse SFTP on an unknown server checks once and opens the tab when it works.
+ const unknown={info:{...h.entry.info,id:'ssh-two',host:'192.0.2.30',sftpLikely:false}};h.selected(unknown);
+ const opened=[];h.root.NetworkToolkitSessionSidebar.activateTab=tab=>opened.push(tab);
+ h.api.sync(unknown);h.api.check(unknown);await settle();
+ assert.equal(h.calls.filter(x=>x[2]?.action==='probe').length,1);assert.deepEqual(opened,['files']);assert.equal(h.api.offered(unknown),true);
+ // Another session to that device shows the tab from the start.
+ const again={info:{...unknown.info,id:'ssh-three'}};h.selected(again);h.api.sync(again);assert.equal(h.api.offered(again),true);
+});
 test('a device that answers it has no SFTP loses its SFTP tab and is not asked again',async()=>{
- const h=harness({noSftp:true}),panel=h.document.getElementById('terminalSidebarSFTP');
- h.api.sync(h.entry);assert.equal(h.api.offered(h.entry),true,'not checked yet: the tab is offered');
+ const h=harness({noSftp:true}),panel=h.document.getElementById('terminalSidebarSFTP');h.entry.info.sftpLikely=true;
+ h.api.sync(h.entry);assert.equal(h.api.offered(h.entry),true);
  h.api.render(panel,h.entry);await settle();
- assert(panel.textContent.includes('does not offer SFTP'));
- assert.equal(h.api.available(h.entry),true);assert.equal(h.api.offered(h.entry),false);
- // Another session to the same device starts without SFTP and opens no channel.
+ assert.equal(h.api.offered(h.entry),false);assert.equal(h.api.refused(h.entry),true);
+ assert(h.notes.some(n=>Array.isArray(n)&&String(n[0]).includes('does not offer SFTP')),'the user is told why the tab went away');
+ // Another session to the same device starts without SFTP and opens no channel, even through Browse SFTP.
  const again={info:{...h.entry.info,id:'ssh-two'}};h.selected(again);
- assert.equal(h.api.sync(again),true);assert.equal(h.api.offered(again),false);
- h.api.render(panel,again);await settle();
+ assert.equal(h.api.sync(again),true);assert.equal(h.api.offered(again),false);assert.equal(h.api.refused(again),true);
+ h.api.check(again);await settle();
  assert.equal(h.calls.filter(x=>x[2]?.action==='probe').length,1);
  // Another device is still asked; a failed check (not an answer) is not remembered.
  const other={info:{...h.entry.info,id:'ssh-three',host:'192.0.2.22'}};h.selected(other);

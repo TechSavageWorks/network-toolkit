@@ -260,7 +260,11 @@ func TestSSHPasswordPTYResizeOutputAndDelayedTrust(t *testing.T) {
 	if err := m.Reply(info.ID, PromptReply{PromptID: pending.Prompt.ID, Action: "save"}); err != nil {
 		t.Fatal(err)
 	}
-	awaitSession(t, m, info.ID, func(s SessionInfo) bool { return s.State == "connected" })
+	connected := awaitSession(t, m, info.ID, func(s SessionInfo) bool { return s.State == "connected" })
+	// The server's identification line is reported; Go's own is no SFTP server.
+	if connected.SSHServer != "SSH-2.0-Go" || connected.SFTPLikely {
+		t.Fatalf("server %q, SFTP likely %v", connected.SSHServer, connected.SFTPLikely)
+	}
 	select {
 	case dimensions := <-f.pty:
 		if dimensions != [2]int{80, 24} {

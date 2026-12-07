@@ -111,6 +111,12 @@ func TestNativeDisplayNamesAcrossProfilesAndSnapshots(t *testing.T) {
 	nameIs("Rack recent")
 	set("terminalProfiles", `[{"id":"p","type":"ssh","host":"192.0.2.28","port":22,"username":"netops","name":"Rack saved","nameExplicit":true}]`)
 	nameIs("Rack saved")
+	info.NameRevision, info.ManualName, info.NameExplicit, info.LabelSource = 2, "Renamed in this window", true, "manual"
+	w.upsert(info)
+	nameIs("Renamed in this window")
+	info.NameRevision, info.ManualName, info.NameExplicit, info.LabelSource = 3, "", false, "default"
+	w.upsert(info)
+	nameIs("LEARNED-1")
 	info.ProfileID = "p"
 	w.upsert(info)
 	set("terminalProfiles", `[{"id":"p","type":"ssh","host":"192.0.2.28","port":22,"username":"netops","name":"192.0.2.28","nameExplicit":false}]`)
