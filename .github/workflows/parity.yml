@@ -13,9 +13,18 @@ on:
       - .github/workflows/parity.yml
       - scripts/parity-shots.browser.cjs
       - scripts/app-interaction.browser.cjs
+      - internal/nativeui/terminal/copy.go
+      - internal/nativeui/terminal/copy_test.go
+      - web/assets/terminal-copy.css
+      - web/assets/terminal-copy.js
       - internal/nativeui/terminal/context_menu.go
       - internal/nativeui/terminal/context_menu_test.go
+      - internal/nativeui/terminal/consolebar_test.go
+      - internal/nativeui/terminal/widgets.go
       - internal/nativeui/tools/parity_test.go
+      - internal/nativeui/tools/discover.go
+      - internal/nativeui/tools/datalist.go
+      - scripts/discovery-filter.browser.cjs
       - internal/nativeui/win32/textwidth_windows_test.go
       - scripts/parity-text-widths.browser.cjs
 
@@ -52,12 +61,23 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/parity/native"
           NTK_PARITY="$RUNNER_TEMP/parity/native" go test -mod=vendor ./internal/nativeui/tools -run '^TestParityScreens$' -count=1 -timeout=20m
-          NTK_PREVIEW="$RUNNER_TEMP/parity/native" go test -mod=vendor ./internal/nativeui/terminal -run '^TestContextMenuInSplitAndDetachedWindows$' -count=1
+          NTK_PREVIEW="$RUNNER_TEMP/parity/native" go test -mod=vendor ./internal/nativeui/terminal -run '^(TestContextMenuInSplitAndDetachedWindows|TestEmptyConsoleSessionControls)$' -count=1
       - name: Install Playwright
         shell: bash
         run: |
           npm install --prefix "$RUNNER_TEMP/ntk-parity" --no-audit --no-fund playwright@1.62.1
           node "$RUNNER_TEMP/ntk-parity/node_modules/playwright/cli.js" install chromium
+      - name: Check Discovery in a compact Windows results pane
+        shell: bash
+        env:
+          GOTOOLCHAIN: local
+        run: go test -mod=vendor ./internal/nativeui/tools -run '^TestDiscoveryHorizontalBarStaysVisibleAndKeepsCurrentRows$' -count=1
+      - name: Check Classic Discovery filters and viewport
+        shell: bash
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-parity/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/parity/discovery
+        run: node scripts/discovery-filter.browser.cjs
       - name: Measure the same text in Chromium
         continue-on-error: true
         shell: bash

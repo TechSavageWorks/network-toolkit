@@ -59,6 +59,34 @@ type remoteReceipt struct {
 	Error     string `json:"error,omitempty"`
 }
 
+// The engine may accept the HTTP exchange after the request's grant has
+// expired. Only an acknowledgement that found the request confirms the tab.
+func acknowledgeRemoteEdit(ctx context.Context, client *engine.Client, receipt remoteReceipt) bool {
+	var accepted struct{ OK, Found bool }
+	return client.Post(ctx, "/api/window-send/ack", receipt, &accepted) == nil && accepted.OK && accepted.Found
+}
+
+func (e *Editor) finishRemoteEdit(d *Document, accepted bool) {
+	if e.docByUID(d.UID) != d {
+		return
+	}
+	d.frozen = false
+	if !accepted {
+		// This is only the newly received tab, frozen before it could be
+		// edited. Never discard a pre-existing or changed document.
+		if !d.Dirty() && !d.Busy() {
+			e.drop(d)
+		}
+		e.setMessage("The remote edit request could not be confirmed. Choose Edit again.", true)
+	}
+	e.refresh()
+}
+
+type remoteEditDelivery struct {
+	receipt remoteReceipt
+	finish  func(bool) // window thread only
+}
+
 // StartRemoteEdits runs for the lifetime of a Native main window. All editor
 // operations run on its window thread. The worker handles only loopback I/O.
 func StartRemoteEdits(ctx context.Context, sh *app.Shell, modal func() bool) {
@@ -95,36 +123,48 @@ func StartRemoteEdits(ctx context.Context, sh *app.Shell, modal func() bool) {
 				continue
 			}
 			request := *inbox.Request
-			result := make(chan remoteReceipt, 1)
+			result := make(chan remoteEditDelivery, 1)
 			sh.Post(func() {
 				reply := remoteReceipt{RequestID: request.RequestID}
 				if ctx.Err() != nil || modal != nil && modal() {
 					reply.Error = "Finish the open dialog in the main window, then choose Edit again."
-					result <- reply
+					result <- remoteEditDelivery{receipt: reply}
 					return
 				}
 				e := editorOf(sh)
 				if e == nil || e.closing || e.dialogOpen() || request.Session == "" || request.Path == "" {
 					reply.Error = "The main Text Editor cannot receive the file right now."
-					result <- reply
+					result <- remoteEditDelivery{receipt: reply}
 					return
 				}
-				file := boundFile{id: "terminal:"+request.Session+":"+request.Path, path: request.Path, source: "SSH terminal", kind: "terminal", sessionID: request.Session}
+				file := boundFile{id: "terminal:" + request.Session + ":" + request.Path, path: request.Path, source: "SSH terminal", kind: "terminal", sessionID: request.Session}
 				e.openBoundFor(file, func(d *Document, err error) {
 					if err != nil {
 						message := []rune(err.Error())
 						reply.Error = string(message[:min(len(message), 280)])
-					} else {
-						reply.OK, reply.Outcome, reply.Document = true, "opened", d.UID
+						result <- remoteEditDelivery{receipt: reply}
+						return
 					}
-					result <- reply
+					// Don't accept edits until the main window owns a confirmed
+					// grant. Freeze on the UI thread before this callback returns.
+					d.frozen = true
+					e.refresh()
+					reply.OK, reply.Outcome, reply.Document = true, "opened", d.UID
+					result <- remoteEditDelivery{receipt: reply, finish: func(accepted bool) {
+						e.finishRemoteEdit(d, accepted)
+					}}
 				})
 			})
 			select {
 			case <-ctx.Done():
 				return
-			case receipt := <-result:
-				_ = sh.Engine.Post(ctx, "/api/window-send/ack", receipt, nil)
+			case delivery := <-result:
+				ackCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+				accepted := acknowledgeRemoteEdit(ackCtx, sh.Engine, delivery.receipt)
+				cancel()
+				if delivery.finish != nil {
+					sh.Post(func() { delivery.finish(accepted) })
+				}
 			}
 		}
 	}()

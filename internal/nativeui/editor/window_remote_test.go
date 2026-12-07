@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -65,7 +66,7 @@ func TestNativeDetachedEditAcknowledgesLoadedTabAndPreservesUnsavedDuplicate(t *
 	if err := os.WriteFile(path, []byte("before"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	file := boundFile{id: "terminal:s1:"+path, path: path, kind: "terminal", sessionID: "s1"}
+	file := boundFile{id: "terminal:s1:" + path, path: path, kind: "terminal", sessionID: "s1"}
 	var received *Document
 	e.openBoundFor(file, func(d *Document, err error) {
 		if err != nil || d == nil || d.Loading || d.Lease == 0 || d.UID == "" {
@@ -121,5 +122,60 @@ func TestNativeDetachedEditAcknowledgesLoadedTabAndPreservesUnsavedDuplicate(t *
 	backend.mu.Unlock()
 	if kept || !e.dialogOpen() || len(e.docs) != 1 || e.active != received || !received.Dirty() || backend.engineText(received.UID) != "edited before" {
 		t.Fatal("refusal kept an unacknowledged lease or disturbed the modal or unsaved tab")
+	}
+}
+
+func TestRemoteEditAckRejectsExpiredTabWithoutTouchingExistingEdits(t *testing.T) {
+	for _, found := range []bool{false, true} {
+		t.Run(map[bool]string{false: "expired", true: "accepted"}[found], func(t *testing.T) {
+			e, _, l, backend, _ := newTestEditor(t, ui.Dark)
+			makeFile := func(name string) string {
+				p := filepath.Join(t.TempDir(), name)
+				if err := os.WriteFile(p, []byte("fixture"), 0600); err != nil {
+					t.Fatal(err)
+				}
+				return p
+			}
+			open := func(p string) *Document {
+				var got *Document
+				e.openBoundFor(boundFile{id: p, path: p, kind: "terminal", sessionID: "s1"}, func(d *Document, err error) {
+					if err != nil {
+						t.Fatal(err)
+					}
+					got = d
+				})
+				l.pump(t, func() bool { return got != nil && !got.Busy() })
+				return got
+			}
+			existing := open(makeFile("unsaved.cfg"))
+			if _, err := existing.Replace(Pos{}, Pos{}, "keep "); err != nil {
+				t.Fatal(err)
+			}
+			l.pump(t, func() bool { return !existing.Busy() })
+			received := open(makeFile("remote.cfg"))
+			received.frozen = true
+			if _, err := received.Replace(Pos{}, Pos{}, "must not edit"); err == nil {
+				t.Fatal("a tab without a confirmed grant accepted edits")
+			}
+			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var payload remoteReceipt
+				if r.Method != "POST" || r.URL.Path != "/api/window-send/ack" ||
+					json.NewDecoder(r.Body).Decode(&payload) != nil || payload.Document != received.UID || !payload.OK {
+					t.Error("incorrect acknowledgement")
+				}
+				_ = json.NewEncoder(w).Encode(map[string]bool{"ok": true, "found": found})
+			}))
+			defer s.Close()
+			ok := acknowledgeRemoteEdit(context.Background(), engine.New(s.URL, "fixture"), remoteReceipt{
+				RequestID: "request-1", Document: received.UID, OK: true, Outcome: "opened",
+			})
+			e.finishRemoteEdit(received, ok)
+			if ok != found || (e.docByUID(received.UID) == received) != found || received.frozen {
+				t.Fatal("the tab's lifetime did not follow its acknowledgement")
+			}
+			if e.docByUID(existing.UID) != existing || !existing.Dirty() || backend.engineText(existing.UID) != "keep fixture" {
+				t.Fatal("an unrelated open tab or its unsaved changes were changed")
+			}
+		})
 	}
 }

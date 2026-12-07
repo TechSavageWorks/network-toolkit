@@ -165,7 +165,9 @@ var (
 	mac3 = mki(`^(?:[0-9a-f]{4}\.){2}[0-9a-f]{4}$`)
 )
 
-func isMAC(value string) bool { return mac1.tests(value) || mac2.tests(value) || mac3.tests(value) }
+func isMAC(value string) bool {
+	return mac1.tests(value) || mac2.tests(value) || mac3.tests(value) || shortCopyMAC.MatchString(value)
+}
 
 var (
 	iface1 = mki(`^(?:(?:en|wl|ww)(?:o\d+(?:n\d+)?|s\d+(?:f\d+)?(?:d\d+)?|p\d+s\d+(?:f\d+)?(?:d\d+)?|x[0-9a-f]{12})|(?:eth|wlan|wwan|tun|tap|wg|utun|bond|br|virbr|docker|vnet|vmnet|vxlan)\d+|veth[0-9a-f]{4,16})(?:\.\d{1,4})?$`)
