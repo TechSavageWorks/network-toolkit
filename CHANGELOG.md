@@ -1,3 +1,7 @@
+## 1.21.144 Beta 1 - Empty Editor and custom text colors
+
+- Native Text Editor keeps the New document strip, split view and Find available before any document opens. More > Text colors exposes the same seven color choices as Classic, with a scrollable panel on short windows.
+
 ## 1.21.143 Beta 1 - Text Editor on small windows
 
 - In narrow Native Text Editor windows, Docs, Connect and Files open over the document like Classic. Widen the window to get your previous sidebar layout back.
