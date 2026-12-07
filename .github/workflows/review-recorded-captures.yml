@@ -9,10 +9,19 @@ jobs:
   review:
     runs-on: ubuntu-latest
     steps:
+      - name: Wait for the Windows capture artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in {1..50}; do
+            status=$(gh api repos/TechSavageWorks/network-toolkit/actions/runs/47750471186 --jq .status)
+            if [[ "$status" == completed ]]; then break; fi
+            sleep 15
+          done
       - uses: actions/download-artifact@v8
         with:
           name: parity-screens
-          run-id: 47746946727
+          run-id: 47750471186
           github-token: ${{ github.token }}
           path: snapshot
       - name: Extract editor, terminal and settings capture pairs
