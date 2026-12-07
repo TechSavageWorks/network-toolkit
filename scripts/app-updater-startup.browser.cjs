@@ -93,6 +93,16 @@ const pause=()=>{let resolve;const promise=new Promise(r=>resolve=r);return {pro
       await h.settings();assert.match(await h.page.locator('[data-app-update-schedule]').innerText(),/Last automatic attempt.*Update available: 1.17.62.*Next automatic check/s);
       await h.page.evaluate(()=>closeModal());assert.match(await h.notice(),/1.17.62 is available/);
     });
+    await scenario('Classic footer mode switch opens restart confirmation directly',{},async h=>{
+      await h.page.locator('#interfaceModeButton').click();
+      await h.page.getByRole('button',{name:'Restart in Native',exact:true}).waitFor();
+      await h.page.getByRole('button',{name:'Cancel',exact:true}).click();
+      assert.equal(h.requests.includes('/api/shutdown'),false);
+      await h.page.locator('#interfaceModeButton').waitFor({state:'visible'});
+      assert.equal(await h.page.locator('#appUpdateSettings').isVisible(),false);
+      const footer=await h.page.locator('.app-utility-actions').boundingBox(),button=await h.page.locator('#interfaceModeButton').boundingBox();
+      assert.ok(button.x>=footer.x&&button.x+button.width<=footer.x+footer.width+1,'switch belongs inside the sidebar footer');
+    });
     await scenario('filename warning opens the Updates section without installing',{release:{...available,executable:{warning:'Fixture filename recovery is needed.'}}},async h=>{
       await h.advance(100);
       const action=h.page.getByRole('button',{name:'Open Updates',exact:true});
