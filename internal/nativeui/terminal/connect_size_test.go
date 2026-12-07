@@ -209,7 +209,13 @@ func TestReconnectInvalidatesAlreadyPostedResize(t *testing.T) {
 	s.info.State = "closed"
 	u.Resize(ui.Size{W: 1600, H: 1000})
 	u.Layout()
-	cols, rows := s.view.Emu.Size()
+	// The disconnected pane shows the welcome screen; the retained, hidden
+	// console need not resize until reconnect computes the new transport grid.
+	grid, ok := w.prospectivePaneSize(0, s.cfg, s)
+	if !ok {
+		t.Fatal("no prospective pane grid")
+	}
+	cols, rows := grid[0], grid[1]
 	w.reconnect(s)
 	select {
 	case finished := <-queue:

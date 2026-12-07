@@ -184,7 +184,7 @@ func (w *Workspace) consoleMenuItems(s *session, row, value copySnapshot) []ui.M
 			}
 			w.shell.Toast(msg, "")
 		}, !connected},
-		"reconnect":  {func() { w.reconnect(s) }, !w.canMutate(s) || s.busy || live(s.info.State)},
+		"reconnect":  {func() { w.reconnect(s) }, !w.canReconnect(s)},
 		"disconnect": {func() { w.disconnect(s) }, !liveNow},
 		"move":       {w.moveWindow, w.detach == nil || w.detach.Disabled},
 	}
