@@ -325,7 +325,7 @@ func (p *pane) sync() {
 	o := []ui.Option{{Value: "", Text: "Choose a session"}}
 	for _, id := range w.order {
 		s := w.sessions[id]
-		name, _ := tabLabels(s.info)
+		name, _ := w.sessionLabels(s)
 		o = append(o, ui.Option{Value: id, Text: name + " · " + StatusLabel(s.info.State)})
 	}
 	p.pick.Options, p.pick.Value = o, w.panes[p.index]

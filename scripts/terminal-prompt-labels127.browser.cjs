@@ -29,7 +29,20 @@ const fixtureLabelPolicy=(()=>{const scope={window:{}};vm.runInNewContext(fs.rea
   }}
   return namesReply();
  }
- await page.route('http://toolkit.local/**',async route=>{const r=route.request(),u=new URL(r.url()),p=u.pathname;let data={};if(p.startsWith('/api/')){if(p==='/api/status')data={version,os:'windows',arch:'amd64'};if(p==='/api/state'){if(r.method()==='GET')data=saved;else data=putState(r.postDataJSON());}if(p.endsWith('/rename')&&r.method()==='POST'){const session=sessions.find(s=>p==='/api/terminals/'+s.id+'/rename');assert(session);const request=r.postDataJSON();assert(request.label||request.clear===true,'empty name requires explicit clear');renameServer(session,request.label,request.clear===true);data={session};}if(p==='/api/jobs')data=[];if(p==='/api/terminals')data={sessions};if(p==='/api/terminal-views')data={available:true,views:[],owners:{}};if(p==='/api/terminal-automation/targets')data={targets:sessions.map(s=>({...s,generation:1}))};if(p==='/api/terminal-automation/runs')data={runs:[]};if(p==='/api/terminal-automation/library')data={macros:[],bindings:[],revision:'synthetic'};if(p.includes('/events')){await new Promise(r=>setTimeout(r,80));if(staleEvents.length){data={sessions:staleEvents.shift(),events:[],next:0};staleDeliveries++;}else{if(holdLatest)await new Promise(resolve=>heldFeeds.push(resolve));data={sessions,events:[],next:0};}}return route.fulfill({contentType:'application/json',body:JSON.stringify(data)});}try{const file=path.join(root,'web',p==='/'?'index.html':p);let content=fs.readFileSync(fs.existsSync(file)?file:path.join(root,p));if(p==='/')content=content.toString().replaceAll('__SESSION_TOKEN__','synthetic-labels').replaceAll('__WINDOW_MODE__','main').replaceAll('__TERMINAL_VIEW__','null');return route.fulfill({body:content,contentType:p==='/'?'text/html':p.endsWith('.js')?'application/javascript':p.endsWith('.css')?'text/css':p.endsWith('.svg')?'image/svg+xml':'application/octet-stream'});}catch{return route.fulfill({status:404,body:''});}});
+ async function fixtureRoute(route, transfer) {const r=route.request(),u=new URL(r.url()),p=u.pathname;let data={};if(transfer && p.startsWith('/api/')){
+   const view=transfer.view;
+   const owners=Object.fromEntries(view.sessionIds.map(id=>[id,{viewId:view.id,revision:view.revision,ready:true}]));
+   if(p==='/api/status')data={version,os:'windows',arch:'amd64'};
+   if(p==='/api/state')data=r.method()==='GET'?transfer.prefs:{ok:true};
+   if(p==='/api/terminal-views/current')data=transfer;
+   if(p==='/api/terminal-views/current/ready')data={view};
+   if(p==='/api/terminal-views')data={available:true,views:[view],owners};
+   if(p==='/api/terminals')data={sessions:transfer.sessions};
+   if(p.includes('/events')){await new Promise(resolve=>setTimeout(resolve,80));data={sessions:transfer.sessions,events:[],next:0};}
+   return route.fulfill({contentType:'application/json',body:JSON.stringify(data)});
+ }
+ if(p.startsWith('/api/')){if(p==='/api/status')data={version,os:'windows',arch:'amd64'};if(p==='/api/state'){if(r.method()==='GET')data=saved;else data=putState(r.postDataJSON());}if(p.endsWith('/rename')&&r.method()==='POST'){const session=sessions.find(s=>p==='/api/terminals/'+s.id+'/rename');assert(session);const request=r.postDataJSON();assert(request.label||request.clear===true,'empty name requires explicit clear');renameServer(session,request.label,request.clear===true);data={session};}if(p==='/api/jobs')data=[];if(p==='/api/terminals')data={sessions};if(p==='/api/terminal-views')data={available:true,views:[],owners:{}};if(p==='/api/terminal-automation/targets')data={targets:sessions.map(s=>({...s,generation:1}))};if(p==='/api/terminal-automation/runs')data={runs:[]};if(p==='/api/terminal-automation/library')data={macros:[],bindings:[],revision:'synthetic'};if(p.includes('/events')){await new Promise(r=>setTimeout(r,80));if(staleEvents.length){data={sessions:staleEvents.shift(),events:[],next:0};staleDeliveries++;}else{if(holdLatest)await new Promise(resolve=>heldFeeds.push(resolve));data={sessions,events:[],next:0};}}return route.fulfill({contentType:'application/json',body:JSON.stringify(data)});}try{const file=path.join(root,'web',p==='/'?'index.html':p);let content=fs.readFileSync(fs.existsSync(file)?file:path.join(root,p));if(p==='/')content=content.toString().replaceAll('__SESSION_TOKEN__','synthetic-labels').replaceAll('__WINDOW_MODE__',transfer?'detached':'main').replaceAll('__TERMINAL_VIEW__',JSON.stringify(transfer?.view||null));return route.fulfill({body:content,contentType:p==='/'?'text/html':p.endsWith('.js')?'application/javascript':p.endsWith('.css')?'text/css':p.endsWith('.svg')?'image/svg+xml':'application/octet-stream'});}catch{return route.fulfill({status:404,body:''});}}
+ await page.route('http://toolkit.local/**',route=>fixtureRoute(route));
  try{
  await page.goto('http://toolkit.local/');await page.waitForFunction(()=>window.__networkToolkitStartupState===1&&online);await page.evaluate(()=>navigate('terminal'));await page.waitForFunction(()=>terminalSessions.get('synthetic-label-one')?.xterm);
  // Force an unrelated startup save/ack before output learns a prompt; timing must
@@ -44,6 +57,33 @@ const fixtureLabelPolicy=(()=>{const scope={window:{}};vm.runInNewContext(fs.rea
  assert.equal(await page.locator('[data-terminal-tab="synthetic-label-two"] .terminal-device-label').innerText(),'7300\n192.0.2.6');
  assert.equal(await page.locator('[data-terminal-tab="synthetic-label-three"] .terminal-device-label').innerText(),'LAB-PRINTER\n192.0.2.7');
  assert.equal(await page.locator('[data-terminal-tab="synthetic-label-four"] .terminal-device-label').innerText(),'192.0.2.8');
+ // Render the same labels that the native paint fixture checks at this viewport.
+ const expected=['Custom West\n192.0.2.5','7300\n192.0.2.6','LAB-PRINTER\n192.0.2.7','192.0.2.8'];
+ async function checkPaint(target,mode,theme){
+  await target.evaluate(t=>setTheme(t),theme);
+  for(let i=0;i<sessions.length;i++){
+   const tab=target.locator('[data-terminal-tab="'+sessions[i].id+'"]');
+   assert.equal(await tab.locator('.terminal-device-label').innerText(),expected[i],mode+' '+theme);
+   const width=await tab.evaluate(el=>el.getBoundingClientRect().width);
+   assert(width>=200&&width<=255,'Classic terminal tab outside its width range: '+width);
+  }
+  if(out)await target.screenshot({path:path.join(out,'terminal-prompt-labels-'+mode+'-'+theme+'.png')});
+ }
+ for(const mode of ['single','columns']){
+  await page.evaluate(layout=>setTerminalLayout(layout),mode);
+  for(const theme of ['dark','light'])await checkPaint(page,mode,theme);
+ }
+ const workspace=await page.evaluate(()=>captureTerminalWorkspace([...terminalSessions.values()]));
+ const view={id:'synthetic-label-workspace',workspace:true,sessionIds:sessions.map(s=>s.id),revision:1,state:'open'};
+ const transfer={view,sessions,workspace,prefs:JSON.parse(JSON.stringify(saved))};
+ const detached=await browser.newPage({viewport:{width:1440,height:950}});
+ try{
+  await detached.route('http://toolkit.local/**',route=>fixtureRoute(route,transfer));
+  await detached.goto('http://toolkit.local/');
+  await detached.waitForFunction(()=>terminalDetachedReady);
+  for(const theme of ['dark','light'])await checkPaint(detached,'detached',theme);
+ }finally{await detached.close();}
+ await page.evaluate(()=>setTerminalLayout('single'));
  for(const width of [1440,820,390])for(const theme of ['dark','light']){await page.setViewportSize({width,height:950});await page.evaluate(theme=>{setTheme(theme);NetworkToolkitSessionSidebar.activateTab('saved',{expand:true});},theme);const row=page.locator('[data-session-kind="saved"][data-session-id="profile-one"]');assert(await row.isVisible(),'Saved row must actually be visible');assert.equal(await row.locator('strong').innerText(),'Custom West');assert.equal(await page.locator('[data-session-id="profile-two"] strong').innerText(),'7300');assert.equal(await page.locator('[data-session-id="profile-three"] strong').innerText(),'LAB-PRINTER');for(const [id,ip] of [['profile-two','192.0.2.6'],['profile-three','192.0.2.7']]){const r=page.locator('[data-session-id="'+id+'"]');assert.equal(await r.locator('.session-library-text small').first().innerText(),ip);assert(await r.evaluate(el=>{const n=el.querySelector('strong'),a=el.querySelector('.session-library-text small');return a.getBoundingClientRect().top>n.getBoundingClientRect().top&&parseFloat(getComputedStyle(a).fontSize)<parseFloat(getComputedStyle(n).fontSize);}),id+' name above smaller IP');}assert.equal(await row.locator('.session-library-text small').first().innerText(),'192.0.2.5');const geometry=await row.evaluate(el=>{const text=el.querySelector('.session-library-text').getBoundingClientRect(),remove=el.querySelector('.session-library-delete').getBoundingClientRect();const name=el.querySelector('strong'),address=el.querySelector('.session-library-text small');return {gap:remove.left-text.right,width:el.getBoundingClientRect().width,vertical:address.getBoundingClientRect().top-name.getBoundingClientRect().top,nameSize:parseFloat(getComputedStyle(name).fontSize),addressSize:parseFloat(getComputedStyle(address).fontSize)};});assert(geometry.width>60&&geometry.gap>=-1&&geometry.vertical>0&&geometry.addressSize<geometry.nameSize,JSON.stringify(geometry));const tabGeometry=await page.locator('[data-terminal-tab="synthetic-label-one"]').evaluate(el=>{const label=el.querySelector('.terminal-device-label'),close=el.parentElement.querySelector('.tab-close');return {gap:close.getBoundingClientRect().left-label.getBoundingClientRect().right,closeWidth:close.getBoundingClientRect().width};});assert(tabGeometry.closeWidth>0&&tabGeometry.gap>=-1,JSON.stringify(tabGeometry));if(out)await page.screenshot({path:path.join(out,`terminal-prompt-labels127-${width}-${theme}.png`),fullPage:true});checks.push({width,theme,...geometry});}
  await page.evaluate(()=>NetworkToolkitSessionSidebar.activateTab('recent',{expand:true}));
  assert.equal(await page.locator('[data-session-id="recent-one"] strong').innerText(),'Custom West');

@@ -150,7 +150,17 @@ func (t *TabStrip) trail() float64 {
 // name + 8, then "⋯" 22, × 22 and 3, between 150 and 255.
 func (t *TabStrip) tabWidth(x *Ctx, it StripTab, active bool) float64 {
 	if t.Terminal {
-		return 200
+		// Classic's protocol badge sets a 200 px minimum. A longer label
+		// or address expands the tab up to the shared tab-strip maximum.
+		w := math.Max(x.Measure(t.nameFont(x, active), it.Name).W, x.Measure(x.Theme.SansFont(10, WeightNormal), it.Sub).W)
+		w += t.lead() + t.trail() + 8 + 6.4
+		for _, badge := range it.Badges {
+			w += math.Ceil(x.Measure(x.Theme.SansFont(9, WeightSemibold), badge).W) + 14
+		}
+		if it.Alert {
+			w += 18
+		}
+		return math.Max(200, math.Min(stripTabMax, math.Ceil(w)))
 	}
 	w := t.lead() + 8 + x.Measure(t.nameFont(x, active), it.Name).W + t.trail()
 	return math.Max(stripTabMin, math.Min(stripTabMax, math.Ceil(w)))
