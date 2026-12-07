@@ -33,6 +33,9 @@ func TestSharedDataBrowser(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// The two Native helper invocations are different processes and engines.
+	// Only the temporary settings files survive the round trip through Classic.
+	nativeAccentCheckpoint(t, root, "choose")
 	env := os.Environ()
 	for _, app := range []struct{ name, workspace, mode string }{{"MAIN", "", "main"}, {"TERMINAL", terminalWorkspaceName, "terminal"}, {"EDITOR", standaloneEditorDirectory, standaloneEditorMode}} {
 		a := sharedTestApp(t, root, app.workspace, app.mode)
@@ -67,6 +70,7 @@ func TestSharedDataBrowser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	nativeAccentCheckpoint(t, root, "reopen")
 	// Every key the three pages keep in their settings is classified as shared
 	// or per-window in the engine table.
 	var report struct {
@@ -126,5 +130,41 @@ func TestSharedDataBrowser(t *testing.T) {
 		if !strings.Contains(string(raw), "activePage") {
 			t.Fatalf("%s lost its own window state: %s", workspace, raw)
 		}
+	}
+}
+
+func nativeAccentCheckpoint(t *testing.T, root, phase string) {
+	t.Helper()
+	a := sharedTestApp(t, root, "", "main")
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/state" {
+			a.ServeHTTP(w, r)
+			return
+		}
+		// The settings page can request diagnostics while painting. Supply
+		// inert fixture data for every route outside the settings under test.
+		if r.Method != http.MethodGet {
+			http.Error(w, "unexpected mutation", http.StatusBadRequest)
+			return
+		}
+		if r.URL.Path == "/api/jobs" {
+			jsonResponse(w, 200, []any{})
+			return
+		}
+		jsonResponse(w, 200, map[string]any{})
+	}))
+	a.host = server.Listener.Addr().String()
+	server.Start()
+	defer server.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "go", "test", "-mod=vendor", "./internal/nativeui/tools", "-run", "^TestSharedAccentNativeWindow$", "-count=1", "-v")
+	cmd.Dir = filepath.Join("..", "..")
+	cmd.Env = append(os.Environ(), "NTK_ACCENT_PHASE="+phase, "NTK_ACCENT_URL="+server.URL, "NTK_ACCENT_TOKEN="+a.token)
+	out, err := cmd.CombinedOutput()
+	t.Log(string(out))
+	if err != nil {
+		t.Fatalf("Native %s: %v", phase, err)
 	}
 }
