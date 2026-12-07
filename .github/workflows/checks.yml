@@ -159,6 +159,10 @@ jobs:
           PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-types130/node_modules/playwright
           TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-types130-results
         run: node scripts/terminal-disconnect133.browser.cjs
+      - name: Verify Classic app shortcuts and device input focus in main, split and detached panes
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-types130/node_modules/playwright
+        run: node scripts/terminal-shortcut-focus.browser.cjs
       - name: Retain type130 responsive browser evidence
         uses: actions/upload-artifact@v7
         if: always()
@@ -192,6 +196,10 @@ jobs:
           GOTOOLCHAIN: local
           NETWORK_TOOLKIT_NATIVE_MAIN_TEST: '1'
         run: go test -mod=vendor ./cmd/network-toolkit -run '^TestNativeMainWindow(Closes)?$|^TestNativeStandaloneEditorCloses$' -count=1 -timeout=8m -v
+      - name: Check Windows replacement waits and opens the chosen interface
+        env:
+          GOTOOLCHAIN: local
+        run: go test -mod=vendor ./cmd/network-toolkit -run '^TestInterfaceRestartWaitingChildUsesChosenRenderer$' -count=1 -timeout=2m -v
       - name: Draw and measure native text (fonts and widths as the Classic page)
         env:
           GOTOOLCHAIN: local

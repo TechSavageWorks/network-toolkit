@@ -1,3 +1,12 @@
+## 1.21.150 - Save an editor copy and match terminal shortcuts
+
+- Native Text Editor restores Save copy under More. It saves the current contents without replacing the open file or clearing unsaved edits.
+- With the terminal focused, Ctrl+Shift+P now sends the same input in Native and Classic.
+
+## 1.21.149 Beta 1 - Restart into the chosen interface
+
+- On Windows, changing between Native and Classic in App settings now offers to restart directly into the selected interface. Cancel leaves the current interface unchanged.
+
 ## 1.21.148 Beta 1 - Reconnect and Windows Explorer transfers
 
 - Native and Classic return to Start a terminal after disconnect. Choose Reconnect or press R in the pane, or choose View output to inspect the previous session.

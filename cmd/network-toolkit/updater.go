@@ -27,7 +27,7 @@ import (
 const updateMaxPackage = 128 << 20
 const updateMaxEXE = 96 << 20
 const updateReleasesURL = "https://github.com/TechSavage1989/network-toolkit/releases/latest"
-const updateBuildChannel = "beta" // Release build channel; opt-in beta builds use "beta".
+const updateBuildChannel = "stable" // Release build channel; opt-in beta builds use "beta".
 
 var updateVersionPattern = regexp.MustCompile(`^(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})$`)
 
@@ -310,7 +310,7 @@ func updateExtractRelease(filename string, archive, checksums []byte, current st
 	}
 	return pkg, nil
 }
-func (a *application) updateBusy() []string {
+func (a *application) workspaceRestartBusy() []string {
 	busy := []string{}
 	a.mu.RLock()
 	for _, j := range a.jobs {
@@ -355,6 +355,11 @@ func (a *application) updateBusy() []string {
 		busy = append(busy, "Remote file connections")
 	}
 	a.browserMu.Unlock()
+	return busy
+}
+
+func (a *application) updateBusy() []string {
+	busy := a.workspaceRestartBusy()
 	if a.editorViews != nil && a.editorViews.hasLiveViews() {
 		busy = append(busy, "Detached editor documents or window transfers")
 	}
@@ -365,7 +370,12 @@ func (a *application) updateBusy() []string {
 	return busy
 }
 func (a *application) updateStatusLocked() map[string]any {
-	return map[string]any{"currentVersion": model.Version, "executable": updateNamingStatus(), "restartedAfterUpdate": a.updateHealthDir != "", "finalizing": a.updateFinalizing.Load(), "supported": runtime.GOOS == "windows" && runtime.GOARCH == "amd64" && a.windowMode == "main", "mode": "direct", "currentChannel": updateBuildChannel, "channel": func() string {if a.updater.channel == "beta" {return "beta"};return "stable"}(), "latest": a.updater.latest, "checked": a.updater.checked, "checkAfter": a.updater.feed.checkAfterMillis(), "hasUpdate": a.updater.latest != nil && updateNewer(a.updater.latest.Version, model.Version), "releasesUrl": updateReleasesURL, "staged": a.updater.staged, "installing": a.updater.installing, "networkBusy": a.updater.networkBusy, "progress": a.updater.progress, "busy": a.updateBusy(), "companions": a.companionStatusLocked(), "companionsInstall": a.updater.companionsInstall}
+	return map[string]any{"currentVersion": model.Version, "executable": updateNamingStatus(), "restartedAfterUpdate": a.updateHealthDir != "", "finalizing": a.updateFinalizing.Load(), "supported": runtime.GOOS == "windows" && runtime.GOARCH == "amd64" && a.windowMode == "main", "mode": "direct", "currentChannel": updateBuildChannel, "channel": func() string {
+		if a.updater.channel == "beta" {
+			return "beta"
+		}
+		return "stable"
+	}(), "latest": a.updater.latest, "checked": a.updater.checked, "checkAfter": a.updater.feed.checkAfterMillis(), "hasUpdate": a.updater.latest != nil && updateNewer(a.updater.latest.Version, model.Version), "releasesUrl": updateReleasesURL, "staged": a.updater.staged, "installing": a.updater.installing, "networkBusy": a.updater.networkBusy, "progress": a.updater.progress, "busy": a.updateBusy(), "companions": a.companionStatusLocked(), "companionsInstall": a.updater.companionsInstall}
 }
 func (a *application) handleUpdates(w http.ResponseWriter, r *http.Request) {
 	a.updater.mu.Lock()

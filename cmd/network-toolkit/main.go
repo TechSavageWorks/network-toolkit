@@ -75,6 +75,7 @@ type application struct {
 	token                        string
 	host                         string
 	extraHost                    string
+	primaryShutdownMu            sync.Mutex
 	uiHost                       string
 	dataPath                     string
 	stateMu                      sync.Mutex
@@ -961,11 +962,35 @@ func (a *application) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			methodError(w)
 			return
 		}
+		a.primaryShutdownMu.Lock()
+		defer a.primaryShutdownMu.Unlock()
+		if _, switching := r.URL.Query()["interface"]; switching && a.shutdownRequested.Load() {
+			jsonError(w, http.StatusConflict, "Network Toolkit is already closing.")
+			return
+		}
 		if a.editorViews != nil {
 			if err := a.editorViews.beginHomeClose(); err != nil {
 				jsonError(w, http.StatusConflict, err.Error())
 				return
 			}
+		}
+		if modes, switchMode := r.URL.Query()["interface"]; switchMode {
+			if len(modes) != 1 || !validInterfaceMode(modes[0]) {
+				if a.editorViews != nil {
+					_ = a.editorViews.cancelHomeClose()
+				}
+				jsonError(w, http.StatusBadRequest, "Choose Native or Classic.")
+				return
+			}
+			if err := a.startInterfaceRestart(modes[0]); err != nil {
+				if a.editorViews != nil {
+					_ = a.editorViews.cancelHomeClose()
+				}
+				jsonError(w, http.StatusConflict, err.Error())
+				return
+			}
+		}
+		if a.editorViews != nil {
 			if err := a.editorViews.approveHomeClose(); err != nil {
 				jsonError(w, http.StatusConflict, err.Error())
 				return

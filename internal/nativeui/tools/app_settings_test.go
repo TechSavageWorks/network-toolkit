@@ -181,3 +181,50 @@ func TestSharedAccentNativeWindow(t *testing.T) {
 		t.Fatalf("unknown fixture phase %q", phase)
 	}
 }
+
+func TestNativeInterfaceSwitchConfirmsBeforeRequestingRestart(t *testing.T) {
+	h := newSVGHarness(t, fakeEngine(t, settingsRoutes()))
+	e := envOf(h.shell)
+	h.shell.Show("overview")
+	h.pump(func() bool { h.painted(); return lastCtx != nil && e.app.State.Loaded() })
+	var requested []string
+	h.shell.OnInterfaceRestart = func(mode string) { requested = append(requested, mode) }
+	e.openAppSettings("general")
+	t.Cleanup(func() {
+		if openSettings != nil {
+			openSettings.dlg.Close()
+		}
+	})
+	var field *ui.Select
+	ui.Walk(openSettings.sections["general"], func(w ui.Widget) bool {
+		if selectBox, ok := w.(*ui.Select); ok && len(selectBox.Options) == 2 && selectBox.Options[0].Value == "native" {
+			field = selectBox
+			return false
+		}
+		return true
+	})
+	if field == nil || field.Disabled {
+		t.Fatal("Native interface selector unavailable")
+	}
+	dialog := func() *ui.Dialog {
+		t.Helper()
+		all := h.ui.Overlays()
+		d, ok := all[len(all)-1].Widget.(*ui.Dialog)
+		if !ok || d.Title != "Switch to Classic?" {
+			t.Fatal("no switch confirmation appeared")
+		}
+		return d
+	}
+	field.Value = "classic"
+	field.OnChange("classic")
+	dialog().Foot[0].(*ui.Button).OnClick()
+	if len(requested) != 0 || field.Value != "native" {
+		t.Fatal("Cancel changed the interface or launched the app")
+	}
+	field.OnChange("classic")
+	dialog().Foot[1].(*ui.Button).OnClick()
+	h.pump(func() bool { return len(requested) == 1 })
+	if requested[0] != "classic" {
+		t.Fatalf("restart chose %q", requested[0])
+	}
+}

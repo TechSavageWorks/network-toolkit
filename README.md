@@ -84,6 +84,7 @@ See the [Terminal guide](docs/guide/terminal.md).
 - **Text size and drag-out:** hold Ctrl and roll the mouse wheel over the text to change its size. Drag a tab's file icon out of the window to save a copy of it on the desktop or in a folder, or to upload it on a web page.
 - In a narrow Text Editor window, Docs, Connect and Files open over the document. Widen the window to restore your sidebar layout.
 - **Document Map and Document List:** like Notepad++, a **Document Map** at the right edge shows the whole document and the part on screen (drag its edge to widen it; wide enough, a short document shows its text), and the **Document List** in the sidebar lists the open documents. **More** → **View** chooses which of the sidebar's Docs, Connect and Files buttons it shows, or none for the full width.
+- **Keep a separate copy:** in the Text Editor choose **More → Save copy** to export the current text without changing the open tab or clearing its unsaved edits.
 - **Tools menu:** splits lines at a text such as `&`, joins, sorts and de-duplicates lines, decodes and encodes Base64, URL, hex and HTML text and formats JSON and XML, on files of any size. Each tool explains itself with a tiny example, and Base64 decode can decode the part before a few extra characters at the end, so a one-line encoded settings file becomes readable in three steps (see the [Text Editor guide](docs/guide/editor.md#make-a-one-line-encoded-settings-file-readable)).
 - **Find window:** a Notepad++-style window (Ctrl+F, Ctrl+H, Ctrl+M) finds, counts, replaces and marks text with Normal, Extended (`\n`, `\t`) and regular expression modes, in the selection, the document or all open documents. **Find All** lists every match in a Search results panel at the bottom of the editor, even millions of them, and bookmarks (Ctrl+F2, F2) mark lines to come back to.
 - Detached Text Editor windows keep their own sidebar layout. Changing the panel, width or dock in one leaves the main editor layout in place.
@@ -283,7 +284,7 @@ On Linux (beta), extract the `.tar.gz`, run **`./network-toolkit`** from its fol
 
 | Keys | What they do |
 | --- | --- |
-| F1 / Ctrl+Shift+P | Open Help or search commands outside a focused terminal, including while a status notice is visible. A focused terminal keeps F1 and leaves Ctrl+Shift+P idle unless assigned. |
+| F1 / Ctrl+Shift+P | Open Help or search commands outside a focused terminal, including while a status notice is visible. A focused terminal sends F1 and Ctrl+Shift+P to the device unless a terminal binding handles them. |
 | Ctrl+F / Ctrl+H / Ctrl+M | Text Editor: open the Find window on Find, Replace or Mark |
 | F3 / Shift+F3 | Text Editor: find next / previous |
 | Ctrl+F2 | Text Editor: bookmark the line (again to remove it) |
@@ -307,6 +308,8 @@ Use scanning, configuration, capture and connection features only on networks an
 ## Updates and settings
 
 Use **Check for updates** to check manually; automatic checks run while enabled. Beta updates are available only after opting in to the beta channel. Downloading and installing an update requires explicit approval, and packages are verified against `SHA256SUMS` before installation. Your saved profiles, settings and credential vault are kept. An update does not run Setup: if an older Setup offered the Text Editor for only some file types, **App settings → Updates** offers to run this version's Setup once ([details](docs/guide/settings-and-updates.md#updates)).
+
+On Windows, choose **App settings → General → Interface** to switch between Native and Classic. Toolkit restarts in the mode you confirm.
 
 Open **App settings** to search General, Appearance, Terminal, Editor, Graphs, Transfers, Network, Updates and Confirmations. Settings search includes available choices, such as 24-hour time. Command search opens the Hosts file editor or a specific file transfer protocol. On small or low-resolution displays the window scales down automatically; choose your own **Interface size** (50% to 125%) under **App settings → General**. Diagnostic results stay in the current session until you export them. See the [change history](CHANGELOG.md) for what each release changed.
 
