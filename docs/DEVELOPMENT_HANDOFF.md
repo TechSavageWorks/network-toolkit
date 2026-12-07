@@ -1,7 +1,3 @@
-# Terminal copy feedback parity (#330)
-
-Native and Classic show a pointer-local hint on highlighted copy targets and a themed pane-local confirmation. Hosted verification is pending on the integration branch.
-
 # Unreleased integration - Classic editor CSS invalidation guard (PR #178)
 
 Resumed the original PR on current main (cb0e6e3f). The obsolete graph-run-details styles were still present even though the control is no longer rendered. Removing them prevents their bare div selector after :has() from broadening Chromium's style invalidation work during editor input.
@@ -16,9 +12,15 @@ The pre-integration checkpoint used release metadata 1.21.134. The two Node styl
 
 PR 320 integrates the reviewed native and Classic highlighting changes with the 1.21.135 window placement release and PR 129. Synthetic regression coverage includes 17 configuration variants, quoted values, custom colors and remote ANSI output. Hosted release checks apply to the final integration commit.
 
+# Terminal copy feedback parity (#330)
+
+Native and Classic show a pointer-local hint on highlighted copy targets and a themed pane-local confirmation. Hosted verification is pending on the integration branch.
+
 # Takeover brief (read first; updated 2026-12-06)
 
 For Claude Code, ChatGPT/Codex and other development tools. Read AGENTS.md and the shared Cloud agent handoff standard first. Resume the existing PR branch, read its Resume here checkpoint, and verify the exact pushed head before editing. One writer owns each branch; the release coordinator integrates changes one at a time.
+
+**Native file transfer.** PR 324 targets the coordinated Native/Classic release. A real hosted Explorer drag reached the Native client, required confirmation and produced exact binary bytes on a loopback SFTP server. The acceptance check exposed a zero-height file list on a short screen. Native now measures the panes at their actual widths and scrolls the activity area when needed. The shared-server list and picker use Classic's staged, root-pinned endpoint. See [transfer parity](NATIVE_FILE_TRANSFER_PARITY.md) for scope and test evidence.
 
 **Release coordination.** PR 319 integrates native terminal row hover, highlighted-value copying and pane-local clipboard feedback with main b827d774 (1.21.137). Candidate 1.21.138 uses the existing shared preferences. Check both final-head runs before merging and verify the signed release and updater feeds. Native interaction coverage uses synthetic terminal fixtures.
 
