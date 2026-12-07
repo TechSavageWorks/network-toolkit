@@ -64,6 +64,8 @@ Settings → Appearance → **Syntax highlighting** chooses how terminal output 
 - **Keyword rule sets** work like MobaXterm's: Standard keywords (errors red, success green, warnings yellow, addresses magenta, information cyan, links underlined), Unix shell script, Network configuration (Cisco and others), Perl syntax and SQL syntax.
 - **None** turns highlighting off.
 
+**Configuration colors:** Configuration output separates command heads, option names, modes, numbers and descriptions, including spanning-tree, PoE, LLDP/LACP and port protection settings. On dark schemes the defaults use pink commands, gold options, teal protocols, peach values and green numbers. Custom colors and rule switches are retained in both Native and Classic.
+
 **Colors:** click any color in the legend under the menu to change it for that profile; **Reset colors** goes back to the scheme's colors. In Customize, the color square beside each rule does the same for any rule set.
 
 **Device prompt name:** choose how the device's name in its prompt (`user@host` in `user@host:~$`, `switch` in `switch#`) is colored, with its color beside the choice. *Color it unless the device does* is the default; *Always my color* uses your color even when the device colors its own prompt (such as the green Linux prompt); *No color* shows the name as plain text. It works with every profile.

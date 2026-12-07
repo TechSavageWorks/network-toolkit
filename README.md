@@ -61,7 +61,7 @@ Network Toolkit is for network and systems administrators who want their everyda
 - Password authentication can reuse a saved password for a standard SSH login-password challenge, including ESXi; MFA and password changes still ask you.
 - SSH connections automatically continue through server notices that request no answer by default; you can turn this off in the connection settings, and saved off choices are kept.
 - With the Windows setup, make the Terminal your default app for `ssh://`, `telnet://` and `serial:` links; each link opens a filled-in connection form for you to confirm.
-- Color terminal output with universal highlighting (devices, servers and logs) or MobaXterm-style keyword rule sets, each with its own colors, including your own `.msyn` files. Pick a color (or none) for the device's name in its prompt, and choose the font size, cursor, color scheme, scrollback, bell and line-ending options.
+- Color terminal output with universal highlighting (devices, servers and logs) or MobaXterm-style keyword rule sets, each with its own colors, including your own `.msyn` files. Universal separates command heads, options, modes and numbers, including spanning-tree and PoE configuration. Pick a color (or none) for the device's name in its prompt, and choose the font size, cursor, color scheme, scrollback, bell and line-ending options.
 - Risky pastes are flagged before they are sent. Review multiline input from the terminal or command bar and choose raw paste or one line at a time, including at standard VMware ESXi shell prompts; a blocked send explains why.
 
 See the [Terminal guide](docs/guide/terminal.md).
@@ -91,6 +91,7 @@ See the [Text Editor guide](docs/guide/editor.md).
 
 ### App and settings
 
+- **Window placement:** native windows remember their size, position and maximized state across restarts and updates, including separate Terminal and Text Editor windows.
 - **Customizable Overview:** choose which dashboard sections to show, and drag them into the order you want; the layout is kept between runs.
 - **One set of settings and saved data:** the portable program, the installed program, the Terminal window and the Text Editor window share saved connections, saved credentials, trusted SSH keys, macros and settings. Change something in one and it shows in the others.
 - **Settings and updates:** save preferences and use the built-in updater.
@@ -103,7 +104,7 @@ See the [Text Editor guide](docs/guide/editor.md).
 <table>
   <tr>
     <td width="50%" align="center"><b>Packet capture explained in plain words</b><br><img src="docs/images/packet-capture.png" alt="Packet capture result saying 2 problems found, a step-by-step check showing that Remote Desktop on 192.0.2.12 refused the connection, and plain explanations of a missing DNS name and the refused connection"></td>
-    <td width="50%" align="center"><b>SSH and serial sessions in tabs, with saved connections</b><br><img src="docs/images/terminal.png" alt="Terminal with three session tabs showing switch interface and route output, and a sidebar of saved connections"></td>
+    <td width="50%" align="center"><b>SSH and serial tabs with readable switch configurations</b><br><img src="docs/images/terminal.png" alt="Terminal with three session tabs showing switch configuration commands, options and values in distinct colors, and a sidebar of saved connections"></td>
   </tr>
   <tr>
     <td align="center"><b>Compare two device configurations with a change map</b><br><img src="docs/images/text-editor-compare.png" alt="Text Editor comparing two switch configurations side by side with added lines highlighted and a change map"></td>
