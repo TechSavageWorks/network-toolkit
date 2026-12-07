@@ -66,15 +66,6 @@ async function shoot(browser, spec, theme) {
     }
     await page.waitForTimeout(900);
   }
-  if (process.env.GITHUB_ACTIONS && theme === 'dark' && ['page-overview', 'page-reports', 'page-sftp-server'].includes(spec.name)) {
-    const rows = await page.evaluate(() => Array.from(document.querySelectorAll('#pageContent *,#toolConfiguration *,#pageContent,#toolConfiguration')).flatMap(e => {
-      if (!(e instanceof HTMLElement)) return [];
-      const rect = e.getBoundingClientRect(), style = getComputedStyle(e);
-      if (!rect.width || !rect.height || rect.top >= 830 || rect.bottom <= 0) return [];
-      return [[e.tagName, e.id || e.className, [rect.x,rect.y,rect.width,rect.height].map(Math.round),style.padding,style.rowGap,e.childElementCount===0?e.textContent.trim().slice(0,30):'']];
-    }));
-    console.log('Classic layout ' + spec.name + ' ' + JSON.stringify(rows));
-  }
   if (spec.name === 'page-overview' && await page.locator('#toolConfigFooter').isVisible()) {
     throw new Error('Overview displayed a sidebar placement control without a sidebar.');
   }
@@ -103,22 +94,6 @@ async function sideBySide(browser) {
         await document.fonts.ready;
       });
       await page.screenshot({path: path.join(sideOut, n + '.png')});
-      if (process.env.GITHUB_ACTIONS && ['page-overview', 'page-profiles', 'page-reports', 'page-local', 'page-sftp-server'].includes(spec.name)) {
-        const png = await page.screenshot();
-        const preview = await page.evaluate(async data => {
-          const img = new Image();
-          img.src = 'data:image/png;base64,' + data;
-          await img.decode();
-          const canvas = document.createElement('canvas');
-          canvas.width = 1677;
-          canvas.height = 546;
-          canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
-          return canvas.toDataURL('image/jpeg', 0.72);
-        }, png.toString('base64'));
-        console.log('::group::Synthetic comparison preview ' + n);
-        console.log('NTK_COMPARE_PREVIEW ' + n + ' ' + preview);
-        console.log('::endgroup::');
-      }
     }
   }
   await page.close();

@@ -67,27 +67,6 @@ let browser,page;
    const scroll=e.element.querySelector('.xterm-viewport');
    return {cols:t.cols,rows:t.rows,cursorRow:b.cursorY+1,prompt:b.getLine(b.baseY+b.cursorY).translateToString(true),lastRenderedRow:e.element.querySelector('.xterm-rows').lastElementChild.textContent,unusedPixels:view.bottom-screen.bottom,cellHeight:screen.height/t.rows,cellWidth:screen.width/t.cols,consoleWidth:view.width,consoleHeight:view.height,viewportWidth:innerWidth,viewportHeight:innerHeight,dpiScale:devicePixelRatio,font:t.options.fontFamily,fontSize:t.options.fontSize,lineHeight:t.options.lineHeight,scrollbarStyle:getComputedStyle(scroll).scrollbarWidth,scrollbarGutter:scroll.offsetWidth-scroll.clientWidth};
   },request);
-  if (process.env.PARITY_EDGE==='1' && (label==='first saved connection' || label==='new connection in unequal split pane')) {
-    const chrome = await page.evaluate(id=>{
-      let node=terminalSessions.get(id).element;
-      const seen=new Set(), rows=[];
-      while(node && node!==document.body) {
-        for(const e of Array.from(node.parentElement.children)) {
-          if(seen.has(e)) continue;
-          seen.add(e);
-          const b=e.getBoundingClientRect();
-          if(b.width&&b.height)rows.push([e.id||e.className,[b.x,b.y,b.width,b.height].map(Math.round)]);
-        }
-        node=node.parentElement;
-      }
-      for(const e of document.querySelectorAll('#terminalActiveActions *')) {
-        const b=e.getBoundingClientRect();
-        if(b.width && b.height && e instanceof HTMLElement) rows.push([e.id||e.className||e.tagName, [b.x,b.y,b.width,b.height].map(Math.round),e.children.length?'':e.textContent]);
-      }
-      return rows;
-    },request.id);
-    console.log('Classic chrome '+label+' '+JSON.stringify(chrome));
-  }
   report.checks.push({label,request,geometry});
   if(process.env.PARITY_EDGE==='1') console.log('Classic grid',label,JSON.stringify({geometry,firstPTY:[request.cols,request.rows]}));
   if(label==='first saved connection')await page.screenshot({path:path.join(out,'terminal-prompt-bottom-classic.png')});

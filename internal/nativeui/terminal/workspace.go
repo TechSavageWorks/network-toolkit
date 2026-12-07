@@ -3,6 +3,7 @@ package terminal
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"strconv"
 	"strings"
 	"sync"
@@ -270,6 +271,19 @@ func (w *Workspace) build() {
 	w.Children = []ui.Widget{w.panel, w.divider, w.sidebar}
 }
 
+// actionGroup uses the full flex line when its action buttons wrap, just
+// like the Classic toolbar. Its heading then occupies the preceding line.
+type actionGroup struct{ ui.Box }
+
+func (g *actionGroup) Measure(x *ui.Ctx, av ui.Size) ui.Size {
+	size := g.Box.Measure(x, av)
+	natural := g.Box.Measure(x, ui.Size{W: math.Inf(1), H: av.H})
+	if natural.W > av.W {
+		size.W = av.W
+	}
+	return size
+}
+
 func (w *Workspace) buildActions() *ui.Box {
 	t := func(x *ui.Ctx) ui.Theme { return x.Theme }
 	add := func(id string, b *btn) *btn { w.actionBtns[id] = b; return b }
@@ -293,7 +307,7 @@ func (w *Workspace) buildActions() *ui.Box {
 	ctrlz := add("ctrlz", actionBtn("Ctrl+Z", "", kindGhost, func() { w.sendKey("\x1a") }))
 	clear := add("clear", actionBtn("Clear scrollback", "trash", kindGhost, func() { w.clearScrollback() }))
 	export := add("export", actionBtn("Export transcript", "download", kindGhost, func() { w.exportTranscript() }))
-	group := &ui.Box{Node: ui.Node{Children: []ui.Widget{&split{a: disc, b: discMore}, &split{a: rec, b: recMore}, sftp, ctrlc, ctrld, ctrlz, clear, export}}, Axis: ui.AxisRow, Gap: 4, Wrap: true, Align: ui.AlignCenter}
+	group := &actionGroup{Box: ui.Box{Node: ui.Node{Children: []ui.Widget{&split{a: disc, b: discMore}, &split{a: rec, b: recMore}, sftp, ctrlc, ctrld, ctrlz, clear, export}}, Axis: ui.AxisRow, Gap: 4, Wrap: true, Align: ui.AlignCenter}}
 	pos := ui.NewSelect([]ui.Option{{Value: "top", Text: "Top"}, {Value: "bottom", Text: "Bottom"}}, w.store().String("terminalActiveActionsPosition", "top"), func(v string) {
 		_ = w.store().Set("terminalActiveActionsPosition", v)
 		w.placeActions()

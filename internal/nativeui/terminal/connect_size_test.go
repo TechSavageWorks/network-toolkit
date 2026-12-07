@@ -84,15 +84,6 @@ func TestFirstConnectionPromptUsesBottomRow(t *testing.T) {
 					t.Fatal("the grid comparison requires the Windows GDI measurer")
 				}
 				v := s.view
-				if tc.name == "first" || tc.name == "unequal-column" {
-					ui.Walk(w.actions, func(widget ui.Widget) bool {
-						t.Logf("Native action %T %q %+v", widget, widget.Base().Label, widget.Base().Bounds)
-						return !widget.Base().Hidden
-					})
-					for _, widget := range w.panel.Children {
-						t.Logf("Native panel child %T: %+v hidden=%t", widget, widget.Base().Bounds, widget.Base().Hidden)
-					}
-				}
 				t.Logf("Native %s: %.0fx%.0f viewport, %s %.0f px, line height %.2f, scrollbar %t, %.1fx%.1f console, %.3fx%.3f cell, %dx%d visible, %dx%d first PTY",
 					tc.name, tc.size.W, tc.size.H, v.font.Family, v.font.Size, v.look.LineHeight, v.look.Scrollbar, v.Bounds.W, v.Bounds.H, v.cellW, v.cellH, cols, rows, got.cols, got.rows)
 			}
