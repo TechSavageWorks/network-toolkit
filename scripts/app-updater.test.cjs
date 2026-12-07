@@ -2,6 +2,18 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const {createController,html}=require('../web/assets/app-updater.js');
 const staged={currentVersion:'1.17.58',supported:true,staged:{version:'1.17.59',sha256:'abc',size:123},busy:[],installing:false};
+test('cleanup actions use only the listed opaque file ID and refresh retry status',async()=>{
+ const calls=[],pending={...staged,cleanup:{pending:true,message:'Preserved',files:[{id:'known',path:'C:\\fixture\\previous.exe'}]}};
+ const c=createController({api:async(...args)=>{calls.push(args);return args[0]==='/updates/cleanup-retry'?{...pending,cleanup:{...pending.cleanup,busy:true}}:pending;},render:()=>{}});
+ await c.load();await c.cleanup('show','unlisted');await c.cleanup('show','known');await c.cleanup('retry');await c.cleanup('retry');
+ assert.deepEqual(calls,[['/updates/status'],['/updates/cleanup-show','POST',{id:'known'}],['/updates/cleanup-retry','POST',{}]]);
+ assert.equal(c.snapshot().data.cleanup.busy,true);
+});
+test('cleanup controls escape preserved paths and disable duplicate retries',()=>{
+ const text=html({data:{...staged,cleanup:{pending:true,busy:true,message:'Cleanup pending',nextRetry:1,files:[{id:'one',path:'C:\\<img>\\old.exe'}]}}},true,'1');
+ assert.match(text,/Show file in folder/);assert.match(text,/Retry cleanup/);assert.match(text,/data-app-update="cleanup-retry" disabled/);
+ assert.match(text,/&lt;img&gt;/);assert.doesNotMatch(text,/<img>/);assert.match(text,/required rollback copy/);
+});
 function harness(overrides={}){const calls=[],renders=[];let saved=true;const env={api:async(...args)=>{calls.push(args);return args[0]==='/updates/install'?{restarting:true}:structuredClone(staged);},save:async()=>saved,upload:async()=>structuredClone(staged),render:s=>renders.push(s),restarting:()=>calls.push(['restart']),...overrides};return {c:createController(env),calls,renders,setSaved:v=>saved=v};}
 test('direct update UI is explicit about public binary feed and integrity limits',()=>{const text=html({data:staged},true,'1.17.58');assert.match(text,/official public binary-release feed/);assert.match(text,/Check for updates/);assert.match(text,/public main repository provides a binary-only update package/);assert.match(text,/corruption, not publisher identity/);assert.match(text,/Official binary-only Update ZIP/);assert.match(text,/Install and restart/);assert.doesNotMatch(text,/Review install and restart/);assert.match(text,/data-app-update="confirm" data-version="1.17.59"/);});
 test('unavailable preview and unsupported OS cannot import or install',()=>{assert.doesNotMatch(html({data:staged},false,'1.17.58'),/id="appUpdatePackage"/);assert.doesNotMatch(html({data:{...staged,supported:false}},true,'1.17.58'),/id="appUpdatePackage"/);});

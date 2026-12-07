@@ -308,6 +308,8 @@ Use scanning, configuration, capture and connection features only on networks an
 
 ## Updates and settings
 
+If update cleanup is pending, **Show file in folder** selects the preserved file and **Retry cleanup** tries again. Automatic retries are limited; the current app and rollback copy are kept.
+
 Use **Check for updates** to check manually; automatic checks run while enabled. Beta updates are available only after opting in to the beta channel. Downloading and installing an update requires explicit approval, and packages are verified against `SHA256SUMS` before installation. Your saved profiles, settings and credential vault are kept. An update does not run Setup: if an older Setup offered the Text Editor for only some file types, **App settings → Updates** offers to run this version's Setup once ([details](docs/guide/settings-and-updates.md#updates)).
 
 On Windows, choose **App settings → General → Interface** to switch between Native and Classic. Toolkit restarts in the mode you confirm.
