@@ -170,7 +170,7 @@ func TestContextMenuInSplitAndDetachedWindows(t *testing.T) {
 				w.showConsoleMenu(&u.Ctx, s, p, false)
 				u.Layout()
 				svg := nativeuitest.SVG(u, size)
-				for _, label := range []string{"Copy line", "Copy highlighted value", "Mouse and keyboard settings"} {
+				for _, label := range []string{"switch-core", "Copy line", "Copy highlighted value", "Mouse and keyboard settings"} {
 					if !strings.Contains(svg, ">"+label+"</text>") {
 						t.Fatalf("render omitted %s", label)
 					}

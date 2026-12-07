@@ -106,7 +106,7 @@ func (w *Workspace) showConsoleMenu(x *ui.Ctx, s *session, at ui.Point, keyboard
 		row = v.copyLine(line)
 		value = v.copyToken(line, col, row)
 	}
-	ui.OpenMenu(x, ui.Rect{X: at.X, Y: at.Y}, w.consoleMenuItems(s, row, value), 242)
+	ui.OpenTerminalMenu(x, at, w.consoleMenuItems(s, row, value))
 }
 
 func (w *Workspace) consoleMenuItems(s *session, row, value copySnapshot) []ui.MenuItem {
