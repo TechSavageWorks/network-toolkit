@@ -56,6 +56,7 @@ func (f *fakeBackend) Open(ctx context.Context, id Identity, mode string, remote
 		imp, err = editorbuffer.Import(ctx, strings.NewReader(""), "", nil)
 		if imp != nil {
 			imp.Format = editorbuffer.Format{Encoding: id.Encoding, EOL: id.EOL}
+			imp.Hash = ""
 		}
 	} else {
 		var file *os.File
@@ -100,7 +101,13 @@ func (f *fakeBackend) Buffer(ctx context.Context, uid string, req Request, out a
 	b := d.imp.Buffer
 	switch req.Action {
 	case "status":
-		return roundTrip(map[string]any{"loading": false, "metadata": b.Metadata(), "format": d.imp.Format, "path": d.path}, out)
+		return roundTrip(map[string]any{"loading": false, "metadata": b.Metadata(), "format": d.imp.Format, "hash": d.imp.Hash, "path": d.path}, out)
+	case "handover-snapshot":
+		snapshot, err := b.BoundedSnapshot(ctx, req.Revision, req.Limit, handoverHistoryLimit, req.Kind == "history")
+		if err != nil {
+			return err
+		}
+		return roundTrip(snapshot, out)
 	case "window":
 		var w editorbuffer.Window
 		var err error

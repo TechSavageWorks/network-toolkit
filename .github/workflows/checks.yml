@@ -196,7 +196,7 @@ jobs:
         env:
           GOTOOLCHAIN: local
         run: go test -mod=vendor ./internal/nativeui/win32 -count=1 -v
-      - name: Drag a real Explorer file through Native File Transfer to loopback SFTP
+      - name: Copy files between real Explorer and Native File Transfer over loopback SFTP
         if: runner.environment == 'github-hosted'
         shell: pwsh
         env:
@@ -205,9 +205,9 @@ jobs:
           $env:NTK_NATIVE_TRANSFER_TEST_EXE = Join-Path $env:RUNNER_TEMP 'ntk-native-transfer-fixture.test.exe'
           go test -mod=vendor ./internal/nativeui/app ./internal/nativeui/terminal -run 'TestSharedFile|TestTransferExplorerDrop|TestTransferDragBetweenPanes|TestTransferPaneDragsToExplorer|TestSFTPExplorerDrop' -count=1 -v
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          go test -mod=vendor -c -o $env:NTK_NATIVE_TRANSFER_TEST_EXE ./internal/nativeui/app
+          go test -mod=vendor -tags toolkit_native_drag_trace122 -c -o $env:NTK_NATIVE_TRANSFER_TEST_EXE ./internal/nativeui/app
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          go test -mod=vendor ./cmd/network-toolkit -run '^TestExplorerToNativeSFTP$' -count=1 -timeout=2m -v
+          go test -mod=vendor ./cmd/network-toolkit -run '^(TestExplorerToNativeSFTP|TestNativeSFTPToExplorer)$' -count=1 -timeout=4m -v
       - name: Persist native window placement through the shared file
         env:
           GOTOOLCHAIN: local
@@ -771,6 +771,8 @@ jobs:
           GOOS=windows go vet -mod=vendor -composites=false -unsafeptr=false ./cmd/... ./internal/...
       - name: Test application and terminal lifecycle
         run: go test -mod=vendor ./cmd/network-toolkit ./internal/editorbuffer ./internal/terminal ./internal/nativeui/term ./internal/nativeui/terminal ./internal/macros ./internal/desktop ./internal/vaultcrypto ./internal/diag ./internal/deviceinfo ./internal/sharedfile ./internal/platform ./internal/capture
+      - name: Verify editor handover paths and ownership in mixed batches
+        run: go test -mod=vendor ./internal/editorpath ./internal/nativeui/editor -run '^Test(WindowsHandoverRejectsUNCAndMappedDrives|NativeHandoverReconcilesFreshLeaseAfterLostPromotion|NativeHandoverReconciliationKeepsTransferredLease|NativeHandoverRechecksExistingTabBeforeAcknowledgingBatch|NativeHandoverSenderKeepsOriginalsOnMissingInvalidAndExpiredAcknowledgement|NativeHandoverSenderReleasesOnlyAcknowledgedDocumentsAndFallsBackForRemote)$' -count=1
       - name: Check concurrent editor buffers and file ownership
         run: go test -race -mod=vendor ./internal/editorbuffer ./cmd/network-toolkit -run 'TestDiskEditor|TestSnapshot|TestStreamingSearch' -count=1
       - name: Test JavaScript behavior

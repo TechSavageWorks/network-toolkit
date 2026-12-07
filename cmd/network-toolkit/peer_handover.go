@@ -7,11 +7,12 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"networktoolkit/internal/editorpath"
 )
 
 // Document hand-over (owner decision): when the user pops the Text Editor out
@@ -27,11 +28,13 @@ import (
 // when it opened exactly the text the history belongs to, and otherwise says
 // that the tab moved without it. A tab whose history does not fit moves
 // without it, and the main window says so; nothing is dropped silently.
-// Disk-backed tabs move without history (their edit buffer stays in this
-// engine), and the main window says so when they had any.
+// The native editor holds even small documents in engine buffers. It can
+// carry a bounded snapshot of those buffers within Classic's page-held text
+// boundary, using the same request budget. Larger saved buffers move without
+// history, and the main window says so when they had any.
 //
 // Everything else (files opened over SFTP, SSH or FTP, binary files, unsaved
-// changes in disk-backed documents, files that changed on disk) still opens in
+// changes in large disk-backed documents, files that changed on disk) still opens in
 // a connected detached window, as before. No standalone editor running: no
 // change at all.
 //
@@ -67,7 +70,6 @@ const (
 	peerHandoverItemLimit = 12                  // the editor's own tab limit
 	peerHandoverTextLimit = peerEditorTextLimit // unsaved text per request
 	peerHandoverNameRunes = 255
-	peerHandoverPathBytes = 4096
 	// JSON can spend six bytes on one character; paths and names are small.
 	peerHandoverBodyLimit = 6*peerHandoverTextLimit + 256<<10
 	// A main page that stopped asking leaves its hand-over behind this long.
@@ -81,7 +83,6 @@ const (
 
 var (
 	peerHandoverLanguage = regexp.MustCompile(`^[A-Za-z0-9._+-]{1,64}$`)
-	peerHandoverDrive    = regexp.MustCompile(`^[A-Za-z]:[\\/]`)
 )
 
 // peerHandoverFormat is a page-held document's encoding, byte order mark and
@@ -113,8 +114,8 @@ type peerHandoverItem struct {
 	// v1.21.50): the texts the editor's own Undo and Redo return to, oldest
 	// first, exactly as the editor keeps them. They count against the same
 	// 8 MiB as unsaved text; a tab whose history does not fit moves without
-	// it and the user is told. Disk-backed tabs never carry history: it lives
-	// in the main engine's edit buffer and cannot be rebuilt exactly elsewhere.
+	// it and the user is told. Small native buffer snapshots follow these
+	// same limits; large buffers never serialize their history here.
 	Undo []string `json:"undo,omitempty"`
 	Redo []string `json:"redo,omitempty"`
 }
@@ -167,31 +168,6 @@ func peerHandoverCarried(f *peerHandoverFormat) bool {
 	return false
 }
 
-// peerHandoverLocalPath accepts an absolute path on this computer only.
-func peerHandoverLocalPath(p string) error {
-	invalid := errors.New("A tab's file path is not a path on this computer.")
-	if p == "" || len(p) > peerHandoverPathBytes || !utf8.ValidString(p) || strings.ContainsFunc(p, unicode.IsControl) {
-		return invalid
-	}
-	if runtime.GOOS == "windows" {
-		// A drive letter, and no other colon (no alternate data stream).
-		if !peerHandoverDrive.MatchString(p) || strings.Contains(p[2:], ":") {
-			return invalid
-		}
-	} else if !strings.HasPrefix(p, "/") || strings.HasPrefix(p, "//") {
-		return invalid
-	}
-	for _, element := range strings.FieldsFunc(p, func(r rune) bool { return r == '/' || r == '\\' }) {
-		if element == "." || element == ".." {
-			return invalid
-		}
-	}
-	if peerHandoverRemoteDrive(p) {
-		return errors.New("A file on a network drive stays with " + appName + ".")
-	}
-	return nil
-}
-
 func peerHandoverName(name string) bool {
 	trimmed := strings.TrimSpace(name)
 	return trimmed != "" && utf8.ValidString(name) && utf8.RuneCountInString(name) <= peerHandoverNameRunes && !strings.ContainsFunc(name, unicode.IsControl) && !strings.ContainsAny(name, `/\`)
@@ -235,7 +211,7 @@ func validatePeerHandover(items []peerHandoverItem) error {
 			if item.Name != "" {
 				return errors.New("A file tab carries its path, not a name.")
 			}
-			if err := peerHandoverLocalPath(item.Path); err != nil {
+			if err := editorpath.CheckHandover(item.Path); err != nil {
 				return err
 			}
 			if !editorHash.MatchString(item.Hash) {

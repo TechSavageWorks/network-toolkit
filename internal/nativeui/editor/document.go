@@ -47,10 +47,11 @@ type Document struct {
 	saveFailed bool
 	Revision   uint64
 	// afterSave runs after each save (the SFTP sidebar lists its folder again).
-	afterSave func()
-	Untitled  bool
-	Lease     uint64
-	Format    Format
+	afterSave   func()
+	Untitled    bool
+	Lease       uint64
+	Format      Format
+	savedFormat Format
 	// Meta is the engine's metadata after the last answered request.
 	Meta Metadata
 
@@ -135,7 +136,9 @@ func (d *Document) Name() string {
 }
 
 // Dirty reports unsaved changes, counting edits the engine has not answered yet.
-func (d *Document) Dirty() bool { return d.dirty }
+func (d *Document) Dirty() bool {
+	return d.dirty || d.savedFormat.Encoding != "" && d.Format != d.savedFormat
+}
 
 // Lines is the document's line count.
 func (d *Document) Lines() int64 {
@@ -241,6 +244,7 @@ func (d *Document) open(mode string, done func(error)) {
 		}
 		return func() {
 			d.Loading = false
+			d.Lease = lease
 			if err != nil {
 				d.Err = err.Error()
 				if done != nil {
@@ -248,7 +252,7 @@ func (d *Document) open(mode string, done func(error)) {
 				}
 				return
 			}
-			d.Lease = lease
+			d.savedFormat = st.Format
 			if mode == "" {
 				d.Format = st.Format
 			}
@@ -525,6 +529,10 @@ func (d *Document) ReadRange(from, to int64, done func(string, error)) {
 
 // Save writes the document to path ("" for its own) in format.
 func (d *Document) Save(path string, format Format, overwrite bool, done func(error)) {
+	if d.frozen || d.moved {
+		done(errors.New("Wait for the document move to finish before saving."))
+		return
+	}
 	if d.Binary {
 		done(errors.New("This file is not text. It is shown read-only and is never written."))
 		return
@@ -548,6 +556,7 @@ func (d *Document) Save(path string, format Format, overwrite bool, done func(er
 					d.Path = r.Path
 				}
 				d.Format = format
+				d.savedFormat = format
 				if path != "" || d.Untitled {
 					// Save As writes a local file: the tab is that file now.
 					d.Kind, d.SessionID, d.ConnectionID, d.remote = "local", "", "", nil
@@ -563,6 +572,10 @@ func (d *Document) Save(path string, format Format, overwrite bool, done func(er
 
 // Reload reads the file again (the engine's "reload").
 func (d *Document) Reload(done func(error)) {
+	if d.frozen || d.moved {
+		done(errors.New("Wait for the document move to finish before reloading."))
+		return
+	}
 	d.seq++
 	d.enqueue(func(ctx context.Context) func() {
 		var st Status
@@ -578,6 +591,7 @@ func (d *Document) Reload(done func(error)) {
 			if err == nil {
 				d.Meta = st.Metadata
 				d.Format = st.Format
+				d.savedFormat = st.Format
 				d.lineCount, d.units, d.dirty = st.Metadata.Lines, st.Metadata.Units, st.Metadata.Dirty
 				d.reread(d.Caret.Line)
 			}
