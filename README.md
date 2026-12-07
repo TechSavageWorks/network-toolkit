@@ -108,42 +108,124 @@ See the [Text Editor guide](docs/guide/editor.md).
 
 ## Screenshots
 
-<sub>All screenshots show the real interface with fictional example data (documentation addresses such as 192.0.2.x and example.com).</sub>
-
-<table>
-  <tr>
-    <td width="50%" align="center"><b>Packet capture explained in plain words</b><br><img src="docs/images/packet-capture.png" alt="Packet capture result saying 2 problems found, a step-by-step check showing that Remote Desktop on 192.0.2.12 refused the connection, and plain explanations of a missing DNS name and the refused connection"></td>
-    <td width="50%" align="center"><b>SSH and serial tabs with readable switch configurations</b><br><img src="docs/images/terminal.png" alt="Terminal with three session tabs showing switch configuration commands, options and values in distinct colors, and a sidebar of saved connections"></td>
-  </tr>
-  <tr>
-    <td align="center"><b>Compare two device configurations with a change map</b><br><img src="docs/images/text-editor-compare.png" alt="Text Editor comparing two switch configurations side by side with added lines highlighted and a change map"></td>
-    <td align="center"><b>SFTP client with local and remote files (light theme)</b><br><img src="docs/images/file-transfer.png" alt="File Transfer connected to an SFTP server, with local and remote file lists and transfer activity"></td>
-  </tr>
-</table>
+Expand a screenshot title to view the image here. All captures use fictional example data.
 
 <details>
-<summary><b>More screenshots</b></summary>
+<summary><b>Packet capture explained in plain words</b></summary>
+
+<img src="docs/images/packet-capture.png" alt="Packet capture result saying 2 problems found, a step-by-step check showing that Remote Desktop on 192.0.2.12 refused the connection, and plain explanations of a missing DNS name and the refused connection" width="900">
+
+</details>
+
+<details>
+<summary><b>SSH and serial tabs with readable switch configurations</b></summary>
+
+<img src="docs/images/terminal.png" alt="Terminal with three session tabs showing switch configuration commands, options and values in distinct colors, and a sidebar of saved connections" width="900">
+
+</details>
+
+<details>
+<summary><b>Compare two device configurations with a change map</b></summary>
+
+<img src="docs/images/text-editor-compare.png" alt="Text Editor comparing two switch configurations side by side with added lines highlighted and a change map" width="900">
+
+</details>
+
+<details>
+<summary><b>SFTP client with local and remote files (light theme)</b></summary>
+
+<img src="docs/images/file-transfer.png" alt="File Transfer connected to an SFTP server, with local and remote file lists and transfer activity" width="900">
+
+</details>
 
 ### Test a target
 
-<table>
-  <tr><td width="50%"><b>Trace route with hop hostnames and probe times</b><br><img src="docs/images/trace-route.png" alt="Trace route results listing eight hops with hostnames, round-trip times and one hop without a reply" width="440"></td><td width="50%"><b>DNS lookup across common record types</b><br><img src="docs/images/dns-lookup.png" alt="DNS lookup results with A, AAAA, CAA, MX and NS records and their TTLs" width="440"></td></tr>
-  <tr><td width="50%"><b>TCP port checks: open, refused and timed out</b><br><img src="docs/images/tcp-ports.png" alt="TCP ports results showing open, closed and timed-out ports with connect times" width="440"></td><td width="50%"><b>Connection monitor with a ten-minute response-time graph</b><br><img src="docs/images/connection-monitor.png" alt="Connection monitor graph of 600 TCP connection samples with loss and timing statistics" width="440"></td></tr>
-</table>
+<details>
+<summary><b>Trace route with hop hostnames and probe times</b></summary>
+
+<img src="docs/images/trace-route.png" alt="Trace route results listing eight hops with hostnames, round-trip times and one hop without a reply" width="900">
+
+</details>
+
+<details>
+<summary><b>DNS lookup across common record types</b></summary>
+
+<img src="docs/images/dns-lookup.png" alt="DNS lookup results with A, AAAA, CAA, MX and NS records and their TTLs" width="900">
+
+</details>
+
+<details>
+<summary><b>TCP port checks: open, refused and timed out</b></summary>
+
+<img src="docs/images/tcp-ports.png" alt="TCP ports results showing open, closed and timed-out ports with connect times" width="900">
+
+</details>
+
+<details>
+<summary><b>Connection monitor with a ten-minute response-time graph</b></summary>
+
+<img src="docs/images/connection-monitor.png" alt="Connection monitor graph of 600 TCP connection samples with loss and timing statistics" width="900">
+
+</details>
 
 ### Test a website and mail server
 
-<table>
-  <tr><td width="50%"><b>HTTP check with redirects, TLS and timing (light theme)</b><br><img src="docs/images/website-http.png" alt="HTTP check results with status 200, total time, TLS details and a redirect from HTTP to HTTPS" width="440"></td><td width="50%"><b>TLS certificate validation and chain</b><br><img src="docs/images/website-tls.png" alt="TLS certificate results showing a passed validation, TLS 1.3 and the certificate chain" width="440"></td></tr>
-  <tr><td width="50%"><b>SMTP test from connection to test message</b><br><img src="docs/images/smtp-test.png" alt="SMTP test results listing each stage, including STARTTLS and authentication, as passed" width="440"></td><td width="50%"><b>Network discovery with hostnames, vendors and open ports</b><br><img src="docs/images/network-discovery.png" alt="Network discovery of a /25 network listing responding devices with MAC addresses, vendors and open TCP ports" width="440"></td></tr>
-</table>
+<details>
+<summary><b>HTTP check with redirects, TLS and timing (light theme)</b></summary>
+
+<img src="docs/images/website-http.png" alt="HTTP check results with status 200, total time, TLS details and a redirect from HTTP to HTTPS" width="900">
+
+</details>
+
+<details>
+<summary><b>TLS certificate validation and chain</b></summary>
+
+<img src="docs/images/website-tls.png" alt="TLS certificate results showing a passed validation, TLS 1.3 and the certificate chain" width="900">
+
+</details>
+
+<details>
+<summary><b>SMTP test from connection to test message</b></summary>
+
+<img src="docs/images/smtp-test.png" alt="SMTP test results listing each stage, including STARTTLS and authentication, as passed" width="900">
+
+</details>
+
+<details>
+<summary><b>Network discovery with hostnames, vendors and open ports</b></summary>
+
+<img src="docs/images/network-discovery.png" alt="Network discovery of a /25 network listing responding devices with MAC addresses, vendors and open TCP ports" width="900">
+
+</details>
 
 ### Local network, utilities and settings
 
-<table>
-  <tr><td width="50%"><b>IP configuration with public IP and IPv4 settings</b><br><img src="docs/images/local-network.png" alt="Local network IP configuration showing the current adapter settings and an IPv4 settings editor" width="440"></td><td width="50%"><b>Review hosts file changes before saving</b><br><img src="docs/images/hosts-file-review.png" alt="Review hosts file changes dialog showing one changed line before saving" width="440"></td></tr>
-  <tr><td width="50%"><b>IPv4 subnet calculator (light theme)</b><br><img src="docs/images/network-utilities.png" alt="IPv4 subnet calculator showing network, broadcast, usable range and masks for a /26" width="440"></td><td width="50%"><b>Update checks in App settings</b><br><img src="docs/images/settings-updates.png" alt="App settings Updates section with automatic and beta update options and the latest stable release" width="440"></td></tr>
-</table>
+<details>
+<summary><b>IP configuration with public IP and IPv4 settings</b></summary>
+
+<img src="docs/images/local-network.png" alt="Local network IP configuration showing the current adapter settings and an IPv4 settings editor" width="900">
+
+</details>
+
+<details>
+<summary><b>Review hosts file changes before saving</b></summary>
+
+<img src="docs/images/hosts-file-review.png" alt="Review hosts file changes dialog showing one changed line before saving" width="900">
+
+</details>
+
+<details>
+<summary><b>IPv4 subnet calculator (light theme)</b></summary>
+
+<img src="docs/images/network-utilities.png" alt="IPv4 subnet calculator showing network, broadcast, usable range and masks for a /26" width="900">
+
+</details>
+
+<details>
+<summary><b>Update checks in App settings</b></summary>
+
+<img src="docs/images/settings-updates.png" alt="App settings Updates section with automatic and beta update options and the latest stable release" width="900">
+
 </details>
 
 ## Download
