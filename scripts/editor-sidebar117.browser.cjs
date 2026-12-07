@@ -107,14 +107,21 @@ async function compactSidebar(){
    const files=page.locator('[data-editor-files-panel="files"]'),text=page.locator('[data-ed-text]');
    await page.evaluate(theme=>setTheme(theme),theme);
    await sidebar.waitFor({state:'hidden'});
-   await page.screenshot({path:path.join(out,'editor-compact-closed-'+theme+'.png')});
+   assert.equal(await text.inputValue(),'hostname second\n');
    await files.focus();await page.keyboard.press('Home');
+   await sidebar.waitFor({state:'visible'});
+   await docs.click();await sidebar.waitFor({state:'hidden'});
+   await docs.focus();
+   await page.screenshot({path:path.join(out,'editor-compact-closed-'+theme+'.png')});
+   await page.keyboard.press('Enter');
    await sidebar.waitFor({state:'visible'});
    assert.equal(await docs.getAttribute('aria-expanded'),'true');
    assert(await docs.evaluate(el=>document.activeElement===el));
    assert(await sidebar.evaluate(el=>getComputedStyle(el.parentElement).position==='absolute' ||
      getComputedStyle(el.closest('.nt-editor-files-shell')).position==='absolute'));
    assert.equal(await page.locator('.nt-editor-files-resize').isVisible(),false);
+   const names=await page.locator('[data-ed-doc-uid]').allTextContents();
+   assert(names.some(name=>name.includes('first.cfg'))&&names.some(name=>name.includes('second.cfg')));
    await page.screenshot({path:path.join(out,'editor-compact-docs-'+theme+'.png')});
    const row=page.locator('[data-ed-doc-uid]').first();
    await row.focus();await page.keyboard.press('Enter');
