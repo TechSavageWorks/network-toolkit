@@ -68,6 +68,7 @@ type sftpModel struct {
 	busy         bool
 	err          string
 	loaded       bool
+	readOnly     bool
 	// gen changes with every listing, so a drag or a dialog that started on
 	// an older one can tell.
 	gen int
@@ -106,6 +107,7 @@ type sftpUI struct {
 	scroll   *ui.Scroll
 	status   *ui.Label
 	foot     *ui.Label
+	writeOnly []*btn
 	free     []*btn // disabled while busy
 	needFile []*btn // need a selection
 	editor   *btn
@@ -204,7 +206,7 @@ func (f *sftpUI) current() *sftpModel {
 	key := sftpIdentity(s)
 	m := f.models[s.info.ID]
 	if m == nil || m.identity != key {
-		m = &sftpModel{id: s.info.ID, identity: key, status: "idle", folder: "."}
+		m = &sftpModel{id: s.info.ID, identity: key, status: "idle", folder: ".", readOnly: f.w.detached()}
 		if f.noSFTP[sftpDevice(s)] {
 			m.status = "unsupported"
 		}
@@ -272,6 +274,13 @@ func (f *sftpUI) request(m *sftpModel, action string, extra map[string]any) (map
 	if m.status != "supported" {
 		return nil, errors.New("This SSH session does not support SFTP browsing.")
 	}
+	if m.readOnly {
+		switch action {
+		case "list", "stat", "preview", "read-text":
+		default:
+			return nil, errors.New("This detached SFTP browser is read-only. Drag files to Windows Explorer to copy them.")
+		}
+	}
 	body := map[string]any{"sessionId": m.id, "action": action}
 	for k, v := range extra {
 		body[k] = v
@@ -292,18 +301,21 @@ func (f *sftpUI) probe(m *sftpModel) {
 	if s := f.w.current(); s != nil {
 		device = sftpDevice(s)
 	}
-	app.Go(f.w.shell, func() (bool, error) {
-		var out struct {
-			Supported bool `json:"supported"`
-		}
+	type probeResult struct {
+		Supported bool `json:"supported"`
+		ReadOnly  bool `json:"readOnly"`
+	}
+	app.Go(f.w.shell, func() (probeResult, error) {
+		var out probeResult
 		err := f.post(context.Background(), map[string]any{"sessionId": m.id, "action": "probe"}, &out)
-		return out.Supported, err
-	}, func(ok bool, err error) {
+		return out, err
+	}, func(out probeResult, err error) {
 		if !f.live(m) {
 			return
 		}
+		m.readOnly = m.readOnly || out.ReadOnly
 		m.status = "unsupported"
-		if err == nil && ok {
+		if err == nil && out.Supported {
 			m.status = "supported"
 			f.yesSFTP[device] = true
 		} else if err == nil {
@@ -518,6 +530,7 @@ func (f *sftpUI) build() {
 	f.edit = sftpBtn("Edit", "", "", kindGhost, func() { t.command("edit") })
 	f.newFile = sftpBtn("+ File", "", "", kindGhost, func() { t.command("newFile") })
 	preview := sftpBtn("Preview", "", "", kindGhost, func() { t.command("preview") })
+	f.writeOnly = []*btn{folder, upload, download, rename, del, fromWin}
 	f.free = []*btn{folder, upload, f.newFile}
 	f.needFile = []*btn{download, rename, del, f.edit, preview}
 	fileTools := &growWrap{gap: 5, basis: 75, min: 65}
@@ -568,16 +581,28 @@ func (f *sftpUI) render() {
 		f.who.Text = s.info.Username + "@" + s.info.Host
 		f.browser.Label = "SFTP browser for " + name
 		f.filter.SetValue(m.filter)
-		f.editor.Hidden = PreferEditorConnection == nil
-		f.edit.Hidden = EditRemoteFile == nil
-		f.newFile.Hidden = EditRemoteFile == nil
-		f.expand.Hidden = OpenSFTPTool == nil
-		f.foot.Text = f.dragHint()
 		if f.w.x != nil && f.w.x.Focused(f.address) {
 			// keep what is being typed
 		} else {
 			f.address.SetValue(m.folder)
 		}
+	}
+	for _, b := range f.writeOnly {
+		b.Hidden = m.readOnly
+	}
+	f.editor.Hidden = PreferEditorConnection == nil || m.readOnly
+	f.edit.Hidden = EditRemoteFile == nil || !f.allows(m, "edit")
+	f.newFile.Hidden = EditRemoteFile == nil || m.readOnly
+	f.expand.Hidden = OpenSFTPTool == nil || m.readOnly
+	f.foot.Text = f.dragHint()
+	if m.readOnly {
+		hint := f.foot.Text
+		if f.allows(m, "edit") {
+			hint = "Edit opens in the main window"
+		} else if hint == "" {
+			hint = "Preview files here"
+		}
+		f.foot.Text = "Read-only · " + hint
 	}
 	f.paint()
 	if !m.loaded && !m.loading {
@@ -783,7 +808,7 @@ func (r *sftpRow) Event(x *ui.Ctx, e *ui.Event) bool {
 	case ui.MouseUp:
 		if d := r.drag; d != nil {
 			r.drag = nil
-			if !d.handed {
+			if !d.handed || d.waiting {
 				r.discard(d)
 			}
 		}
@@ -796,6 +821,7 @@ func (r *sftpRow) Event(x *ui.Ctx, e *ui.Event) bool {
 		f.paint()
 		if e.Button == ui.ButtonLeft && e.Clicks < 2 && f.w.shell.CanDragToExplorer() && !e.Ctrl() && !e.Shift() && !e.Alt() {
 			r.drag = &sftpDrag{from: e.Pos, gen: m.gen}
+			x.Capture(r) // The file name is a child label; the row owns its gesture.
 		}
 		if e.Button == ui.ButtonRight {
 			f.menu(x, m, m.chosen(), ui.Rect{X: e.Pos.X, Y: e.Pos.Y})
@@ -807,6 +833,11 @@ func (r *sftpRow) Event(x *ui.Ctx, e *ui.Event) bool {
 		return true
 	case ui.KeyDown:
 		switch {
+		case e.Key == ui.KeyEscape && r.drag != nil:
+			d := r.drag
+			r.drag = nil
+			r.discard(d)
+			return true
 		case e.Key == ui.KeyEnter:
 			f.open(m, r.e)
 			return true
@@ -861,7 +892,7 @@ func (r *sftpRow) register(d *sftpDrag) {
 		return out.ID, err
 	}, func(id string, err error) {
 		d.id, d.err, d.ready = id, err, true
-		if err == nil && (!r.valid(d) && !d.handed) {
+		if err == nil && !r.valid(d) {
 			r.discard(d)
 			return
 		}
@@ -879,10 +910,11 @@ func (r *sftpRow) handoff(d *sftpDrag) {
 		}
 		return
 	}
-	if r.f.current() != r.m || r.m.gen != d.gen {
+	if !r.valid(d) {
 		r.discard(d)
 		return
 	}
+	d.waiting = false
 	id := d.id
 	f.w.shell.DragToExplorer(id, func(outcome string, err error) {
 		if err != nil {
@@ -964,7 +996,7 @@ func (f *sftpUI) open(m *sftpModel, e sftpEntry) {
 		f.load(m, e.Path)
 		return
 	}
-	if EditRemoteFile == nil {
+	if m.readOnly || EditRemoteFile == nil {
 		f.preview(m)
 		return
 	}
@@ -973,9 +1005,24 @@ func (f *sftpUI) open(m *sftpModel, e sftpEntry) {
 
 // ---- commands ----
 
+func (f *sftpUI) allows(m *sftpModel, action string) bool {
+	if !m.readOnly {
+		return true
+	}
+	switch action {
+	case "up", "home", "root", "refresh", "preview", "copyPath", "open":
+		return true
+	case "edit":
+		return EditRemoteFile != nil && f.w.detached() && f.w.dv.workspace &&
+			string(f.w.app.Status["windowSend"]) == "true" && string(f.w.app.Status["windowSendRemote"]) == "true"
+	default:
+		return false
+	}
+}
+
 func (f *sftpUI) command(name string) {
 	m := f.current()
-	if m == nil || m.status != "supported" {
+	if m == nil || m.status != "supported" || !f.allows(m, name) {
 		return
 	}
 	file := m.chosen()
@@ -1039,35 +1086,36 @@ func (f *sftpUI) command(name string) {
 }
 
 func (f *sftpUI) menu(x *ui.Ctx, m *sftpModel, file *sftpEntry, at ui.Rect) {
-	cmd := func(name string) func() { return func() { f.command(name) } }
 	var items []ui.MenuItem
+	add := func(name, text string) {
+		if f.allows(m, name) {
+			items = append(items, ui.MenuItem{Text: text, Action: func() { f.command(name) }})
+		}
+	}
 	if file != nil {
 		if file.Directory {
-			items = append(items, ui.MenuItem{Text: "Open folder", Action: cmd("open")})
+			add("open", "Open folder")
 		} else {
 			if EditRemoteFile != nil {
-				items = append(items, ui.MenuItem{Text: "Edit text file", Action: cmd("edit")})
+				add("edit", "Edit text file")
 			}
-			items = append(items, ui.MenuItem{Text: "Preview", Action: cmd("preview")})
+			add("preview", "Preview")
 		}
-		items = append(items,
-			ui.MenuItem{Text: "Download", Action: cmd("download")},
-			ui.MenuItem{Text: "Rename", Action: cmd("rename")},
-			ui.MenuItem{Text: "Copy", Action: cmd("copy")},
-			ui.MenuItem{Text: "Cut / Move", Action: cmd("cut")},
-			ui.MenuItem{Text: "Permissions", Action: cmd("permissions")},
-			ui.MenuItem{Text: "Delete", Action: cmd("delete")},
-			ui.MenuItem{Text: "Copy path", Action: cmd("copyPath")})
+		add("download", "Download")
+		add("rename", "Rename")
+		add("copy", "Copy")
+		add("cut", "Cut / Move")
+		add("permissions", "Permissions")
+		add("delete", "Delete")
+		add("copyPath", "Copy path")
 	}
-	items = append(items,
-		ui.MenuItem{Text: "Paste here", Action: cmd("paste")},
-		ui.MenuItem{Text: "New folder", Action: cmd("new")})
+	add("paste", "Paste here")
+	add("new", "New folder")
 	if EditRemoteFile != nil {
-		items = append(items, ui.MenuItem{Text: "New text file", Action: cmd("newFile")})
+		add("newFile", "New text file")
 	}
-	items = append(items,
-		ui.MenuItem{Text: "Upload from Windows", Action: cmd("uploadWindows")},
-		ui.MenuItem{Text: "Refresh", Action: cmd("refresh")})
+	add("uploadWindows", "Upload from Windows")
+	add("refresh", "Refresh")
 	ui.OpenMenu(x, at, items, 165)
 }
 
@@ -1156,7 +1204,7 @@ func (f *sftpUI) uploadFromWindows(m *sftpModel) {
 }
 
 func (f *sftpUI) uploadTarget(m *sftpModel, folder string, gen int) bool {
-	return f.live(m) && f.current() == m && m.folder == folder && m.gen == gen && m.status == "supported" && !m.busy && !m.loading && f.w.shell.View() == nil
+	return f.live(m) && f.current() == m && m.folder == folder && m.gen == gen && m.status == "supported" && !m.busy && !m.loading && !m.readOnly && !f.w.detached()
 }
 
 func (f *sftpUI) confirmLocalUpload(m *sftpModel, files []string) {

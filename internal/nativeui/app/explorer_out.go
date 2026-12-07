@@ -58,7 +58,7 @@ func (d *explorerOut) move(at ui.Point) {
 
 // release ends the gesture: a drag that was never handed over is cancelled.
 func (d *explorerOut) release() {
-	if !d.handed {
+	if !d.handed || d.waiting {
 		d.released = true
 		d.discard()
 	}
@@ -73,7 +73,7 @@ func (d *explorerOut) register() {
 		return out.ID, err
 	}, func(id string, err error) {
 		d.id, d.err, d.ready = id, err, true
-		if err == nil && !d.handed && (d.released || !d.valid()) {
+		if err == nil && (d.released || !d.valid()) {
 			d.discard()
 			return
 		}
@@ -90,10 +90,11 @@ func (d *explorerOut) handoff() {
 		}
 		return
 	}
-	if !d.valid() {
+	if d.released || !d.valid() {
 		d.discard()
 		return
 	}
+	d.waiting = false
 	id := d.id
 	d.shell.DragToExplorer(id, func(outcome string, err error) {
 		if err != nil {
