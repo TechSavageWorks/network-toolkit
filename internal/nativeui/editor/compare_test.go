@@ -158,3 +158,26 @@ func containsWidget(b *ui.Box, w ui.Widget) bool {
 	}
 	return false
 }
+
+func TestCompareToMenuIdentifiesTheExactTab(t *testing.T) {
+	e, u, l, _, _ := newTestEditor(t, ui.Dark)
+	origin := openText(t, e, l, "baseline.cfg", "baseline")
+	first := openText(t, e, l, "first/config.txt", "first")
+	second := openText(t, e, l, "second/config.txt", "second")
+	second.dirty = true
+	e.compareToMenu(&u.Ctx, origin, ui.Point{X: 30, Y: 30})
+	menu, ok := u.Focus().(*ui.Menu)
+	if !ok || len(menu.Items) != 5 || menu.Active != 1 {
+		t.Fatalf("comparison menu has no focused first choice: %v", u.Focus())
+	}
+	if menu.Items[1].Text != first.Name() || !strings.Contains(menu.Items[1].Sub, first.Path+" · Tab 2") ||
+		menu.Items[2].Text != second.Name()+" · Unsaved" || !strings.Contains(menu.Items[2].Sub, second.Path+" · Tab 3") ||
+		menu.Items[4].Text != "Cancel" {
+		t.Fatalf("ambiguous comparison targets: %+v", menu.Items)
+	}
+	u.Dispatch(&ui.Event{Kind: ui.KeyDown, Key: ui.KeyArrowDown})
+	u.Dispatch(&ui.Event{Kind: ui.KeyDown, Key: ui.KeyEnter})
+	if e.cmp == nil || e.cmp.doc(0) != origin || e.cmp.doc(1) != second {
+		t.Fatal("the comparison opened a different same-named document")
+	}
+}

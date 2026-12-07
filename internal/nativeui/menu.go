@@ -47,7 +47,8 @@ type Menu struct {
 	MinW    float64
 	onClose func()
 	scroll  float64
-	console bool // Terminal context menu uses terminal-interaction.css sizing.
+	console   bool // Terminal context menu uses terminal-interaction.css sizing.
+	atPointer bool // Position inside the window at the pointer or keyboard anchor.
 }
 
 const menuRowH = 30
@@ -301,6 +302,13 @@ func OpenMenu(x *Ctx, anchor Rect, items []MenuItem, minW float64) {
 	openMenu(x, anchor, &Menu{Items: items, Active: -1, MinW: minW})
 }
 
+// OpenMenuAt opens a context menu at the pointer and focuses its first action.
+func OpenMenuAt(x *Ctx, at Point, items []MenuItem, minW float64) {
+	m := &Menu{Items: items, Active: -1, MinW: minW, atPointer: true}
+	m.step(1)
+	openMenu(x, Rect{X: at.X, Y: at.Y}, m)
+}
+
 // OpenTerminalMenu displays the terminal's commands at the pointer or keyboard anchor.
 func OpenTerminalMenu(x *Ctx, at Point, items []MenuItem) {
 	m := &Menu{Items: items, Active: -1, MinW: 250, console: true}
@@ -322,7 +330,7 @@ func openMenu(x *Ctx, anchor Rect, m *Menu) {
 			m.MinW = 250
 		}
 		s := m.Measure(x, Size{win.W, win.H})
-		if m.console {
+		if m.console || m.atPointer {
 			s.W = math.Min(s.W, math.Max(0, win.W-12))
 			s.H = math.Min(s.H, math.Max(0, win.H-12))
 			return Rect{clamp(anchor.X, 6, win.W-6-s.W), clamp(anchor.Y, 6, win.H-6-s.H), s.W, s.H}

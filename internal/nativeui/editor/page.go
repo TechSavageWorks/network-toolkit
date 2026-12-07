@@ -972,24 +972,39 @@ func (e *Editor) openTabMenu(x *ui.Ctx, d *Document, at ui.Point) {
 			}
 		}},
 	}
-	ui.OpenMenu(x, ui.Rect{X: at.X, Y: at.Y, W: 1, H: 0}, items, 220)
+	ui.OpenMenuAt(x, at, items, 220)
 }
 
-// compareToMenu lists the other open documents to compare d with.
+// compareToMenu shows the path, source and tab number so two same-named
+// documents can be distinguished, including dirty and remote documents.
 func (e *Editor) compareToMenu(x *ui.Ctx, d *Document, at ui.Point) {
-	var items []ui.MenuItem
-	for _, o := range e.docs {
-		if o == d {
+	items := []ui.MenuItem{{Title: true, Text: "Compare " + d.Name() + " to…"}}
+	for i, target := range e.docs {
+		if target == d {
 			continue
 		}
-		o := o
-		items = append(items, ui.MenuItem{Text: o.Name(), Hint: o.Source, Action: func() { e.compareWith(d, o) }})
+		name := target.Name()
+		if target.Dirty() {
+			name += " · Unsaved"
+		}
+		items = append(items, ui.MenuItem{
+			Text: name,
+			Sub:  fmt.Sprintf("%s · %s · Tab %d", target.Source, target.Path, i+1),
+			Action: func() {
+				if e.indexOf(d) < 0 || e.indexOf(target) < 0 {
+					e.setMessage("Those documents are no longer available for comparison.", true)
+					return
+				}
+				e.compareWith(d, target)
+			},
+		})
 	}
-	if len(items) == 0 {
+	if len(items) == 1 {
 		e.setMessage("Open another document in this window to compare.", false)
 		return
 	}
-	ui.OpenMenu(x, ui.Rect{X: at.X, Y: at.Y, W: 1, H: 0}, items, 220)
+	items = append(items, ui.MenuItem{Divider: true}, ui.MenuItem{Text: "Cancel"})
+	ui.OpenMenuAt(x, at, items, 220)
 }
 
 // openContextMenu is the text's right-click menu (editor-context-menu.js:
