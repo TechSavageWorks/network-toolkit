@@ -1,6 +1,6 @@
 ## Update banners, copy appearance, and startup mode
 
-PR #359 batches the sidebar mode switch, the automatic Native update notice, and the Open Updates recovery button with the scoped terminal copy and mode-labelled splash changes from #360 and #361. Preserve both Win32 focus and cursor paths when merging. This integration retains the 1.21.150 base version and Stable markers. When the 1.21.150 publication and exact checks pass, recheck main and stage the next unused full Stable version. Keep update opt-in and download/install consent, and do not claim personal Windows verification.
+PR #359 batches the sidebar mode switch, the automatic Native update notice, and the Open Updates recovery button with the scoped terminal copy and mode-labelled splash changes from #360 and #361. Preserve both Win32 focus and cursor paths when merging. 1.21.150 Stable was signed and verified before staging 1.21.151. The Classic confirmation fixture now supplies the real sidebar registration and Windows state; verify both exact release gates. Keep update opt-in and download/install consent, and do not claim personal Windows verification.
 
 ## Takeover brief: batch the remaining Native parity fixes (#355)
 

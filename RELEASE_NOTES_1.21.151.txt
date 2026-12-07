@@ -1,0 +1,10 @@
+Network Toolkit 1.21.151
+
+What's New
+- Switch Native or Classic from the sidebar. The startup splash shows which interface is opening.
+- Native checks for updates when you return to the window, and the filename warning opens Updates directly.
+- Both terminal interfaces use the same copy pointer and compact Copy hint.
+
+Additional details
+- The new sidebar switch uses the same restart confirmation and safeguards as App settings.
+- This full release is available on the Stable update channel.
