@@ -210,6 +210,9 @@ func TestHostedTransferWindowToExplorer(t *testing.T) {
 	err = win32.Run(win32.Options{Title: "Network Toolkit synthetic SFTP export", Width: 960, Height: 700, Ready: func(w *win32.Window) {
 		shell.SetPost(w.Post)
 		shell.SetExplorerDrag(func() (string, error) {
+			if f.Cue {
+				defer nativeuitest.ShowHostedPointer()()
+			}
 			outcome, err := desktop.RunExplorerDrag(ctx, w.HWND(), f.URL, f.Token, w.ReleasePointer)
 			if outcome != "" {
 				w.EndPointer()

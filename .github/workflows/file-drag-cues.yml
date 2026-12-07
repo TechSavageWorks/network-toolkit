@@ -7,7 +7,7 @@ on:
     paths:
       - .github/workflows/file-drag-cues.yml
       - scripts/native-file-cue-capture.ps1
-      - scripts/native-file-cue-desktop.ps1
+      - internal/nativeui/nativeuitest/pointer_windows.go
       - scripts/native-editor-file-cue.ps1
       - scripts/native-terminal-sftp123.ps1
       - scripts/sftp-direct121-native-driver.js
@@ -42,8 +42,6 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - name: Enable the hosted VM's system pointer without changing cursor shapes
-        run: ./scripts/native-file-cue-desktop.ps1 -Mode Prepare -StateFile "$env:RUNNER_TEMP/cue-desktop.json"
       - name: Check source notice lifetime and build the Native fixture
         shell: pwsh
         run: |
@@ -76,6 +74,3 @@ jobs:
           path: ${{ runner.temp }}/file-drag-cues
           if-no-files-found: error
           retention-days: 14
-      - name: Restore hosted Mouse Keys settings
-        if: always()
-        run: ./scripts/native-file-cue-desktop.ps1 -Mode Restore -StateFile "$env:RUNNER_TEMP/cue-desktop.json"

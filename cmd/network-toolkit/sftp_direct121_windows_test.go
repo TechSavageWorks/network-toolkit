@@ -27,6 +27,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 	"networktoolkit/internal/desktop"
+	"networktoolkit/internal/nativeui/nativeuitest"
 )
 
 // The only sources/destinations are temporary synthetic files. Full production
@@ -593,7 +594,8 @@ func TestNativeSFTPDirect121InstalledWebView2(t *testing.T) {
 		result <- e
 		cancel()
 	}()
-	err = desktop.Run(ctx, desktop.Config{Title: "Network Toolkit synthetic SFTP121 acceptance", URL: server.URL + "/", SessionToken: a.token, DataDir: filepath.Join(private, "webview"), Stop: cancel, NativeFileDragObserver: func(event desktop.NativeFileDragObservation) {
+	restorePointer := func() {}
+	err = desktop.Run(ctx, desktop.Config{Title: "Network Toolkit synthetic SFTP121 acceptance", URL: server.URL + "/", SessionToken: a.token, DataDir: filepath.Join(private, "webview"), Stop: cancel, OnClosing: func() { restorePointer() }, NativeFileDragObserver: func(event desktop.NativeFileDragObservation) {
 		if cueOnly {
 			file, e := os.OpenFile(filepath.Join(traceDir122, "classic.jsonl"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
 			if e == nil {
@@ -606,7 +608,12 @@ func TestNativeSFTPDirect121InstalledWebView2(t *testing.T) {
 			nativeTrace = append(nativeTrace, event)
 		}
 		mu.Unlock()
-	}, OnReady: func() { close(ready) }})
+	}, OnReady: func() {
+		if cueOnly {
+			restorePointer = nativeuitest.ShowHostedPointer()
+		}
+		close(ready)
+	}})
 	if err != nil {
 		t.Errorf("native full app: %v", err)
 		cancel()
