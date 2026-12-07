@@ -59,7 +59,11 @@ async function shoot(browser, spec, theme) {
   await page.evaluate(pg => navigate(pg), spec.page);
   await page.waitForTimeout(700);
   if (spec.classic) {
-    try { await page.evaluate(js => eval(js), spec.classic); } catch (e) { console.log(spec.name, 'action failed:', e.message); }
+    try {
+      await page.evaluate(js => eval(js), spec.classic);
+    } catch (error) {
+      throw new Error(`Could not prepare Classic scene ${spec.name} (${theme})`, {cause: error});
+    }
     await page.waitForTimeout(900);
   }
   await page.screenshot({path: path.join(out, spec.name + '-' + theme + '.png')});
@@ -74,13 +78,18 @@ async function sideBySide(browser) {
       const n = spec.name + '-' + theme;
       if (only && !only.has(spec.name)) continue;
       const png = path.join(fixtureDir, n + '.png'), svg = path.join(fixtureDir, n + '.svg'), cl = path.join(out, n + '.png');
+      if (!fs.existsSync(png) && !fs.existsSync(svg)) throw new Error('Missing native render for ' + n);
+      if (!fs.existsSync(cl)) throw new Error('Missing Classic render for ' + n);
       const native = fs.existsSync(png) ? '<img src="data:image/png;base64,' + fs.readFileSync(png).toString('base64') + '">'
-        : fs.existsSync(svg) ? fs.readFileSync(svg, 'utf8') : '';
-      const classic = fs.existsSync(cl) ? '<img src="data:image/png;base64,' + fs.readFileSync(cl).toString('base64') + '">' : '';
+        : fs.readFileSync(svg, 'utf8');
+      const classic = '<img src="data:image/png;base64,' + fs.readFileSync(cl).toString('base64') + '">';
       await page.setContent('<body style="margin:0;background:#f0f;font:16px sans-serif"><div style="height:40px;color:#fff;background:#000;padding:10px">' + n +
         ' · NATIVE (left) / CLASSIC (right)</div><div style="display:flex;gap:20px"><div style="width:1280px;height:800px;overflow:hidden">' + native +
         '</div><div style="width:1280px;height:800px;overflow:hidden">' + classic + '</div></div></body>');
-      await page.waitForTimeout(50);
+      await page.evaluate(async () => {
+        await Promise.all(Array.from(document.images, image => image.decode()));
+        await document.fonts.ready;
+      });
       await page.screenshot({path: path.join(sideOut, n + '.png')});
     }
   }
