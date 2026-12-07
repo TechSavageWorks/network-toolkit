@@ -17,15 +17,21 @@ async function execute(c){
  if(c.action==='verify-cue-phase'){
   const phase=c.destination,want=phase.startsWith('held-');
   await wait(()=>Boolean(document.querySelector('.terminal-tab-drag-indicator'))===want,'cue visibility at '+phase);
-  if(!document.querySelector('[data-rb-item="'+CSS.escape(activeCuePath)+'"]')?.classList.contains('selected'))throw Error('Source selection lost at '+phase);
+  const selected=!!document.querySelector('[data-rb-item="'+CSS.escape(activeCuePath)+'"]')?.classList.contains('selected');
+  // Classic's existing focused file-pane Escape handler clears selection.
+  // Require selection while held and on release; record the actual cancel
+  // reference instead of imposing Native's retained-selection behavior on it.
+  if(selected!==(phase!=='escaped'&&phase!=='cancelled'))throw Error('Unexpected source selection at '+phase+': '+selected);
   if(phase==='released'){await wait(()=>[...ed().documents.values()].some(d=>d.path===activeCuePath&&!d.loading&&d.content==='SYNTHETIC DIRECT121 FILE\n'),'released file opened exactly');return execute({action:'verify-dirty'});}
   if([...ed().documents.values()].some(d=>d.path===activeCuePath))throw Error('Held/cancelled drag opened source at '+phase);
   return execute({action:'verify-dirty'});
  }
  if(c.action==='verify-cue-cleared'){
   await wait(()=>!document.querySelector('.terminal-tab-drag-indicator'),'copy cue and source notice cleared after cancellation');
+  // OLE consumes one Escape; it must not clear the source selection as a
+  // second keypress in the file pane would.
   const row=document.querySelector('[data-rb-item="/one.txt"]');
-  if(!row?.classList.contains('selected')&&!row?.classList.contains('is-selected')&&row?.getAttribute('aria-selected')!=='true')throw Error('Source selection was not retained');
+  if(!row?.classList.contains('selected'))throw Error('Source selection was not retained after OLE cancellation');
   return execute({action:'verify-dirty'});
  }
  if(c.action==='setup-local-cue'){

@@ -461,7 +461,7 @@ func TestNativeSFTPDirect121InstalledWebView2(t *testing.T) {
 								return e
 							}
 							attempt["cancelNoWrites"] = true
-							attempt["cueClearedAndSelectionKept"] = true
+							attempt["cueCleared"] = true
 							if gestureErr != nil {
 								return fmt.Errorf("actual %s gesture observations failed after verified cancellation: %w %s", name, gestureErr, out)
 							}

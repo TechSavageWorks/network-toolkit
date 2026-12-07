@@ -63,7 +63,7 @@ func (h *nativeEditorFixture) editorFileCueInput(view, source, label string) err
 		}
 		if raw, err := os.ReadFile(filepath.Join(out, "phase")); err == nil {
 			phase := string(raw)
-			if !observed[phase] {
+			if phase != "" && !observed[phase] {
 				if _, err := h.command(view, nativeEditorCommand{Action: "verify-cue-phase", Destination: phase}); err != nil {
 					return err
 				}

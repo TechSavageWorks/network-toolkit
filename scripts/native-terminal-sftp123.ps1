@@ -235,6 +235,7 @@ try{
  $inputEvidence=@{sourceToken=[SFTPDirectInput]::TokenFacts($OwnerProcessID);targetToken=[SFTPDirectInput]::TokenFacts($explorerPID);tokenFactFields=@('elevated','integrityRID','error');source=@($source.X,$source.Y);target=@($to.X,$to.Y);targetClass='UIItemsView';targetBounds=@($bounds.Left,$bounds.Top,$bounds.Width,$bounds.Height);targetVerified=$true;mode=$Mode;speed=$Speed;timing=$timing;clock='Windows GetTickCount64 milliseconds since boot'}
  $inputEvidence|ConvertTo-Json -Depth 8 -Compress|Set-Content -LiteralPath ($FinishedFile+'.input.json') -Encoding UTF8
  [void][SFTPDirectInput]::SetCursorPos($source.X,$source.Y);$drag.since=[SFTPDirectInput]::GetTickCount64();Read-NativeDrag;if($Mode -eq 'BaselineSaveDialog'){Mark-Input 'baseline-real-hover';Start-Sleep -Milliseconds 1500};Mark-Input 'press-before';[SFTPDirectInput]::mouse_event(2,0,0,0,[UIntPtr]::Zero);Mark-Input 'press-after'
+ $cancelSent=$false
  try{
   Start-Sleep -Milliseconds $timing.press
   Mark-Input 'threshold-before';[void][SFTPDirectInput]::SetCursorPos($source.X+10,$source.Y+2);Mark-Input 'threshold-after';Start-Sleep -Milliseconds $timing.threshold
@@ -256,10 +257,10 @@ try{
    Capture-Cue 'held-ole-no-drop' $true
    [void][SFTPDirectInput]::SetCursorPos($to.X,$to.Y);Wait-NativeDropAccepted $to.X $to.Y
   }
-  if($Mode -eq 'CancelBefore'){Mark-Input 'escape-before';[SFTPDirectInput]::keybd_event(27,0,0,[UIntPtr]::Zero);Start-Sleep -Milliseconds 150;[SFTPDirectInput]::keybd_event(27,0,2,[UIntPtr]::Zero)}
+  if($Mode -eq 'CancelBefore'){Mark-Input 'escape-before';[SFTPDirectInput]::keybd_event(27,0,0,[UIntPtr]::Zero);Start-Sleep -Milliseconds 150;[SFTPDirectInput]::keybd_event(27,0,2,[UIntPtr]::Zero);$cancelSent=$true}
  }finally{
   # A failed observation must cancel the synthetic gesture before mouse-up.
-  if($CueDirectory -and $Mode -eq 'CancelBefore'){[SFTPDirectInput]::keybd_event(27,0,0,[UIntPtr]::Zero);Start-Sleep -Milliseconds 150;[SFTPDirectInput]::keybd_event(27,0,2,[UIntPtr]::Zero)}
+  if($CueDirectory -and $Mode -eq 'CancelBefore' -and !$cancelSent){[SFTPDirectInput]::keybd_event(27,0,0,[UIntPtr]::Zero);Start-Sleep -Milliseconds 150;[SFTPDirectInput]::keybd_event(27,0,2,[UIntPtr]::Zero)}
   Mark-Input 'release-before';[SFTPDirectInput]::mouse_event(4,0,0,0,[UIntPtr]::Zero);Mark-Input 'release-after'
  }
  Check-OwnedDialogs

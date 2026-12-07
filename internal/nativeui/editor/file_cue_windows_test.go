@@ -167,7 +167,7 @@ func TestEditorFilesHeldCueWindows(t *testing.T) {
 					}
 					if raw, err := os.ReadFile(filepath.Join(out, "phase")); err == nil {
 						phase := string(raw)
-						if !phases[phase] {
+						if phase != "" && !phases[phase] {
 							want := strings.HasPrefix(phase, "held-")
 							opened := phase == "released" && len(ed.docs) == 1
 							if paint.seenHint == want && (phase != "released" || opened) {
