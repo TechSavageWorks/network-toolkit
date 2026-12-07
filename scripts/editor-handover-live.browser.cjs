@@ -9,6 +9,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const {NTK_HANDOVER_MAIN_URL:mainURL,NTK_HANDOVER_MAIN_TOKEN:mainToken,NTK_HANDOVER_EDITOR_URL:editorURL,NTK_HANDOVER_EDITOR_TOKEN:editorToken}=process.env;
+const nativeSender=process.env.NTK_HANDOVER_NATIVE_SENDER==='1';
 const nativeReceiver=process.env.NTK_HANDOVER_NATIVE_RECEIVER==='1';
 const files=JSON.parse(process.env.NTK_HANDOVER_FILES||'null');
 const output=process.env.TOOLKIT_TEST_OUTPUT||process.env.NTK_BROWSER_OUTPUT_DIR;
@@ -31,6 +32,23 @@ const pass=text=>console.log('PASS '+text);
  const docs=page=>page.evaluate(()=>[...NetworkToolkitFileEditor.documents.values()].map(d=>({name:d.path.split(/[\\/]/).pop(),path:d.path,text:d.content,dirty:!!d.dirty,eol:d.eol,encoding:d.encoding,frozen:!!d.frozen,untitled:!!d.untitled,active:d===NetworkToolkitFileEditor.active,undo:[...d.undo],redo:[...d.redo]})));
  let main,editor;
  try{
+  if(nativeSender){
+   editor=await app(editorURL,editorToken,'editor');
+   await editor.waitForFunction(()=>NetworkToolkitFileEditor.documents.size===2&&[...NetworkToolkitFileEditor.documents.values()].every(d=>!d.frozen&&NetworkToolkitFileEditor.session.isKept(d)),null,{timeout:90000});
+   const received=await docs(editor);
+   assert.deepEqual(received.map(d=>[d.name,d.dirty,d.untitled]),[['notes.txt',true,false],['Untitled.txt',true,true]]);
+   assert.equal(received[0].text,'native edit\nhostname lab-switch-01\ninterface Gi0/1\n');
+   assert.equal(received[0].eol,'CRLF');
+   assert.equal(received[1].text,'native draft 😀');
+   assert(received.every(d=>!d.frozen&&d.undo.length>0));
+   // Keep the receiving page open until its asynchronous acknowledgement reaches the sender.
+   for(let n=0;!fs.existsSync(process.env.NTK_HANDOVER_ACK_MARKER);n++){
+    assert(n<200,'Native did not confirm ownership release');
+    await editor.waitForTimeout(100);
+   }
+   pass('Classic retained both Native edits, names, line endings and undo histories');
+   return;
+  }
   main=await app(mainURL,mainToken,'main');
   if(!nativeReceiver)editor=await app(editorURL,editorToken,'editor');
   assert.equal(await main.evaluate(()=>WINDOW_MODE),'main');

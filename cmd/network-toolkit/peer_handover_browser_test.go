@@ -32,7 +32,7 @@ func TestEditorHandoverBrowser(t *testing.T) {
 	if os.Getenv("NTK_PEER_SEND_BROWSER") != "1" {
 		t.Skip("requires the isolated Playwright browser")
 	}
-	for _, receiver := range []string{"classic", "native"} {
+	for _, receiver := range []string{"classic", "native", "native-sender"} {
 		t.Run(receiver, func(t *testing.T) { exerciseEditorHandoverBrowser(t, receiver) })
 	}
 }
@@ -131,7 +131,28 @@ func exerciseEditorHandoverBrowser(t *testing.T, receiver string) {
 			}
 		}()
 	}
+	var senderDone chan error
+	var senderLog bytes.Buffer
+	if receiver == "native-sender" {
+		command.Env = append(command.Env, "NTK_HANDOVER_NATIVE_SENDER=1", "NTK_HANDOVER_ACK_MARKER="+filepath.Join(folder, "native-confirmed"))
+		sender := exec.CommandContext(ctx, "go", "test", "-mod=vendor", "./internal/nativeui/editor", "-run", "^TestNativeSenderLoopbackFixture$", "-count=1", "-timeout=2m")
+		sender.Dir, sender.Env = command.Dir, command.Env
+		sender.Stdout, sender.Stderr = &senderLog, &senderLog
+		if err := sender.Start(); err != nil {
+			t.Fatal(err)
+		}
+		senderDone = make(chan error, 1)
+		go func() { senderDone <- sender.Wait() }()
+	}
 	output, err := command.CombinedOutput()
+	if senderDone != nil {
+		if err != nil {
+			cancel()
+		}
+		if senderErr := <-senderDone; senderErr != nil {
+			t.Errorf("Native sender: %v\n%s", senderErr, senderLog.String())
+		}
+	}
 	t.Log(string(output))
 	if err != nil {
 		t.Fatal(err)
@@ -139,7 +160,10 @@ func exerciseEditorHandoverBrowser(t *testing.T, receiver string) {
 	launchMu.Lock()
 	started := launches
 	launchMu.Unlock()
-	if started < 1 {
+	if receiver == "native-sender" && started != 0 {
+		t.Fatal("Native opened a connected fallback instead of handing both documents to Classic")
+	}
+	if receiver != "native-sender" && started < 1 {
 		t.Fatal("the tab that could not be carried never asked for a connected window")
 	}
 	// The receiving editor kept the unsaved text in its own session.

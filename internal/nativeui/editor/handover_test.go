@@ -15,6 +15,7 @@ import (
 
 	"networktoolkit/internal/editorbuffer"
 	ui "networktoolkit/internal/nativeui"
+	"networktoolkit/internal/nativeui/engine"
 	"networktoolkit/internal/nativeui/peersend"
 )
 
@@ -524,5 +525,68 @@ func TestNativeHandoverHistoryLossIsReportedAndLargeDirtyBuffersStayConnected(t 
 	}
 	if b.engineText(d.UID) != strings.Repeat("\n", handoverLines)+strings.Repeat("x", 81) {
 		t.Fatal("eligibility check changed a large document")
+	}
+}
+
+func TestNativeSenderLoopbackFixture(t *testing.T) {
+	if os.Getenv("NTK_HANDOVER_NATIVE_SENDER") != "1" {
+		t.Skip("started by the editor handover browser fixture")
+	}
+	var paths struct{ Notes string }
+	if err := json.Unmarshal([]byte(os.Getenv("NTK_HANDOVER_FILES")), &paths); err != nil {
+		t.Fatal(err)
+	}
+	client := engine.New(os.Getenv("NTK_HANDOVER_MAIN_URL"), os.Getenv("NTK_HANDOVER_MAIN_TOKEN"))
+	l := newLoop()
+	e := NewEditor(EngineBackend{Client: client}, l.post)
+	e.enableHandover(client.Do, true)
+	e.win = newWindowSync(e, nil, "")
+	e.OpenPath(paths.Notes)
+	ready := func() bool { return e.active != nil && !e.active.Loading && !e.active.Busy() }
+	l.pump(t, ready)
+	edit := func(text string) {
+		if _, err := e.active.Replace(Pos{}, Pos{}, text); err != nil {
+			t.Fatal(err)
+		}
+		l.pump(t, ready)
+	}
+	edit("native edit\n")
+	e.NewNamed("Untitled.txt")
+	l.pump(t, ready)
+	edit("native draft 😀")
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	for {
+		var receiver handoverReply
+		if err := client.Get(ctx, "/api/peer-handover/receiver", &receiver); err == nil && receiver.Available {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal("Classic did not report a receiving editor")
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+	finished := false
+	e.moveDocuments(append([]*Document(nil), e.docs...), "new", true, func(err error) {
+		if err != nil {
+			t.Error(err)
+		}
+		finished = true
+	})
+	for !finished {
+		select {
+		case fn := <-l.ch:
+			fn()
+		case <-ctx.Done():
+			t.Fatal("Native did not receive the per-document acknowledgement")
+		}
+	}
+	if len(e.docs) != 0 {
+		t.Fatal("Native kept a tab after Classic confirmed both documents")
+	}
+	if err := os.WriteFile(os.Getenv("NTK_HANDOVER_ACK_MARKER"), []byte("confirmed"), 0600); err != nil {
+		t.Fatal(err)
 	}
 }
