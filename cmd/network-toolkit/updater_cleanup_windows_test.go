@@ -34,9 +34,12 @@ $path=$env:NTK_CLEANUP_REVEAL_PATH
 $folder=[IO.Path]::GetDirectoryName($path)
 $shell=New-Object -ComObject Shell.Application
 $deadline=[DateTime]::UtcNow.AddSeconds(25)
+$seen=@{}
 do {
  foreach($window in @($shell.Windows())) {
   try {
+   $actualFolder=[string]$window.Document.Folder.Self.Path
+   $seen[$actualFolder]=@($window.Document.SelectedItems() | ForEach-Object { $_.Path })
    if($window.Document.Folder.Self.Path -eq $folder) {
     $selected=$window.Document.SelectedItems()
     if($selected.Count -eq 1 -and $selected.Item(0).Path -eq $path) { Write-Output 'Exact preserved file selected'; $window.Quit(); exit 0 }
@@ -45,6 +48,7 @@ do {
  }
  Start-Sleep -Milliseconds 100
 } while([DateTime]::UtcNow -lt $deadline)
+@{expected=$path;folders=$seen}|ConvertTo-Json -Depth 5|Write-Output
 throw 'Explorer did not select the exact preserved file'
 `
 	cmd := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script)
