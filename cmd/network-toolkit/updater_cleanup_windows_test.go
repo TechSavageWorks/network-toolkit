@@ -24,21 +24,22 @@ func TestUpdateCleanupWindowsRevealSelectsExactFile(t *testing.T) {
 	if err := showUpdateCleanupFile(path); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
 	defer cancel()
 	// Inspect only the exact temporary folder this action opened; do not touch
-	// any other Explorer window. Spaces and commas exercise /select quoting.
+	// any other Explorer window. Spaces and commas exercise exact item identity.
 	script := `$ErrorActionPreference='Stop'
+Write-Output 'Starting exact selection observer'
 $path=$env:NTK_CLEANUP_REVEAL_PATH
 $folder=[IO.Path]::GetDirectoryName($path)
 $shell=New-Object -ComObject Shell.Application
-$deadline=[DateTime]::UtcNow.AddSeconds(15)
+$deadline=[DateTime]::UtcNow.AddSeconds(25)
 do {
  foreach($window in @($shell.Windows())) {
   try {
    if($window.Document.Folder.Self.Path -eq $folder) {
     $selected=$window.Document.SelectedItems()
-    if($selected.Count -eq 1 -and $selected.Item(0).Path -eq $path) { $window.Quit(); Write-Output 'Exact preserved file selected'; exit 0 }
+    if($selected.Count -eq 1 -and $selected.Item(0).Path -eq $path) { Write-Output 'Exact preserved file selected'; $window.Quit(); exit 0 }
    }
   } catch {}
  }

@@ -4,7 +4,6 @@ import (
 	"errors"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -180,10 +179,5 @@ func showUpdateCleanupFile(path string) error {
 	if storageIsLink(info) {
 		return errors.New("The preserved path changed; refresh update status")
 	}
-	// Direct argument, never a shell command or a caller-provided location.
-	cmd := exec.Command("explorer.exe", "/select,"+path)
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	return cmd.Process.Release()
+	return updateRevealPath(path)
 }

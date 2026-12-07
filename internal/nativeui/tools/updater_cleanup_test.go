@@ -44,20 +44,20 @@ func TestUpdateCleanupControls(t *testing.T) {
 	h.pump(func() bool { h.painted(); return lastCtx != nil && e.app.State.Loaded() && e.app.Jobs.Online() })
 	e.openAppSettings("updates")
 	defer openSettings.dlg.Close()
-	h.pump(func() bool { return findBtnIn(h.shell, "Show file in folder") != nil })
-	show := findBtnIn(h.shell, "Show file in folder")
+	h.pump(func() bool { return findBtnIn(openSettings.dlg, "Show file in folder") != nil })
+	show := findBtnIn(openSettings.dlg, "Show file in folder")
 	if show.Disabled {
 		t.Fatal("reveal disabled for pending file")
 	}
 	show.OnClick()
 	h.pump(func() bool { return !e.updater().busy && shows.Load() == 1 })
-	retry := findBtnIn(h.shell, "Retry cleanup")
+	retry := findBtnIn(openSettings.dlg, "Retry cleanup")
 	if retry == nil || retry.Disabled {
 		t.Fatal("retry unavailable")
 	}
 	retry.OnClick()
 	h.pump(func() bool { return !e.updater().busy && retries.Load() == 1 })
-	if findBtnIn(h.shell, "Retry cleanup") != nil || !strings.Contains(h.painted(), "Update cleanup completed.") {
+	if findBtnIn(openSettings.dlg, "Retry cleanup") != nil || !strings.Contains(h.painted(), "Update cleanup completed.") {
 		t.Fatal("cleanup result did not replace pending controls")
 	}
 }
