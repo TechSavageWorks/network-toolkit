@@ -1,0 +1,9 @@
+Network Toolkit 1.21.137
+
+## What's New
+
+- Terminal shows the SFTP tab for recognized servers. For other SSH devices, choose Browse SFTP to check whether file browsing is available.
+
+## Additional Details
+
+- Connecting a terminal opens no extra SFTP channel. Native and Classic hide the tab after the device reports that SFTP is unavailable.
