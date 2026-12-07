@@ -273,7 +273,7 @@ func (s *windowSendState) expireLocked(now time.Time) {
 		if w.request != nil && w.request.state != peerQueued && w.request.state != peerTaken {
 			w.request = nil
 		}
-		if w.request == nil && now.Sub(w.polledAt) > windowSendForget {
+		if w.request == nil && now.Sub(w.polledAt) > windowSendForget && now.Sub(w.remotePolledAt) > windowSendForget {
 			delete(s.windows, key)
 			if act := s.activations[key]; act != nil && act.polling == 0 {
 				delete(s.activations, key) // a window that is gone collects nothing
