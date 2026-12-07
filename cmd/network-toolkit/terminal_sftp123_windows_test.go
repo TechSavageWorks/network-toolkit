@@ -540,7 +540,8 @@ func terminalSFTP123Server(t *testing.T, ctx context.Context, root string, slow 
 	if err != nil {
 		t.Fatal(err)
 	}
-	config := &ssh.ServerConfig{PasswordCallback: func(m ssh.ConnMetadata, password []byte) (*ssh.Permissions, error) {
+	// An OpenSSH-like name: the Terminal offers its SFTP tab only to such servers.
+	config := &ssh.ServerConfig{ServerVersion: "SSH-2.0-OpenSSH_9.6 fixture", PasswordCallback: func(m ssh.ConnMetadata, password []byte) (*ssh.Permissions, error) {
 		if m.User() != "synthetic123" || string(password) != "SYNTHETIC_NOT_A_SECRET" {
 			return nil, io.EOF
 		}

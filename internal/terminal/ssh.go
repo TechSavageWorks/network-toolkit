@@ -35,6 +35,8 @@ type sshTransport struct {
 	closeOnce        sync.Once
 	errMu            sync.Mutex
 	exitErr          error
+	// sftpProven: the shell runs on a connection that already browsed SFTP.
+	sftpProven bool
 }
 
 func openSSH(ctx context.Context, req ConnectRequest, cb transportCallbacks, known *knownHostStore) (transport, error) {
@@ -388,6 +390,17 @@ func openSSHConnection(parent context.Context, req ConnectRequest, cb transportC
 		close(t.done)
 	}()
 	return t, nil
+}
+
+// SFTPProven reports a shell opened on a connection that already browsed SFTP.
+func (t *sshTransport) SFTPProven() bool { return t != nil && t.sftpProven }
+
+// SSHServerVersion is the server's identification line.
+func (t *sshTransport) SSHServerVersion() string {
+	if t == nil || t.client == nil {
+		return ""
+	}
+	return string(t.client.ServerVersion())
 }
 
 func releaseSSHAuthentication(config *ssh.ClientConfig) {

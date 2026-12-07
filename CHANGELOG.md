@@ -1,3 +1,8 @@
+## 1.21.137 Beta 1 - Terminal SFTP availability
+
+- The SFTP tab appears for recognized SFTP server software, devices that successfully offered SFTP in this window, and terminals opened from an existing SFTP connection. Other SSH devices keep Browse SFTP so the user can check once without an automatic subsystem probe on connection.
+- Native and Classic hide the tab after a negative response and keep the terminal connection usable. Saved settings and credentials are unchanged.
+
 ## 1.21.136 Beta 1 - Universal terminal highlighting
 
 - Universal terminal highlighting now colors more switch configuration output, including spanning-tree and PoE commands. Commands, options and values are easier to distinguish in light and dark themes.
