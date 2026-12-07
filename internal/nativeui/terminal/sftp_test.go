@@ -97,6 +97,7 @@ func rowNames(f *sftpUI) []string {
 func TestSFTPSidebarBrowsesAndChangesFiles(t *testing.T) {
 	fake := newFakeSFTP()
 	w, u, settle := engineWorkspace(t, http.HandlerFunc(fake.serve))
+	likely(w)
 	f := w.files
 	if !f.available() || w.sidebar.railBtn["files"].Hidden {
 		t.Fatal("SFTP tab not offered for a connected SSH terminal")
@@ -234,31 +235,32 @@ func TestSFTPSidebarBrowsesAndChangesFiles(t *testing.T) {
 	fake.mu.Unlock()
 }
 
+// likely marks the fixture's sessions as OpenSSH-like servers (the engine's
+// sftpLikely) so their SFTP tab shows from the start.
+func likely(w *Workspace) {
+	var list []SessionInfo
+	for _, id := range w.order {
+		info := w.sessions[id].info
+		info.SFTPLikely = true
+		list = append(list, info)
+	}
+	w.apply(&Batch{Sessions: list})
+	w.sync()
+}
+
+// standaloneBrowse makes Browse SFTP the standalone Terminal's (the sidebar
+// tab, not the File Transfer page).
+func standaloneBrowse(t *testing.T) {
+	saved := OpenSFTPTool
+	OpenSFTPTool = nil
+	t.Cleanup(func() { OpenSFTPTool = saved })
+}
+
 func TestSFTPSidebarUnsupportedAndClosedTerminal(t *testing.T) {
+	standaloneBrowse(t)
 	fake := newFakeSFTP()
 	fake.probe = false
 	w, _, settle := engineWorkspace(t, http.HandlerFunc(fake.serve))
-	w.sidebar.show("files")
-	settle()
-	if !strings.Contains(w.files.checkMsg.Text, "does not offer SFTP") || !w.files.browser.Hidden {
-		t.Fatalf("note %q", w.files.checkMsg.Text)
-	}
-	// The open tab keeps its note; once another tab is chosen the SFTP tab
-	// goes away, Browse SFTP is off and the tab cannot be opened again.
-	if w.sidebar.railBtn["files"].Hidden {
-		t.Fatal("the SFTP tab went away while its note was showing")
-	}
-	w.sidebar.show("saved")
-	w.sync()
-	if !w.sidebar.railBtn["files"].Hidden || !w.actionBtns["sftp"].Disabled {
-		t.Fatalf("SFTP tab hidden %v, Browse SFTP disabled %v", w.sidebar.railBtn["files"].Hidden, w.actionBtns["sftp"].Disabled)
-	}
-	w.sidebar.show("files")
-	if w.sidebar.tab != "saved" {
-		t.Fatalf("tab %q", w.sidebar.tab)
-	}
-	// Another session to the same device is never asked again.
-	first := w.current().info
 	probes := func() (n int) {
 		for _, a := range fake.actions() {
 			if a == "probe" {
@@ -267,19 +269,54 @@ func TestSFTPSidebarUnsupportedAndClosedTerminal(t *testing.T) {
 		}
 		return
 	}
-	before := probes()
+	// A server not known to offer SFTP (a switch) gets no SFTP tab and no
+	// check from the start (owner request on 1.21.130).
+	w.sync()
+	if !w.sidebar.railBtn["files"].Hidden || w.actionBtns["sftp"].Disabled {
+		t.Fatalf("SFTP tab hidden %v, Browse SFTP disabled %v", w.sidebar.railBtn["files"].Hidden, w.actionBtns["sftp"].Disabled)
+	}
+	w.sidebar.show("files")
+	settle()
+	if w.sidebar.tab == "files" || probes() != 0 {
+		t.Fatalf("tab %q, probes %d", w.sidebar.tab, probes())
+	}
+	// Browse SFTP checks once; the device says no, so the tab stays hidden
+	// and Browse SFTP is turned off.
+	w.openSFTP()
+	settle()
+	if probes() != 1 || !w.sidebar.railBtn["files"].Hidden || w.sidebar.tab == "files" || !w.actionBtns["sftp"].Disabled || !w.files.refused() {
+		t.Fatalf("probes %d, hidden %v, tab %q, disabled %v", probes(), w.sidebar.railBtn["files"].Hidden, w.sidebar.tab, w.actionBtns["sftp"].Disabled)
+	}
+	// Another session to the same device is never asked again, even if its
+	// server software usually offers SFTP.
+	first := w.current().info
 	again := first
 	again.ID = first.ID + "-again"
+	again.SFTPLikely = true
 	w.apply(&Batch{Sessions: []SessionInfo{first, again}})
 	w.activate(again.ID)
 	w.sync()
 	w.sidebar.show("files")
+	w.openSFTP()
 	settle()
 	if w.current() == nil || w.current().info.ID != again.ID {
 		t.Fatalf("active session %+v", w.current())
 	}
-	if probes() != before || !w.sidebar.railBtn["files"].Hidden || w.sidebar.tab == "files" {
-		t.Fatalf("probes %d -> %d, hidden %v, tab %q", before, probes(), w.sidebar.railBtn["files"].Hidden, w.sidebar.tab)
+	if probes() != 1 || !w.sidebar.railBtn["files"].Hidden || w.sidebar.tab == "files" {
+		t.Fatalf("probes %d, hidden %v, tab %q", probes(), w.sidebar.railBtn["files"].Hidden, w.sidebar.tab)
+	}
+	// A likely server that answers no loses its tab as soon as it answers.
+	other := SessionInfo{ID: "c", Type: "ssh", Label: "linux", Host: "192.0.2.9", Port: 22, State: "connected", SFTPLikely: true}
+	w.apply(&Batch{Sessions: []SessionInfo{first, again, other}})
+	w.activate("c")
+	w.sync()
+	if w.sidebar.railBtn["files"].Hidden {
+		t.Fatal("no SFTP tab for an OpenSSH server")
+	}
+	w.sidebar.show("files")
+	settle()
+	if probes() != 2 || !w.sidebar.railBtn["files"].Hidden || w.sidebar.tab != "saved" {
+		t.Fatalf("probes %d, hidden %v, tab %q", probes(), w.sidebar.railBtn["files"].Hidden, w.sidebar.tab)
 	}
 	// A terminal that is not a connected SSH session has no SFTP tab.
 	w.apply(&Batch{Sessions: []SessionInfo{{ID: "a", Type: "ssh", Label: "switch-core", Host: "192.0.2.5", State: "disconnected"}, {ID: "b", Type: "ssh", Label: "switch-2", Host: "192.0.2.6", State: "disconnected"}}})
@@ -292,6 +329,7 @@ func TestSFTPSidebarUnsupportedAndClosedTerminal(t *testing.T) {
 func TestSFTPExplorerDropConfirmsAndPinsFolder(t *testing.T) {
 	fake := newFakeSFTP()
 	w, u, settle := engineWorkspace(t, http.HandlerFunc(fake.serve))
+	likely(w)
 	w.sidebar.show("files")
 	settle()
 	f := w.files
@@ -334,5 +372,31 @@ func TestSFTPExplorerDropConfirmsAndPinsFolder(t *testing.T) {
 	settle()
 	if !strings.Contains(strings.Join(fake.actions(), "\n"), "upload /home/admin/new fixture.cfg") {
 		t.Fatal(fake.actions())
+	}
+}
+
+func TestSFTPBrowseChecksAnUnknownServerAndRemembersIt(t *testing.T) {
+	standaloneBrowse(t)
+	fake := newFakeSFTP()
+	w, _, settle := engineWorkspace(t, http.HandlerFunc(fake.serve))
+	w.sync()
+	if !w.sidebar.railBtn["files"].Hidden {
+		t.Fatal("SFTP tab shown before any check")
+	}
+	w.openSFTP()
+	settle()
+	if w.sidebar.railBtn["files"].Hidden || w.sidebar.tab != "files" {
+		t.Fatalf("Browse SFTP did not open the tab: hidden %v tab %q", w.sidebar.railBtn["files"].Hidden, w.sidebar.tab)
+	}
+	// Another session to the same device shows the tab from the start.
+	first := w.current().info
+	again := first
+	again.ID = "again"
+	w.apply(&Batch{Sessions: []SessionInfo{first, again}})
+	w.activate("again")
+	w.sidebar.show("saved")
+	w.sync()
+	if w.sidebar.railBtn["files"].Hidden {
+		t.Fatal("a device that offered SFTP lost its tab")
 	}
 }

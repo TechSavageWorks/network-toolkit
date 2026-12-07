@@ -59,6 +59,7 @@ type sftpEntry struct {
 type sftpModel struct {
 	id, identity string
 	status       string // idle, checking, supported, unsupported
+	open         bool   // Browse SFTP asked: open the tab once it works
 	folder, home string
 	entries      []sftpEntry
 	selected     string
@@ -84,8 +85,10 @@ type sftpUI struct {
 	// noSFTP holds the devices (host and port) that answered that they offer
 	// no SFTP, for as long as this window runs: their SFTP tab stays hidden
 	// and they are never asked again (a second channel can close a switch's
-	// whole connection).
+	// whole connection). yesSFTP holds those that offered it, so their tab
+	// shows from the start whatever their server software.
 	noSFTP   map[string]bool
+	yesSFTP  map[string]bool
 	clip     *sftpClip
 	shown    string // session the browser was built for
 	rowsSig  string // what the rows were built from
@@ -178,7 +181,7 @@ func shownBytes(v any) string {
 }
 
 func newSFTPUI(w *Workspace) *sftpUI {
-	f := &sftpUI{w: w, models: map[string]*sftpModel{}, noSFTP: map[string]bool{}}
+	f := &sftpUI{w: w, models: map[string]*sftpModel{}, noSFTP: map[string]bool{}, yesSFTP: map[string]bool{}}
 	f.build()
 	return f
 }
@@ -217,12 +220,39 @@ func sftpDevice(s *session) string {
 
 func (f *sftpUI) available() bool { return f.current() != nil }
 
-// offered: SFTP may work here (not yet checked, or the device offered it).
-// A device that offers no SFTP gets no SFTP tab (owner request, 1.21.125).
+// offered: the SFTP tab is shown. Only for a server whose software offers
+// SFTP as a rule (the engine's sftpLikely, from its identification line) or a
+// device that offered it when checked; never for one that answered no
+// (owner requests on 1.21.124 and 1.21.130: no SFTP tab for devices without
+// SFTP). Any other device is checked only by Browse SFTP (checkSFTP).
 func (f *sftpUI) offered() bool {
 	m := f.current()
-	return m != nil && m.status != "unsupported"
+	if m == nil || m.status == "unsupported" {
+		return false
+	}
+	s := f.w.current()
+	return m.status == "supported" || s.info.SFTPLikely || f.yesSFTP[sftpDevice(s)]
 }
+
+// refused: the device answered that it has no SFTP.
+func (f *sftpUI) refused() bool {
+	m := f.current()
+	return m != nil && m.status == "unsupported"
+}
+
+// checkSFTP is Browse SFTP for a device whose tab is not shown yet: one check,
+// then the SFTP tab opens, or a message says the device has no SFTP.
+func (f *sftpUI) checkSFTP() {
+	m := f.current()
+	if m == nil || m.status == "unsupported" {
+		f.w.toast(sftpNoneMessage)
+		return
+	}
+	m.open = true
+	f.probe(m)
+}
+
+const sftpNoneMessage = "This device does not offer SFTP file browsing on this connection."
 
 // forget drops a closed terminal's browser.
 func (f *sftpUI) forget(id string) { delete(f.models, id) }
@@ -275,10 +305,20 @@ func (f *sftpUI) probe(m *sftpModel) {
 		m.status = "unsupported"
 		if err == nil && ok {
 			m.status = "supported"
+			f.yesSFTP[device] = true
 		} else if err == nil {
 			// The device answered: it has no SFTP. A failed check (timeout,
 			// lost connection) is asked again by the next session.
 			f.noSFTP[device] = true
+		}
+		open := m.open
+		m.open = false
+		if m.status == "unsupported" && f.current() == m {
+			// The tab goes away at once; say why.
+			f.w.toast(sftpNoneMessage)
+		}
+		if open && m.status == "supported" && f.current() == m {
+			f.w.sidebar.show("files")
 		}
 		f.w.sync()
 	})

@@ -477,7 +477,7 @@ function sync(){
  root.NetworkToolkitTerminalAppearance?.sync();
  for(const el of actions.querySelectorAll('[data-terminal-session]'))el.disabled=!entry?.xterm;
  for(const el of actions.querySelectorAll('[data-terminal-input]'))el.disabled=!terminalEntryAcceptsInput(entry);
- for(const el of actions.querySelectorAll('[data-terminal-action="open-sftp"],[data-terminal-action="browse-files"]'))el.disabled=!online||!entry||entry.info.type!=='ssh'||entry.info.state!=='connected'||!terminalOwnerCanMutate(entry)||!!entry.transferBusy||TERMINAL_ONLY&&(el.dataset.terminalAction==='open-sftp'||!root.NetworkToolkitTerminalSFTP?.available?.(entry))||!!root.NetworkToolkitTerminalSFTP?.available?.(entry)&&root.NetworkToolkitTerminalSFTP?.offered?.(entry)===false;
+ for(const el of actions.querySelectorAll('[data-terminal-action="open-sftp"],[data-terminal-action="browse-files"]'))el.disabled=!online||!entry||entry.info.type!=='ssh'||entry.info.state!=='connected'||!terminalOwnerCanMutate(entry)||!!entry.transferBusy||TERMINAL_ONLY&&(el.dataset.terminalAction==='open-sftp'||!root.NetworkToolkitTerminalSFTP?.available?.(entry))||root.NetworkToolkitTerminalSFTP?.refused?.(entry)===true;
  for(const el of actions.querySelectorAll('[data-terminal-connected]'))el.disabled=!entry||!terminalLive(entry)||entry.info.state==='disconnecting'||!online||!terminalOwnerCanMutate(entry)||!!entry.transferBusy;
  const selectedKind=choice==='last-paste'||current(entry)?.kind==='paste'?'last-paste':'last-command';
  for(const button of document.querySelectorAll('[data-terminal-output-kind]')){button.disabled=!entry;button.setAttribute('aria-pressed',String(button.dataset.terminalOutputKind===selectedKind));}

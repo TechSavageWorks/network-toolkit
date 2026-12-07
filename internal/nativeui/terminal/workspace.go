@@ -609,7 +609,11 @@ func (w *Workspace) openSFTP() {
 		OpenSFTPTool(w.shell, s.info.ID)
 		return
 	}
-	w.sidebar.show("files")
+	if w.files.offered() {
+		w.sidebar.show("files")
+		return
+	}
+	w.files.checkSFTP()
 }
 
 // send is enqueueTerminalInput.
@@ -1000,7 +1004,7 @@ func (w *Workspace) sync() {
 		case "reconnect", "reconnect-more":
 			b.Disabled = !mut || live(s.info.State)
 		case "sftp":
-			b.Disabled = !has || !sftpEligible(s) || w.files != nil && !w.files.offered()
+			b.Disabled = !has || !sftpEligible(s) || w.files != nil && w.files.refused()
 		default:
 			b.Disabled = !has
 		}

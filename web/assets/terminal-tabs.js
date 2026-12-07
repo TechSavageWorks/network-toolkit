@@ -17,7 +17,7 @@ function adminCandidate(entry){return !!entry&&['cmd','powershell'].includes(ent
 // always, and "Browse SFTP files" unless this session offers the SFTP sidebar.
 // "Send output to Text Editor" reaches the standalone Text Editor app.
 function standaloneTerminal(){try{return typeof TERMINAL_WINDOW!=='undefined'&&TERMINAL_WINDOW===true;}catch{return false;}}
-function visible(action,t){if(standaloneTerminal()){if(action==='editor')return false;if(action==='browse')return !!root.NetworkToolkitTerminalSFTP?.available?.(t?.entry)&&root.NetworkToolkitTerminalSFTP?.offered?.(t?.entry)!==false;}
+function visible(action,t){if(standaloneTerminal()){if(action==='editor')return false;if(action==='browse')return !!root.NetworkToolkitTerminalSFTP?.available?.(t?.entry)&&root.NetworkToolkitTerminalSFTP?.refused?.(t?.entry)!==true;}
  return !['run-as-admin','convert-admin'].includes(action)||adminCandidate(t?.entry);}
 function adminConfig(entry){return safeTerminalConfig({...safeTerminalConfig(entry.config||{type:entry.info.type}),type:entry.info.type,runAsAdministrator:true});}
 function enabled(action,t){if(!valid(t))return false;const entry=t.entry,owned=entry&&terminalOwnerCanMutate(entry)&&!entry.transferBusy;
@@ -205,7 +205,7 @@ async function run(action,t){if(!enabled(action,t))return;const entry=t.entry;cl
    root.document.querySelector('#terminalTabs [data-terminal-tab="'+CSS.escape(t.id)+'"]')?.focus({preventScroll:true});}
   break;
  }
- case'reconnect':await reconnectTerminal(entry);break;case'reconnect-all':requestReconnectAll();break;case'disconnect':await disconnectTerminal(entry);break;case'browse':if(root.NetworkToolkitTerminalSFTP?.available?.(entry)){activate(entry);root.NetworkToolkitSessionSidebar?.activateTab?.('files');}else{root.NetworkToolkitRemoteBrowser?.useTerminalSession(entry.info.id);state.transferModes=state.transferModes||{};state.transferModes.sftp='client';navigate('sftp');}break;
+ case'reconnect':await reconnectTerminal(entry);break;case'reconnect-all':requestReconnectAll();break;case'disconnect':await disconnectTerminal(entry);break;case'browse':if(root.NetworkToolkitTerminalSFTP?.available?.(entry)){activate(entry);if(root.NetworkToolkitTerminalSFTP.check)root.NetworkToolkitTerminalSFTP.check(entry);else root.NetworkToolkitSessionSidebar?.activateTab?.('files');}else{root.NetworkToolkitRemoteBrowser?.useTerminalSession(entry.info.id);state.transferModes=state.transferModes||{};state.transferModes.sftp='client';navigate('sftp');}break;
  case'editor':root.NetworkToolkitFileEditor?.preferConnection?.('terminal:'+entry.info.id);navigate('editor');break;
  case'control-c':activate(entry);enqueueTerminalInput(entry,'\x03');break;
  case'copy':await NetworkToolkitTerminalInteraction.copy(entry);break;
