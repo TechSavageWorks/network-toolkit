@@ -49,6 +49,14 @@ func (x *Ctx) Hovered(w Widget) bool {
 	return x.UI.hover == w || x.UI.hoverChain[w]
 }
 
+// PointerTarget reports the visible target at p, respecting modal overlays.
+func (x *Ctx) PointerTarget(p Point) Widget {
+	if x.UI == nil {
+		return nil
+	}
+	return x.UI.hit(p)
+}
+
 // Pressed reports whether w holds the pointer capture with a button down.
 func (x *Ctx) Pressed(w Widget) bool { return x.UI != nil && x.UI.capture == w && x.UI.buttonDown }
 

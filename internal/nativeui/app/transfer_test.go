@@ -384,3 +384,85 @@ func TestTransferExplorerDropWaitsForValidConfirmation(t *testing.T) {
 		})
 	}
 }
+
+func TestTransferDragBetweenPanes(t *testing.T) {
+	for _, tc := range []struct {
+		name, from, to, action, path, local string
+		cancel, stale, covered              bool
+	}{
+		{name: "upload", from: "local", to: "remote", action: "upload", path: "/backups/switch-2-2026-11-01.cfg", local: `C:\Users\operator\switch-2-2026-11-01.cfg`},
+		{name: "download", from: "remote", to: "local", action: "download", path: "/backups/ap-floor2.cfg", local: `C:\Users\operator\ap-floor2.cfg`},
+		{name: "escape", from: "local", to: "remote", cancel: true},
+		{name: "same pane", from: "local", to: "local"},
+		{name: "refreshed target", from: "local", to: "remote", stale: true},
+		{name: "modal covers target", from: "local", to: "remote", covered: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newTransferHarness(t, ui.Dark)
+			h.page.setMode("client")
+			c := h.page.views["ssh"].c
+			c.cfg.Host, c.cfg.Username, c.cfg.Fingerprint = "192.0.2.12", "operator", "SHA256:exampleexampleexample"
+			c.cfg.password = "fictional"
+			c.connect()
+			h.settle("connection", func() bool { return c.connected && c.remote.loaded && c.local.loaded })
+			row := func(side string) ui.Point {
+				b := c.pane(side).lists[0].Bounds
+				return ui.Point{X: b.X + 38, Y: b.Y + fileHeadH + 1.5*fileRowH}
+			}
+			from, to := row(tc.from), row(tc.to)
+			if tc.from == tc.to {
+				to.X += 15
+			}
+			h.ui.Dispatch(&ui.Event{Kind: ui.MouseDown, Pos: from, Button: ui.ButtonLeft})
+			h.ui.Dispatch(&ui.Event{Kind: ui.MouseMove, Pos: to})
+			if tc.cancel {
+				h.ui.Dispatch(&ui.Event{Kind: ui.KeyDown, Key: ui.KeyEscape})
+			}
+			if tc.stale {
+				c.remote.request++
+			}
+			var cover *ui.Dialog
+			if tc.covered {
+				cover = ui.NewDialog("Unrelated dialog", ui.Text("Fixture", 12, ui.WeightNormal, ui.ToneText))
+				cover.Show(c.page.x)
+			}
+			h.ui.Dispatch(&ui.Event{Kind: ui.MouseUp, Pos: to, Button: ui.ButtonLeft})
+			if cover != nil {
+				cover.Close()
+			}
+			var dialog ui.Widget
+			for _, o := range h.ui.Overlays() {
+				if o.Modal {
+					dialog = o.Widget
+				}
+			}
+			if tc.action == "" {
+				if dialog != nil || c.busy {
+					t.Fatal("invalid drag started a transfer")
+				}
+				return
+			}
+			if dialog == nil || c.busy {
+				t.Fatal("cross-pane drag must confirm before transferring")
+			}
+			var confirm *ui.Button
+			ui.Walk(dialog, func(w ui.Widget) bool {
+				if b, ok := w.(*ui.Button); ok && strings.EqualFold(b.Text, tc.action) {
+					confirm = b
+				}
+				return true
+			})
+			if confirm == nil {
+				t.Fatal("wrong confirmation")
+			}
+			confirm.OnClick()
+			h.settle("copy completion", func() bool { return !c.busy })
+			for _, p := range h.posts() {
+				if p["action"] == tc.action && p["path"] == tc.path && p["localPath"] == tc.local && p["connectionId"] == "conn1" && p["overwrite"] == false {
+					return
+				}
+			}
+			t.Fatalf("did not copy to the opposite pane: %v", h.posts())
+		})
+	}
+}
