@@ -20,6 +20,12 @@
 .ux-help-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line);font-size:12px}
 .ux-help-description{min-width:0}
 #uxCommandLauncher{display:inline-flex;align-items:center;gap:6px;font-size:12px;white-space:nowrap}
+#uxCommandLauncher .ux-search-glyph{display:none}
+@media(min-width:1101px){
+ .app-nav-collapsed #uxCommandLauncher{position:relative;justify-content:center}
+ .app-nav-collapsed #uxCommandLauncher .ux-search-word{visibility:hidden}
+ .app-nav-collapsed #uxCommandLauncher .ux-search-glyph{display:block;position:absolute;pointer-events:none}
+}
 #uxHelpLauncher{font-weight:700}
 /* Tab "⋯" action buttons are styled with the shared tab strip (ux-tab-strip.css). */
 .ux-command-overlay :focus-visible{outline:2px solid var(--accent);outline-offset:2px}

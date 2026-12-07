@@ -39,6 +39,7 @@ type sidebarState struct {
 	engineSub  *nativeui.Label
 	running    *nativeui.Label
 	utility    *nativeui.Box
+	search     *nativeui.Button
 	modeButton *nativeui.IconButton
 	hostname   string
 	badges     map[string]string
@@ -156,7 +157,9 @@ func (s *Shell) buildSidebar() {
 	}
 	search := nativeui.NewButton("Search", "", nativeui.BtnGhost, call(&s.OnSearch))
 	search.Small, search.FontSize = true, 12
-	search.Tooltip = "Search tools and commands (Ctrl+Shift+P)"
+	search.Label, search.Tooltip = "Search tools and commands", "Search tools and commands (Ctrl+Shift+P)"
+	search.PreserveTextWidth = true
+	s.search = search
 	theme := &themeButton{IconButton: nativeui.NewIconButton("moon", "Switch color theme", call(&s.OnTheme))}
 	settings := nativeui.NewIconButton("settings", "App settings", call(&s.OnSettings))
 	help := nativeui.NewIconButton("", "Keyboard shortcuts and help (F1)", call(&s.OnHelp))
@@ -310,7 +313,9 @@ func (s *Shell) placeChrome() {
 	s.utility.Wrap = true
 	s.utility.Justify = nativeui.AlignStart
 	s.utility.Gap = 5
+	s.search.IconOnly, s.search.Icon = rail, ""
 	if rail {
+		s.search.Icon = "search"
 		s.utility.Justify, s.utility.Gap = nativeui.AlignCenter, 3
 	}
 	s.engineDot.FixedW, s.engineDot.FixedH = 6, 6
