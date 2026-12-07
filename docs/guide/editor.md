@@ -5,6 +5,8 @@ The built-in Editor works with local and supported remote text documents. It pro
 ## Open and edit
 Open or create a document, review its source/connection, then edit. Save explicitly. Save As opens the Windows Save As dialog for files on your computer and a folder picker for files on an SFTP server; an existing file is replaced only after you confirm. Keep unsaved changes and undo history when switching views or during update workflows.
 
+In Native mode, **More → Save copy** writes a separate local file in the current encoding and line endings and keeps the byte-order mark when selected. It leaves the existing tab, source and unsaved changes in place. Choose a different destination from any open file; the editor asks before replacing another existing file.
+
 Hold **Ctrl** and roll the mouse wheel over editor text to change the font size. Wheel up enlarges the text and wheel down shrinks it. In Compare and Split View, both panes use the same size shown in the **Font size** control.
 
 Editor preferences (word wrap, highlighting, indent, font size, colors, compare options, the document map and its width, icon or text toolbar buttons, and whether files are reopened) and the saved connections in the Files sidebar are the same in the main window's editor and in the separate **Network Toolkit Text Editor** window. See [One set of settings and saved data for all apps](settings-and-updates.md#one-set-of-settings-and-saved-data-for-all-apps).
