@@ -1,4 +1,4 @@
-param([Parameter(Mandatory=$true)][string]$SourceDirectory,[Parameter(Mandatory=$true)][long]$WindowHandle,[Parameter(Mandatory=$true)][uint32]$OwnerProcessID)
+param([Parameter(Mandatory=$true)][string]$SourceDirectory,[Parameter(Mandatory=$true)][long]$WindowHandle,[Parameter(Mandatory=$true)][uint32]$OwnerProcessID,[switch]$NativeTransfer,[int]$ClientX,[int]$ClientY)
 # Hosted test only: operates on one caller-created synthetic Explorer folder and
 # the caller's exact native fixture HWND. No clipboard or arbitrary UI access.
 $ErrorActionPreference='Stop'
@@ -9,6 +9,11 @@ using System;
 using System.Runtime.InteropServices;
 using System.Text;
 public static class ExplorerDropMouse {
+ [StructLayout(LayoutKind.Sequential)] public struct Point { public int X,Y; }
+ [StructLayout(LayoutKind.Sequential)] public struct Rect { public int L,T,R,B; }
+ [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr hwnd, ref Point p);
+ [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hwnd, out Rect r);
+ [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(Point p);
  [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h,out uint process);
@@ -25,11 +30,20 @@ $native=[IntPtr]$WindowHandle
 [void][ExplorerDropMouse]::GetWindowThreadProcessId($native,[ref]$nativeProcess)
 $nativeClass=New-Object System.Text.StringBuilder(256)
 [void][ExplorerDropMouse]::GetClassName($native,$nativeClass,$nativeClass.Capacity)
-if(!$WindowHandle -or ![ExplorerDropMouse]::IsWindow($native) -or ![ExplorerDropMouse]::IsWindowVisible($native) -or $nativeProcess -ne $OwnerProcessID -or $nativeClass.ToString() -ne 'NetworkToolkit.WebView2.Window'){throw 'Native fixture HWND identity/visibility validation failed'}
+$expectedClass=if($NativeTransfer){'NetworkToolkitNativeWindow'}else{'NetworkToolkit.WebView2.Window'}
+if(!$WindowHandle -or ![ExplorerDropMouse]::IsWindow($native) -or ![ExplorerDropMouse]::IsWindowVisible($native) -or $nativeProcess -ne $OwnerProcessID -or $nativeClass.ToString() -ne $expectedClass){throw 'Native fixture HWND identity/visibility validation failed'}
 $nativeCaption=New-Object System.Text.StringBuilder(256)
 [void][ExplorerDropMouse]::GetWindowText($native,$nativeCaption,$nativeCaption.Capacity)
 Write-Output ('Exact ready fixture HWND '+$WindowHandle+' owner '+$nativeProcess+' caption ['+$nativeCaption.ToString()+']')
-[void][ExplorerDropMouse]::SetWindowPos($native,[IntPtr]::Zero,0,0,500,720,0x0040)
+if($NativeTransfer){
+ $target=New-Object ExplorerDropMouse+Point
+ $target.X=$ClientX; $target.Y=$ClientY
+ $frame=New-Object ExplorerDropMouse+Rect
+ if(![ExplorerDropMouse]::ClientToScreen($native,[ref]$target) -or ![ExplorerDropMouse]::GetWindowRect($native,[ref]$frame)){throw 'Cannot locate the native remote pane'}
+ if(![ExplorerDropMouse]::SetWindowPos($native,[IntPtr]::Zero,($frame.L+250-$target.X),($frame.T+200-$target.Y),0,0,0x0041)){throw 'Cannot position the native remote pane'}
+}else{
+ [void][ExplorerDropMouse]::SetWindowPos($native,[IntPtr]::Zero,0,0,500,720,0x0040)
+}
 $shell=New-Object -ComObject Shell.Application
 $folder=(Get-Item -LiteralPath $SourceDirectory).FullName
 # Compare the same Shell namespace representation on both sides: hosted Temp
@@ -64,6 +78,16 @@ try {
   try{for($i=1;$i -le 24;$i++){[void][ExplorerDropMouse]::SetCursorPos([int]($x+(250-$x)*$i/24),[int]($y+(200-$y)*$i/24));Start-Sleep -Milliseconds 30}}finally{[ExplorerDropMouse]::mouse_event(0x0004,0,0,0,[UIntPtr]::Zero)}
  }
  $file=$window.Document.Folder.ParseName('synthetic-drop107.txt')
+ if($NativeTransfer){
+  if(!$file){throw 'Synthetic file missing'}
+  $point=New-Object ExplorerDropMouse+Point
+  $point.X=250; $point.Y=200
+  if([ExplorerDropMouse]::WindowFromPoint($point) -ne $native){throw 'Actual transfer pane drop point is covered'}
+  $window.Document.SelectItem($file,29)
+  Drag-SelectedFile
+  Write-Output 'Delivered actual Explorer mouse drag to the native transfer pane'
+  return
+ }
  $dir=$window.Document.Folder.ParseName('unsupported-folder')
  if(!$file -or !$dir){throw 'Synthetic source fixture missing'}
  # Actual mixed file/folder OS drag must be rejected as a whole before upload.

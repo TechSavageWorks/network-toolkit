@@ -69,4 +69,20 @@ func TestTransferPaneDragsToExplorer(t *testing.T) {
 	if n := len(c.local.chosen()); n != 1 {
 		t.Errorf("a click kept %d selected", n)
 	}
+
+	// Leave and release in the same UI turn, before registration completes.
+	press(rowAt(1), 0)
+	h.ui.Dispatch(&ui.Event{Kind: ui.MouseMove, Pos: outside})
+	h.ui.Dispatch(&ui.Event{Kind: ui.MouseUp, Button: ui.ButtonLeft, Pos: outside})
+	h.settle("the cancelled late registration", func() bool {
+		for _, post := range h.posts() {
+			if post["action"] == "cancel" {
+				return true
+			}
+		}
+		return false
+	})
+	if runs != 1 {
+		t.Fatal("a released pointer started a second Explorer drag")
+	}
 }

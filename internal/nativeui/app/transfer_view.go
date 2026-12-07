@@ -24,6 +24,7 @@ type rbView struct {
 	sideScrl  *ui.Scroll
 	sideDiv   *dragBar
 	main      *ui.Box
+	mainScroll *ui.Scroll
 	explorer  *ui.Box
 	actDiv    *dragBar
 	activity  *ui.Box
@@ -173,7 +174,8 @@ func newRBView(c *rbClient) *rbView {
 		v.c.page.layout()
 	}}
 	v.main = ui.VBox(0, v.explorer, v.actDiv, v.activity)
-	v.Children = []ui.Widget{v.rail, v.sidebar, v.sideDiv, v.main}
+	v.mainScroll = ui.NewScroll(v.main)
+	v.Children = []ui.Widget{v.rail, v.sidebar, v.sideDiv, v.mainScroll}
 	v.update()
 	if first {
 		c.refreshCredentials()
@@ -1183,33 +1185,12 @@ func (v *rbView) Layout(x *ui.Ctx, r ui.Rect) {
 		mainW -= side + gap
 	}
 	mainW = math.Max(200, mainW)
-	xs := r.X
-	place := func(w ui.Widget, width float64) {
-		w.Layout(x, ui.Rect{X: xs, Y: r.Y, W: width, H: r.H})
-		xs += width + gap
-	}
-	if l.Side == "right" {
-		place(v.main, mainW)
-		if !l.Collapsed {
-			v.sideDiv.Layout(x, ui.Rect{X: xs - gap, Y: r.Y, W: gap, H: r.H})
-			place(v.sidebar, side)
-		}
-		place(v.rail, railW)
-	} else {
-		place(v.rail, railW)
-		if !l.Collapsed {
-			place(v.sidebar, side)
-			v.sideDiv.Layout(x, ui.Rect{X: xs - gap, Y: r.Y, W: gap, H: r.H})
-		}
-		place(v.main, mainW)
-	}
 	// Activity height (preferences().activityHeight, else 180 px).
 	h := float64(l.ActivityHeight)
 	if h == 0 {
 		h = 180
 	}
-	h = math.Max(120, math.Min(h, v.main.Bounds.H-280))
-	v.activity.FixedH = h
+
 	// The session tools sit above or below the panes (positionSessionTools).
 	if v.sessionPosition() == "bottom" {
 		v.inner.Children = []ui.Widget{v.toolbar, v.panes, v.session}
@@ -1217,7 +1198,32 @@ func (v *rbView) Layout(x *ui.Ctx, r ui.Rect) {
 		v.inner.Children = []ui.Widget{v.toolbar, v.session, v.panes}
 	}
 	v.position.Value = v.sessionPosition()
-	v.main.Layout(x, v.main.Bounds)
+	// Reserve the controls and file rows at their measured widths. When
+	// the window is shorter than both panels, the right side scrolls so the
+	// activity log cannot collapse either file list into a zero-height target.
+	avail := ui.Size{W: mainW, H: math.Inf(1)}
+	panesH := ui.MeasureOf(x, v.explorer, avail).H + ui.MeasureOf(x, v.actDiv, avail).H
+	v.activity.FixedH = math.Max(120, math.Min(h, r.H-panesH))
+	xs := r.X
+	place := func(w ui.Widget, width float64) {
+		w.Layout(x, ui.Rect{X: xs, Y: r.Y, W: width, H: r.H})
+		xs += width + gap
+	}
+	if l.Side == "right" {
+		place(v.mainScroll, mainW)
+		if !l.Collapsed {
+			v.sideDiv.Layout(x, ui.Rect{X: xs - gap, Y: r.Y, W: gap, H: r.H})
+			place(v.sidebar, side)
+		}
+		place(v.rail, railW)
+	} else {
+		place(v.rail, railW)
+		if !l.Collapsed {
+			place(v.sidebar, side)
+			v.sideDiv.Layout(x, ui.Rect{X: xs - gap, Y: r.Y, W: gap, H: r.H})
+		}
+		place(v.mainScroll, mainW)
+	}
 }
 
 func (v *rbView) Paint(x *ui.Ctx, c ui.Canvas)  { ui.PaintChildren(x, c, &v.Node) }
@@ -1294,16 +1300,53 @@ func (v *rbView) copyFiles() {
 // uploadOS picks files on this computer and uploads them (Upload files).
 func (v *rbView) uploadOS() {
 	c := v.c
-	if !c.connected {
+	if !c.connected || c.busy || c.remote.loading || !c.remote.loaded {
 		c.page.shell.Toast("Connect before uploading files.", "info")
 		return
 	}
+	epoch, target, request := c.epoch, c.remote.path, c.remote.request
 	OpenFile(c.page.shell, "Upload files", []FileFilter{{"All files (*.*)", "*.*"}}, func(path string) {
 		if path == "" {
 			return
 		}
-		name := path[strings.LastIndexAny(path, "\\/")+1:]
-		c.confirmTransfer("upload", []rbEntry{{Name: name, Path: path}})
+		if c.epoch != epoch || c.remote.path != target || c.remote.request != request {
+			c.page.shell.Toast("The remote folder or connection changed. Select the files again.", "error")
+			return
+		}
+		v.uploadPaths([]string{path})
+	})
+}
+
+// uploadPaths handles the file picker and Explorer drops on the remote pane.
+func (v *rbView) uploadPaths(paths []string) {
+	c := v.c
+	if !c.connected || c.busy || c.remote.loading || !c.remote.loaded {
+		c.page.shell.Toast("Open a remote folder before uploading files.", "info")
+		return
+	}
+	epoch, dest, revision := c.epoch, c.remote.path, c.remote.request
+	Go(c.page.shell, func() ([]rbEntry, error) {
+		items := make([]rbEntry, 0, len(paths))
+		for _, path := range paths {
+			name, folder, err := LocalTransferEntry(path)
+			if err != nil {
+				return nil, err
+			}
+			items = append(items, rbEntry{Name: name, Path: path, Directory: folder})
+		}
+		return items, nil
+	}, func(items []rbEntry, err error) {
+		if err != nil {
+			c.page.shell.Toast(err.Error(), "error")
+			return
+		}
+		if !c.connected || c.busy || c.epoch != epoch || c.remote.path != dest || c.remote.request != revision {
+			c.page.shell.Toast("The remote folder or connection changed. Select the files again.", "error")
+			return
+		}
+		if len(items) > 0 {
+			c.confirmTransfer("upload", items)
+		}
 	})
 }
 
@@ -1336,6 +1379,7 @@ func (c *rbClient) confirmTransfer(action string, items []rbEntry) {
 	if action == "download" {
 		text, dest = "Download", c.local.path
 	}
+	epoch, local, remote, lr, rr := c.epoch, c.local.path, c.remote.path, c.local.request, c.remote.request
 	body := ui.VBox(8,
 		para(fmt.Sprintf("Copy %d item(s), including selected folders and their contents?", len(items)), 12, ui.ToneText),
 		para("Target folder: "+dest, 11, ui.ToneMuted))
@@ -1343,6 +1387,10 @@ func (c *rbClient) confirmTransfer(action string, items []rbEntry) {
 	cancel := ui.NewButton("Cancel", "", ui.BtnGhost, func() { d.Close() })
 	ok := ui.NewButton(text, "", ui.BtnPrimary, func() {
 		d.Close()
+		if !c.connected || c.epoch != epoch || c.local.path != local || c.remote.path != remote || c.local.request != lr || c.remote.request != rr {
+			c.page.shell.Toast("The transfer folder or connection changed. Confirm the transfer again.", "error")
+			return
+		}
 		c.perform(rbOp{action: action, entries: items})
 	})
 	d = ui.NewDialog(text, body, cancel, ok)
