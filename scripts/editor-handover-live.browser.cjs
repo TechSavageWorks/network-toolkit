@@ -9,6 +9,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const {NTK_HANDOVER_MAIN_URL:mainURL,NTK_HANDOVER_MAIN_TOKEN:mainToken,NTK_HANDOVER_EDITOR_URL:editorURL,NTK_HANDOVER_EDITOR_TOKEN:editorToken}=process.env;
+const nativeReceiver=process.env.NTK_HANDOVER_NATIVE_RECEIVER==='1';
 const files=JSON.parse(process.env.NTK_HANDOVER_FILES||'null');
 const output=process.env.TOOLKIT_TEST_OUTPUT||process.env.NTK_BROWSER_OUTPUT_DIR;
 const errors=[];
@@ -30,10 +31,12 @@ const pass=text=>console.log('PASS '+text);
  const docs=page=>page.evaluate(()=>[...NetworkToolkitFileEditor.documents.values()].map(d=>({name:d.path.split(/[\\/]/).pop(),path:d.path,text:d.content,dirty:!!d.dirty,eol:d.eol,encoding:d.encoding,frozen:!!d.frozen,untitled:!!d.untitled,active:d===NetworkToolkitFileEditor.active,undo:[...d.undo],redo:[...d.redo]})));
  let main,editor;
  try{
-  main=await app(mainURL,mainToken,'main');editor=await app(editorURL,editorToken,'editor');
-  assert.equal(await main.evaluate(()=>WINDOW_MODE),'main');assert.equal(await editor.evaluate(()=>WINDOW_MODE),'editor-standalone');
+  main=await app(mainURL,mainToken,'main');
+  if(!nativeReceiver)editor=await app(editorURL,editorToken,'editor');
+  assert.equal(await main.evaluate(()=>WINDOW_MODE),'main');
+  if(editor)assert.equal(await editor.evaluate(()=>WINDOW_MODE),'editor-standalone');
   await main.evaluate(()=>navigate('editor'));
-  for(const page of [main,editor])await page.waitForFunction(()=>NetworkToolkitFileEditor.session.phase==='ready');
+  for(const page of [main,editor].filter(Boolean))await page.waitForFunction(()=>NetworkToolkitFileEditor.session.phase==='ready');
   await main.waitForFunction(()=>NetworkToolkitEditorWindows.state.enabled===true);
   const input=main.locator('#networkToolkitFileEditor .nt-editor-code [data-ed-text]');
   const type=async text=>{await input.focus();await main.keyboard.press('Control+End');await main.keyboard.type(text);};
@@ -55,6 +58,14 @@ const pass=text=>console.log('PASS '+text);
   const expected='3 tabs moved to the open Network Toolkit Text Editor; 1 tab that changed on disk since it was opened opens in a connected window.';
   await toast(main,expected);
   pass('the main window says where each tab went');
+  if(nativeReceiver){
+   await main.waitForFunction(()=>NetworkToolkitFileEditor.documents.size===1&&NetworkToolkitEditorWindows.state.outgoing===1);
+   const left=await docs(main);
+   assert.equal(left[0].path,files.changed);
+   assert.equal(left[0].text,before[3].text);
+   pass('the native editor acknowledged the three documents and Classic retained the changed file');
+   return;
+  }
   await editor.waitForFunction(()=>NetworkToolkitFileEditor.documents.size===3);
   const received=await docs(editor);
   assert.deepEqual(received.map(d=>[d.name,d.dirty,d.untitled]),[['notes.txt',true,false],['clean.txt',false,false],['Untitled.txt',true,true]]);
