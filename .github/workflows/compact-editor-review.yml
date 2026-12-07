@@ -1,0 +1,43 @@
+name: Inspect compact editor screenshot pairs
+on:
+  push:
+    branches: [chore/review-native-classic-editor-captures]
+    paths: [.github/workflows/compact-editor-review.yml]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  compact:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Wait for the compact editor Windows capture
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in {1..120}; do
+            status=$(gh api repos/TechSavageWorks/network-toolkit/actions/runs/47750836838 --jq .status)
+            if [[ "$status" == completed ]]; then break; fi
+            sleep 15
+          done
+      - uses: actions/download-artifact@v8
+        with:
+          name: parity-screens
+          run-id: 47750836838
+          github-token: ${{ github.token }}
+          path: snapshot
+      - name: Display the four matched synthetic fixtures
+        run: |
+          python3 -m pip install --disable-pip-version-check Pillow==11.3.0
+          python3 - <<'PY'
+          import base64, io, pathlib
+          from PIL import Image
+          pairs = sorted(pathlib.Path("snapshot/compact/side-by-side").glob("editor-compact-*.png"))
+          assert len(pairs) == 4
+          for p in pairs:
+              pic = Image.open(p).convert("RGB")
+              assert pic.size == (1288, 400), pic.size
+              buf = io.BytesIO()
+              pic.save(buf, format="JPEG", quality=82)
+              print("NTK_COMPACT_PREVIEW", p.stem, "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii"), flush=True)
+          PY
