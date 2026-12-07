@@ -2,7 +2,7 @@
 
 The sole Codex release writer is preparing `release/ready-parity-and-cleanup` on published Stable 1.21.156. It integrates #371 (disconnected Terminal S opens the existing Save session review), #372 (compact Search magnifier), the original in-app cue from #373 at `10fdfe0b`, and the owner-approved cleanup recovery in #374. Both real Classic and Native Editor held-gesture sequences passed in hosted run 47939362585; exact crops were reviewed. The newer desktop source notice stays in #373 with its strict cursor-pixel gate still failed. No full parity claim; keep #368 open. Keep both renderers, the mode switch and saved choice semantics unchanged.
 
-The new cleanup controls and lock/retention safety checks pass, but exact Explorer file selection remains under investigation: the hosted shell opens the correct containing folder without reporting the requested item selected. Do not release until the actual reveal gate passes. No version is reserved. Follow the integration draft's Resume here for the current source, exact push/PR checks and release status.
+The cleanup lock/retention safety checks and Native control actions pass; real GDI cleanup controls were reviewed in both themes. Integration Editor gesture run 47941222082 and broader Windows parity run 47940600619 pass. Cleanup now includes `864d80ae`'s native exact-folder selection fallback after the prior Shell call falsely reported success; its hosted reveal gate must pass before release. The integration also exercises visible Classic recovery buttons in Windows Edge and captures both themes. No version is reserved. Follow the integration draft's Resume here for the current source, exact push/PR checks and release status.
 
 ## Native Editor Files drag cue
 
