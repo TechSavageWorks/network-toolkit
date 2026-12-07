@@ -158,7 +158,8 @@ type Shell struct {
 	app string
 	// page is the shown page's registration.
 	page Page
-	workspaceState *appstate.Store
+	// Only the full main window persists its workspace route.
+	workspaceState      *appstate.Store
 	navigatedBeforeLoad bool
 	// version and footSlot are parts of the footer (.app-version and
 	// #appNavigationFooterSlot).

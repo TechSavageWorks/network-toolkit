@@ -25,7 +25,7 @@ func TestWorkspaceNavigationRoundTrip(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name, seed, page, saved, local string
-		enter string
+		enter                          string
 	}{
 		{"Classic editor", `{"activePage":"editor"}`, "editor", "editor", "", ""},
 		{"Classic FTP client", `{"activePage":"ftp","fileTransferProtocol":"sftp","transferModes":{"ftp":"client"}}`, "sftp", "ftp", "", ""},
@@ -46,7 +46,9 @@ func TestWorkspaceNavigationRoundTrip(t *testing.T) {
 			requests := make(chan string, 10)
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 				if req.URL.Path != "/api/state" {
-					requests <- req.Method + " " + req.URL.Path
+					if req.Method != http.MethodGet && req.URL.Path != "/api/packet-captures/interfaces" {
+						requests <- req.Method + " " + req.URL.Path
+					}
 					w.WriteHeader(http.StatusNotFound)
 					return
 				}
@@ -55,8 +57,10 @@ func TestWorkspaceNavigationRoundTrip(t *testing.T) {
 			}))
 			defer srv.Close()
 			post := make(chan func(), 64)
-			store := appstate.New(engine.New(srv.URL, "fixture"), func(fn func()) { post <- fn })
+			client := engine.New(srv.URL, "fixture")
+			store := appstate.New(client, func(fn func()) { post <- fn })
 			s := NewShell(nil, "test")
+			s.Engine = client
 			s.connectWorkspaceNavigation(store)
 			if tc.enter == "early-editor" {
 				s.Show("editor")
@@ -85,6 +89,11 @@ func TestWorkspaceNavigationRoundTrip(t *testing.T) {
 				v := s.built["sftp"].(*transferPage)
 				if v.proto != tc.saved || store.String("fileTransferProtocol", "") != tc.saved {
 					t.Fatalf("restored protocol %q, want %q", v.proto, tc.saved)
+				}
+				if tc.saved == "ftp" || tc.name == "Classic legacy SSH browser" {
+					if got := v.mode(tc.saved); got != "client" {
+						t.Fatalf("restored transfer mode %q, want client", got)
+					}
 				}
 			}
 			if tc.name == "Native selection serializes" || tc.name == "Explicit early file wins" {

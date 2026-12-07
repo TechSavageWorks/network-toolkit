@@ -54,10 +54,9 @@ func newTransferPage(s *Shell) *transferPage {
 	p := &transferPage{shell: s, protoB: map[string]*ui.Button{}, modeB: map[string]*ui.Button{}, clients: map[string]*rbClient{}, views: map[string]*rbView{}, servers: map[string]ui.Widget{}, localModes: map[string]string{}}
 	p.Axis, p.Gap, p.Align = ui.AxisColumn, 8, ui.AlignStretch
 	p.Grow = 1
-	if s.Engine != nil {
+	p.store = s.workspaceState
+	if p.store == nil && s.Engine != nil {
 		p.store = appstate.Of(s.Engine, s.Post).State
-	} else {
-		p.store = s.workspaceState
 	}
 	p.proto = "sftp"
 	if p.store != nil {
