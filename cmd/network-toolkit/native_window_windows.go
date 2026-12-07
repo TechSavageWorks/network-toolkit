@@ -173,6 +173,24 @@ func runNativeShell(ctx context.Context, url, token string, stop context.CancelF
 			}
 		},
 	}
+	if shell.View() == nil && shell.App() == "" && shell.Standalone() == "" {
+		shell.OnInterfaceRestart = func(mode string) {
+			if !validInterfaceMode(mode) {
+				return
+			}
+			// The settings action has saved any restorable editor session and
+			// checked for unsaved work. The normal host close sequence now
+			// flushes preferences and lets the engine prepare the replacement.
+			primaryClose.requestWith(func(done func(error)) {
+				go func() {
+					restartCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+					defer cancel()
+					err := shell.Engine.Post(restartCtx, "/api/shutdown?interface="+mode, map[string]any{}, nil)
+					shell.Post(func() { done(err) })
+				}()
+			}, true)
+		}
+	}
 	// The window opens where it was last closed (as the WebView2 window
 	// does) and saves its place whenever the user moves, resizes, maximizes
 	// or restores it, so a restart, an update or a crash keeps it.

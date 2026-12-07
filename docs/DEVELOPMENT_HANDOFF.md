@@ -1,3 +1,7 @@
+## Interface change restarts Toolkit (#352)
+
+The existing General selector asks before reopening in the chosen interface. The hosted engine uses the authenticated shutdown and waiting-copy paths, saves only the requested switch, and refuses to interrupt active work. Native preserves restorable editor work; Classic uses its normal close safeguards. Tests use fixture data only. Read the associated PR for exact checks and release state.
+
 # 1.21.139 Beta 1 - Terminal and editor improvements
 
 Release the verified integration at 5f78c69f as a beta. Remaining parity work continues separately. Required release checks, signing, and updater verification apply to this candidate.

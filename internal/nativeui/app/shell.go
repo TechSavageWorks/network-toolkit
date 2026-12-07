@@ -122,6 +122,8 @@ type Shell struct {
 	OnWelcome func()
 	// OnQuit closes the window and stops the app (Quit app); set by the host.
 	OnQuit func()
+	// OnInterfaceRestart closes the main window after its restart preflight.
+	OnInterfaceRestart func(mode string)
 	// InstallBlockers name work that must be closed before an update installs
 	// (the Text Editor adds unsaved documents and pending moves); "" means none.
 	InstallBlockers []func() string

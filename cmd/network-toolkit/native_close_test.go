@@ -67,3 +67,30 @@ func join(steps []string) string {
 	}
 	return out
 }
+
+func TestNativeRestartDoesNotSkipUnsavedSettings(t *testing.T) {
+	failing := true
+	launches, closed, notices := 0, 0, 0
+	c := &nativePrimaryClose{
+		unsaved: true, // a previous normal close was refused
+		flush: func(done func(error)) {
+			if failing {
+				done(errors.New("settings are busy"))
+				return
+			}
+			done(nil)
+		},
+		notify: func(string) { notices++ },
+		closed: func() { closed++ },
+	}
+	restart := func(done func(error)) { launches++; done(nil) }
+	c.requestWith(restart, true)
+	if launches != 0 || closed != 0 || notices != 1 {
+		t.Fatal("the restart proceeded after a save failure")
+	}
+	failing = false
+	c.requestWith(restart, true)
+	if launches != 1 || closed != 1 || c.unsaved {
+		t.Fatal("the restart did not use the normal close after a successful save")
+	}
+}
