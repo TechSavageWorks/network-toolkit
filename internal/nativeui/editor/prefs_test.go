@@ -78,3 +78,33 @@ func TestCtrlWheelZoomsTheText(t *testing.T) {
 		t.Fatal("zoom out did not stop at 10 or was not kept")
 	}
 }
+
+func TestEmptyEditorTabAndCustomPalette(t *testing.T) {
+	e, u, _, _, _ := newTestEditor(t, ui.Dark)
+	if e.tabs.Hidden || e.buttons["find"].Disabled || e.message.Text != "Ready to open a document." {
+		t.Fatal("empty editor must show the New document tab and Find action")
+	}
+	e.buttons["split"].OnClick()
+	if !e.split || e.grid.Hidden {
+		t.Fatal("empty split panes are not visible")
+	}
+	e.toggleSplit()
+	store := &memStore{values: map[string]json.RawMessage{}, subs: map[string][]func(){}}
+	e.UsePreferences(store)
+	e.palette.OnChange("custom")
+	u.Layout()
+	if e.colorPanel.Hidden || len(e.colorInputs) != 7 {
+		t.Fatal("selecting Custom did not open all seven color roles")
+	}
+	e.setCustomColor("keyword", "bad")
+	if !e.colorInputs["keyword"].hex.Invalid || e.customColors["keyword"] != "" {
+		t.Fatal("invalid input changed the saved color")
+	}
+	e.setCustomColor("keyword", "#3366AA")
+	e.toggleColorPanel()
+	reopened, _, _, _, _ := newTestEditor(t, ui.Light)
+	reopened.UsePreferences(store)
+	if e.palette.Value != "custom" || reopened.customColors["keyword"] != "#3366aa" || reopened.colorInputs["keyword"].hex.Value != "#3366aa" {
+		t.Fatal("custom color did not survive reopening the editor")
+	}
+}

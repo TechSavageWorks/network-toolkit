@@ -36,6 +36,8 @@ type Editor struct {
 	bom      *ui.Checkbox
 	fontSize *ui.TextField
 	palette  *ui.Select
+	colorPanel *ui.Scroll
+	colorInputs map[string]editorColorInput
 	tabs     *ui.TabStrip
 	view     *View
 	empty    *blankView
@@ -132,7 +134,7 @@ func NewEditor(b Backend, post func(func())) *Editor {
 	e.docMap = newDocMap(e)
 	e.work = &ui.Box{Node: ui.Node{Grow: 1, Shrink: true}, Axis: ui.AxisRow, Align: ui.AlignStretch}
 	e.placeWorkspace()
-	e.message = ui.Text("Ready", 10, ui.WeightNormal, ui.ToneMuted)
+	e.message = ui.Text("Ready to open a document.", 10, ui.WeightNormal, ui.ToneMuted)
 	e.message.Grow = 1
 	e.message.Shrink = true
 	e.position = ui.Text("", 10, ui.WeightNormal, ui.ToneMuted)
@@ -141,7 +143,8 @@ func NewEditor(b Backend, post func(func())) *Editor {
 	status.StyleFn = func(x *ui.Ctx) ui.Style {
 		return ui.Style{Padding: ui.Sym(6, 12), Border: x.Theme.Border, BorderW: 1, BorderSides: ui.Sides(true, false, false, false)}
 	}
-	e.main = &ui.Box{Node: ui.Node{Children: []ui.Widget{e.toolbar, e.options, e.tools.wrap, e.work, e.find.results, status}}, Axis: ui.AxisColumn, Align: ui.AlignStretch}
+	e.buildColorPanel()
+	e.main = &ui.Box{Node: ui.Node{Children: []ui.Widget{e.toolbar, e.options, e.colorPanel, e.tools.wrap, e.work, e.find.results, status}}, Axis: ui.AxisColumn, Align: ui.AlignStretch}
 	e.main.StyleFn = func(x *ui.Ctx) ui.Style {
 		return ui.Style{Background: x.Theme.Panel, Border: x.Theme.Border, BorderW: 1, Radius: 8, Padding: ui.Uniform(1)}
 	}
@@ -259,7 +262,14 @@ func (e *Editor) buildOptions() {
 	e.fontSize.SetValue("13")
 	e.fontSize.FixedW, e.fontSize.Height, e.fontSize.FontSize = 50, 26, 11
 	e.fontSize.Tooltip = "Hold Ctrl and use the mouse wheel over editor text to zoom"
-	e.palette = optSelect(opts("auto", "Follow app", "dark", "Dark", "light", "Light", "pastel", "Pastel", "forest", "Forest", "highContrast", "High contrast", "custom", "Custom"), "auto", 102, func(v string) { e.paletteName = v; e.keepPreferences() })
+	e.palette = optSelect(opts("auto", "Follow app", "dark", "Dark", "light", "Light", "pastel", "Pastel", "forest", "Forest", "highContrast", "High contrast", "custom", "Custom"), "auto", 102, func(v string) {
+		e.paletteName = v
+		if v == "custom" {
+			e.colorPanel.Hidden = false
+			e.relayout()
+		}
+		e.keepPreferences()
+	})
 	e.options = &ui.Box{Node: ui.Node{Children: []ui.Widget{
 		optLabel("Line endings", e.eol), optLabel("Indent", e.indent), e.wrap, e.syntax,
 		optLabel("Language", e.language), optLabel("Encoding", e.encoding), e.bom,
@@ -327,18 +337,18 @@ func (e *Editor) refresh() {
 	if !e.split {
 		e.view.Doc = d
 		e.view.Hidden = d == nil
-		e.tabs.Hidden = len(e.docs) == 0
+		e.tabs.Hidden = false
 	}
 	e.empty.Hidden = len(e.docs) != 0 || e.split
 	if e.grid != nil {
-		e.grid.Hidden = len(e.docs) == 0
+		e.grid.Hidden = !e.split
 	}
 	if e.sidebar != nil && e.sidebar.panel() == "documents" && !e.sidebar.prefs.Collapsed {
 		e.sidebar.docs.render()
 	}
 	for _, id := range []string{"save", "saveAs", "reload", "undo", "redo", "goto", "find", "replace", "sendTerminal", "tools", "compare", "split"} {
 		if b := e.buttons[id]; b != nil {
-			b.Disabled = d == nil || d.Loading || d.frozen
+			b.Disabled = d != nil && (d.Loading || d.frozen)
 		}
 	}
 	e.syncWindowButtons()
@@ -577,7 +587,13 @@ func (e *Editor) drop(d *Document) {
 		break
 	}
 	if len(e.docs) == 0 {
-		e.setMessage("Ready", false)
+		if e.cmp != nil {
+			e.closeCompare()
+		}
+		if e.split {
+			e.single()
+		}
+		e.setMessage("No open documents.", false)
 	}
 	e.refresh()
 	e.relayout()
@@ -1059,6 +1075,8 @@ func (e *Editor) openMore() {
 	}
 	b := e.buttons["more"]
 	items := []ui.MenuItem{
+		{Text: "Text colors", Action: e.toggleColorPanel},
+		{Divider: true},
 		{Text: "Document map", Checked: e.mapOn, Action: func() { e.setDocumentMap(!e.mapOn) }},
 		{Text: "Document list", Checked: e.sidebar.shown["documents"], Action: func() { e.setSidebarPanel("documents", !e.sidebar.shown["documents"]) }},
 		{Text: "Connections", Checked: e.sidebar.shown["connections"], Action: func() { e.setSidebarPanel("connections", !e.sidebar.shown["connections"]) }},

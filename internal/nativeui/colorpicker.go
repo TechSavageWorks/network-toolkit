@@ -14,6 +14,8 @@ type ColorButton struct {
 	// Compact is the 28 px trigger of the syntax and prompt rows
 	// (padding 4px 7px, gap 6px).
 	Compact bool
+	// SwatchOnly pairs the small editor swatch with a separate editable hex field.
+	SwatchOnly bool
 	// Underline draws the chip as a 3 px underline (.is-underline).
 	Underline bool
 	// Options is what the picker opens with; Title defaults to
@@ -51,6 +53,9 @@ func (b *ColorButton) metrics() (padV, padH, gap float64) {
 }
 
 func (b *ColorButton) Measure(x *Ctx, _ Size) Size {
+	if b.SwatchOnly {
+		return Size{W: 34, H: 25}
+	}
 	padV, padH, gap := b.metrics()
 	f := x.Theme.MonoFont(11, WeightNormal)
 	w := 2 + 2*padH + 30 + gap + x.Measure(f, b.Value).W
@@ -70,6 +75,13 @@ func (b *ColorButton) Paint(x *Ctx, c Canvas) {
 		border = t.Faint
 	}
 	c.StrokeRoundRect(r, 7, 1, border)
+	if b.SwatchOnly {
+		PaintSwatch(x, c, r.Inset(Uniform(3)), 3, Hex(b.Value))
+		if x.FocusVisible(b) {
+			c.StrokeRoundRect(r.Inset(Uniform(-2)), 6, 2, t.Text)
+		}
+		return
+	}
 	chip := Rect{r.X + 1 + padH, r.Y + (r.H-24)/2, 30, 24}
 	col := Hex(b.Value)
 	if b.Underline {
