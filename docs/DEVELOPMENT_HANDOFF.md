@@ -1,3 +1,7 @@
+## Native file drag and copy parity
+
+PR #365 restores Explorer drops as named Native Editor drafts, local and SFTP sidebar drops into the Editor, and guarded local/remote file manager clipboard and Explorer copy paths. Use the [route and test evidence](releases/EDITOR_FILE_PARITY_HANDOFF.md). Stable 1.21.153 was signed and verified before staging this candidate. Require exact push and pull request checks on 1.21.154 before merging. Verify signed setup and distribution before announcement; no owner-machine claim.
+
 ## Terminal copy: plain arrow, labeled ports and VLANs
 
 In both Windows Native and Classic, hover a clickable terminal value for the compact Copy hint and a plain arrow. No plus badge, no changes to ordinary text selection. Copy targets now include LocalPort, PortId and other clearly labeled port/interface values. The two bounded matchers recognize explicit fields and nearby column headers, not arbitrary numbers or hidden text. VLAN-only columns copy names with spaces; recognized VLAN fields and output columns also copy valid numeric IDs. Tests cover synthetic switch tables, labeled fields, and protected cells. Do not include real device output in shared work. The signed 1.21.152 distribution was verified before staging 1.21.153 Stable. Verify both exact quick gates and that signed Windows and Linux assets advance Stable latest. File-manager and Editor drag/clipboard work is separate in #365.
