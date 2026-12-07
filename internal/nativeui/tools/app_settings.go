@@ -434,6 +434,7 @@ func (e *env) confirmInterfaceRestart(mode string, closeOrigin func()) {
 	if e.shell.OnInterfaceRestart == nil || lastCtx == nil || mode != "classic" {
 		return
 	}
+	closeWork := ui.NewCheckbox("Close connections and stop safe diagnostic tools for me", false, nil)
 	var dlg *ui.Dialog
 	restart := ui.NewButton("Restart in Classic", "refresh", ui.BtnPrimary, func() {
 		dlg.Close()
@@ -446,10 +447,10 @@ func (e *env) confirmInterfaceRestart(mode string, closeOrigin func()) {
 				e.shell.Toast(strings.NewReplacer("before installing", "before switching interfaces", "Installation was not started", "Network Toolkit did not restart").Replace(reason), "error")
 				return
 			}
-			e.shell.OnInterfaceRestart(mode)
+			e.shell.OnInterfaceRestart(mode, closeWork.Checked)
 		})
 	})
-	dlg = ui.NewDialog("Switch to Classic?", &ui.Label{Text: "Network Toolkit will restart in Classic. Stop active work and export any results you want to keep before restarting.", Size: 13, Tone: ui.ToneText, Wrap: true, LineHeight: 1.5}, ui.NewButton("Cancel", "", ui.BtnGhost, func() { dlg.Close() }), restart)
+	dlg = ui.NewDialog("Switch to Classic?", stack(8, &ui.Label{Text: "Network Toolkit will restart in Classic. Export any results or terminal output you want to keep.", Size: 13, Tone: ui.ToneText, Wrap: true, LineHeight: 1.5}, closeWork, helpLine("In-flight transfers, configuration changes, and unsaved work are still protected.")), ui.NewButton("Cancel", "", ui.BtnGhost, func() { dlg.Close() }), restart)
 	dlg.Show(lastCtx)
 }
 

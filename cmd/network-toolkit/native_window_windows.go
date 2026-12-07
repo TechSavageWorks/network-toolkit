@@ -175,7 +175,7 @@ func runNativeShell(ctx context.Context, url, token string, stop context.CancelF
 		},
 	}
 	if shell.View() == nil && shell.App() == "" && shell.Standalone() == "" {
-		shell.OnInterfaceRestart = func(mode string) {
+		shell.OnInterfaceRestart = func(mode string, closeActivities bool) {
 			if !validInterfaceMode(mode) {
 				return
 			}
@@ -186,7 +186,7 @@ func runNativeShell(ctx context.Context, url, token string, stop context.CancelF
 				go func() {
 					restartCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 					defer cancel()
-					err := shell.Engine.Post(restartCtx, "/api/shutdown?interface="+mode, map[string]any{}, nil)
+					err := shell.Engine.Post(restartCtx, "/api/shutdown?interface="+mode, map[string]any{"closeActivities": closeActivities}, nil)
 					shell.Post(func() { done(err) })
 				}()
 			}, true)

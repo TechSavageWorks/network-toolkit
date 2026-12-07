@@ -90,7 +90,7 @@ When you set up the vault, choose one of two protections:
 You can switch later: **Add master password** or **Remove master password** in Password manager. Your saved credentials are kept either way.
 
 ## Updates
-Use **Check for updates** for an on-demand check. Stable updates and opt-in beta updates use separate channels. A beta must be explicitly selected. Downloading and installing updates requires user consent and package checksum verification.
+Use **Check for updates** for an on-demand check. Stable updates and opt-in beta updates use separate channels. A beta must be explicitly selected. Downloading and installing updates requires user consent and package checksum verification. For an update or interface switch, you can choose **Close connections and stop safe diagnostic tools for me**. This ends ordinary terminal sessions and eligible diagnostics. Export any output you want to keep first. Active file writes, transfers, local configuration changes, and unsaved work are still protected.
 
 Automatic **checks** run at startup, every 30 minutes while the app is running, and when you return to the app after 10 minutes away, while enabled. When a check finds a newer version, a notice appears at the top of the app and a short message tells you once per version. The manual Check for updates remains available, and downloading and installing still require explicit approval. If the app displays a filename setup warning, select **Open Updates** in the alert to see the running filename, the expected filename, and the reason. The button opens settings without changing any files.
 

@@ -1,3 +1,8 @@
+## 1.21.152 - Optional cleanup before switching modes or updating
+
+- In Native and Classic, choose whether Toolkit should close its terminal and idle file connections and stop eligible diagnostics before restarting. The option is off by default.
+- Active transfers, unsaved work, and other work that cannot safely be interrupted still block restart.
+
 ## 1.21.151 - Quicker interface switching and clearer update notices
 
 - Switch Native or Classic right from the sidebar. The startup splash names the interface loading.
