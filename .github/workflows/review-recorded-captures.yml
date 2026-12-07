@@ -1,0 +1,36 @@
+name: Inspect existing synthetic capture pairs
+on:
+  push:
+    branches: [chore/review-native-classic-editor-captures]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: parity-screens
+          run-id: 47746946727
+          github-token: ${{ github.token }}
+          path: snapshot
+      - name: Extract editor, terminal and settings capture pairs
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import base64, io, pathlib
+          from PIL import Image
+          root = pathlib.Path("snapshot/side-by-side")
+          files = sorted(root.glob("*.png"))
+          print("Scenes", [p.stem for p in files], flush=True)
+          for p in files:
+              if not any(p.name.startswith(x) for x in ("page-editor-", "page-terminal-", "settings-editor-", "page-sftp-")):
+                  continue
+              pic = Image.open(p).convert("RGB")
+              pic.thumbnail((2064, 672))
+              buf = io.BytesIO()
+              pic.save(buf, format="JPEG", quality=78)
+              data = base64.b64encode(buf.getvalue()).decode("ascii")
+              print("NTK_COMPARE_PREVIEW", p.stem, "data:image/jpeg;base64," + data, flush=True)
+          PY
