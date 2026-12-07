@@ -219,13 +219,9 @@ func (v *View) showCopyFeedback(x *ui.Ctx, label string) {
 
 // Use the painted cell marks for hover so pointer motion never reconstructs a
 // logical line. The click still validates the full token and clipboard write.
-func (v *View) paintCopyHint(x *ui.Ctx, c ui.Canvas) {
+func (v *View) copyHintLabel(line, col int) string {
 	if v.OnCopyValue == nil || v.Emu.Mouse != term.MouseOff || !v.Coloring.On || v.Emu.AltScreen() {
-		return
-	}
-	line, col, ok := v.copyCell(x.Pointer())
-	if !ok {
-		return
+		return ""
 	}
 	for _, m := range v.marks(line) {
 		label := copyLabels[m.kind]
@@ -233,23 +229,35 @@ func (v *View) paintCopyHint(x *ui.Ctx, c ui.Canvas) {
 		if label == "" || col < m.x || col >= m.x+m.w || v.Coloring.Colors[m.kind].A == 0 || !(m.colorable || underlined) {
 			continue
 		}
-		message := "Click to copy " + label
-		font := x.Theme.SansFont(11, ui.WeightNormal)
-		width := c.MeasureText(font, message).W + 14
-		if width+4 > v.Bounds.W || v.Bounds.H < 26 {
-			return
-		}
-		left := v.inner.X + float64(col+1)*v.cellW
-		top := v.inner.Y + float64(line-v.top+1)*v.cellH + 2
-		if top+22 > v.Bounds.Bottom() {
-			top -= v.cellH + 26
-		}
-		r := ui.Rect{X: math.Min(left, v.Bounds.Right()-width-2), Y: math.Max(v.Bounds.Y+2, top), W: width, H: 22}
-		c.FillRoundRect(r, 5, x.Theme.Panel)
-		c.StrokeRoundRect(r, 5, 1, x.Theme.Border)
-		c.Text(font, x.Theme.Text, r.X+7, r.Y+3, message)
+		return label
+	}
+	return ""
+}
+
+func (v *View) paintCopyHint(x *ui.Ctx, c ui.Canvas) {
+	line, col, ok := v.copyCell(x.Pointer())
+	if !ok {
 		return
 	}
+	label := v.copyHintLabel(line, col)
+	if label == "" {
+		return
+	}
+	message := "Click to copy " + label
+	font := x.Theme.SansFont(11, ui.WeightNormal)
+	width := c.MeasureText(font, message).W + 14
+	if width+4 > v.Bounds.W || v.Bounds.H < 26 {
+		return
+	}
+	left := v.inner.X + float64(col+1)*v.cellW
+	top := v.inner.Y + float64(line-v.top+1)*v.cellH + 2
+	if top+22 > v.Bounds.Bottom() {
+		top -= v.cellH + 26
+	}
+	r := ui.Rect{X: math.Min(left, v.Bounds.Right()-width-2), Y: math.Max(v.Bounds.Y+2, top), W: width, H: 22}
+	c.FillRoundRect(r, 5, x.Theme.Panel)
+	c.StrokeRoundRect(r, 5, 1, x.Theme.Border)
+	c.Text(font, x.Theme.Text, r.X+7, r.Y+3, message)
 }
 
 func (v *View) paintCopyFeedback(x *ui.Ctx, c ui.Canvas) {

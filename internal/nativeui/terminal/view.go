@@ -954,6 +954,12 @@ func (v *View) Event(x *ui.Ctx, e *ui.Event) bool {
 		x.Invalidate()
 		return true
 	case ui.MouseMove:
+		v.Cursor = ui.CursorText
+		if e.Mods == 0 && v.copyHoverRow(x) != 0 {
+			if line, col, ok := v.copyCell(e.Pos); ok && v.copyHintLabel(line, col) != "" {
+				v.Cursor = ui.CursorHand
+			}
+		}
 		if g := v.copyPress; g != nil {
 			if math.Hypot(e.Pos.X-g.at.X, e.Pos.Y-g.at.Y) <= valueDragThreshold {
 				return true
@@ -1024,6 +1030,7 @@ func (v *View) Event(x *ui.Ctx, e *ui.Event) bool {
 		x.Invalidate()
 		return true
 	case ui.MouseLeave:
+		v.Cursor = ui.CursorText
 		v.copyPress = nil
 		v.hoverRow = 0
 		return false
