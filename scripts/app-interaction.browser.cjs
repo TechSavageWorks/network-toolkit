@@ -8,6 +8,7 @@ const root=path.resolve(__dirname,'..'),origin='https://app-interaction.toolkit.
 const out=process.env.TOOLKIT_TEST_OUTPUT||process.env.NTK_BROWSER_OUTPUT_DIR;
 const report={passed:false,checks:[],errors:[],dialogs:[],assetFailures:[],screenshots:[],scope:'Production browser assets with synthetic API data; native host settings are tested separately.'};
 let browser,page;
+let shortcutInput;
 const pass=name=>{report.checks.push(name);console.log('PASS '+name);};
 const settle=()=>page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
 
@@ -29,6 +30,12 @@ async function make(mode){
    const body=request.postData()?request.postDataJSON():null;
    if(method!=='GET'){
     if(p==='/api/state'&&method==='PUT')assert(body&&typeof body==='object'&&!Array.isArray(body));
+    else if(shortcutInput && p==='/api/terminals/'+session.id+'/input' && method==='POST'){
+     assert.deepEqual(Object.keys(body),['data']);
+     const bytes=Buffer.from(body.data,'base64').toString('latin1');
+     assert(/^(?:\x1bOP|\x10)+$/.test(bytes),'Only the tested shortcut bytes can reach this fixture');
+     shortcutInput.push(bytes);
+    }
     else if(p==='/api/remote-browser'&&method==='POST')assert.deepEqual(body,{protocol:'ssh',action:'probe',sessionId:session.id},'Only the synthetic SFTP availability probe is allowed');
     else if(p==='/api/terminals/'+session.id+'/resize'&&method==='POST'){
      assert.deepEqual(Object.keys(body).sort(),['cols','rows']);assert(Number.isInteger(body.cols)&&body.cols>=2&&body.cols<=500);assert(Number.isInteger(body.rows)&&body.rows>=2&&body.rows<=300);Object.assign(session,body);
@@ -181,6 +188,34 @@ async function checkTerminal(mode){
  assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),selected,'Terminal copy retains the exact selected text and sends no input');
  await screen.click({button:'right',position:{x:30,y:30}});await page.locator('#terminalContextMenu').waitFor();await page.keyboard.press('Escape');
  await page.evaluate(()=>currentTerminal().xterm.focus());await page.keyboard.press('Shift+F10');await page.locator('#terminalContextMenu').waitFor();await page.keyboard.press('Escape');
+ // Put the live session in the second pane and drive the same xterm input
+ // path used in the standalone and detached windows. All transport is mocked.
+ if(mode==='main'){
+  await page.locator('#uxCommandLauncher').focus();
+  await page.keyboard.press('F1');
+  await page.getByRole('dialog',{name:'Keyboard shortcuts and help'}).waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('#uxCommandLauncher').focus();
+  await page.keyboard.press('Control+Shift+P');
+  await page.getByRole('dialog',{name:'Search tools and commands'}).waitFor();
+  await page.keyboard.press('Escape');
+  await page.evaluate(()=>{const id=currentTerminal().info.id;setTerminalLayout('columns');assignTerminalPane(1,id,true);});
+  await page.waitForFunction(()=>terminalPaneCount()===2 && terminalPaneFocus===1 && currentTerminal()?.xterm?.textarea===document.activeElement);
+ }
+ await page.evaluate(()=>currentTerminal().xterm.focus());
+ shortcutInput=[];
+ try{
+  const sent=page.waitForRequest(r=>r.method()==='POST' && r.url().endsWith('/api/terminals/interaction-fixture/input'));
+  await page.keyboard.press('F1');
+  const request=await sent;
+  assert.equal(Buffer.from(request.postDataJSON().data,'base64').toString('latin1'),'\x1bOP');
+  await page.keyboard.press('Control+Shift+P');
+  assert.equal(await page.locator('#uxCommandOverlay').count(),0);
+  assert(await page.evaluate(()=>currentTerminal()?.xterm?.textarea===document.activeElement));
+  await page.waitForFunction(()=>!currentTerminal().inputChunks?.length);
+  assert(shortcutInput.join('').startsWith('\x1bOP'));
+ }finally{shortcutInput=null;}
+ pass(mode+': F1 reaches the focused terminal and the palette shortcut leaves terminal focus intact');
  pass(mode+': actual xterm drag selection, exact clipboard copy and app context menus work with mouse and Shift+F10');
 }
 

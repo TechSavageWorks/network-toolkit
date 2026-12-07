@@ -305,3 +305,64 @@ const previewOutput = "switch-core# show ip interface brief\r\n" +
 	"4 packets transmitted, 4 received, 0% packet loss, time 3004ms\r\n" +
 	"MAC 00:1a:2b:3c:4d:5e learned on Gi1/0/3, see https://example.com/docs\r\n" +
 	"\x1b[1;32mswitch-core#\x1b[0m "
+
+// A terminal owns keys while its view is focused. The same keys must still
+// open app commands when no session has focus.
+func checkTerminalShortcutFocus(t *testing.T, w *Workspace, u *ui.UI, sessionID string) {
+	t.Helper()
+	session := w.sessions[sessionID]
+	if session == nil || !session.view.InputEnabled {
+		t.Fatalf("fixture terminal %q does not accept input", sessionID)
+	}
+	view := session.view
+	originalInput, originalHelp, originalSearch := view.OnInput, w.shell.OnHelp, w.shell.OnSearch
+	originalShortcut, originalFocus := u.Shortcut, u.Focus()
+	defer func() {
+		view.OnInput, w.shell.OnHelp, w.shell.OnSearch = originalInput, originalHelp, originalSearch
+		u.Shortcut = originalShortcut
+		u.SetFocus(originalFocus)
+	}()
+	var data strings.Builder
+	help, palette := 0, 0
+	view.OnInput = func(input, origin string) {
+		if origin == "user" {
+			data.WriteString(input)
+		}
+	}
+	w.shell.OnHelp = func() { help++ }
+	w.shell.OnSearch = func() { palette++ }
+	u.Shortcut = w.shell.Shortcut
+	keys := func() {
+		u.Dispatch(&ui.Event{Kind: ui.KeyDown, Key: ui.KeyF1})
+		u.Dispatch(&ui.Event{Kind: ui.KeyDown, Key: ui.Key('P'), Mods: ui.ModCtrl | ui.ModShift})
+	}
+	u.SetFocus(view)
+	keys()
+	if got := data.String(); got != "\x1bOP\x10" || help != 0 || palette != 0 || u.Focus() != view {
+		t.Fatalf("focused terminal %s: data=%q help=%d palette=%d", sessionID, got, help, palette)
+	}
+	u.SetFocus(nil)
+	keys()
+	if help != 1 || palette != 1 || data.String() != "\x1bOP\x10" {
+		t.Fatalf("unfocused terminal: data=%q help=%d palette=%d", data.String(), help, palette)
+	}
+}
+
+func TestMainAndSplitTerminalShortcutFocus(t *testing.T) {
+	w, u := testWorkspace(t)
+	w.apply(&Batch{Sessions: []SessionInfo{
+		{ID: "left", Type: "ssh", Host: "192.0.2.1", State: "connected"},
+		{ID: "right", Type: "ssh", Host: "192.0.2.2", State: "connected"},
+	}})
+	u.Layout()
+	checkTerminalShortcutFocus(t, w, u, w.active)
+	w.setLayout(Layout{Kind: "columns", ColumnRatio: .5, RowRatio: .5})
+	w.panes = [4]string{"left", "right"}
+	w.showInPane("right")
+	w.sync()
+	u.Layout()
+	if w.paneFocus != 1 || w.active != "right" {
+		t.Fatalf("second pane did not take focus: %d %q", w.paneFocus, w.active)
+	}
+	checkTerminalShortcutFocus(t, w, u, "right")
+}

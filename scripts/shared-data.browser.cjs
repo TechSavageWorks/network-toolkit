@@ -42,6 +42,17 @@ const check=text=>{report.checks.push(text);console.log('ok - '+text);};
   const addProfile=(page,id,name,host)=>page.evaluate(([id,name,host])=>{state.terminalProfiles=[{id,name,nameExplicit:true,nameRevision:0,_nameNew:true,folder:'',...safeTerminalConfig({type:'ssh',host,port:22,username:'operator'})},...state.terminalProfiles];saveState();NetworkToolkitSessionSidebar.render();},[id,name,host]);
   const settled=page=>page.waitForFunction(()=>saveTimer===null&&stateRevision===(savedStateRevision<0?0:savedStateRevision)&&!NetworkToolkitSharedData.busy());
 
+  // Native picked an accent, flushed its settings and exited before these engines started.
+  await main.locator('#settingsButton').click();
+  await main.locator('[data-settings-section="appearance"]').click();
+  const accent = main.locator('[data-app-accent-hex]');
+  assert.equal(await accent.inputValue(), '#82b6ff', 'Classic must load the Native choice');
+  await main.locator('[data-app-accent-swatch="#398c6d"]').click();
+  assert.equal(await accent.inputValue(), '#398c6d');
+  await main.locator('#modalRoot [data-action="close-modal"]').last().click();
+  await settled(main);
+  check('Classic opens with the Native accent and saves a different swatch before Native restarts');
+
   // The page's refresh uses the same clean-up as loading settings.
   const same=await main.evaluate(async()=>{const served=await api('/state'),fresh=NetworkToolkitSharedData.normalize(served);return NetworkToolkitSharedData.LIVE.every(key=>JSON.stringify(fresh[key])===JSON.stringify(state[key]));});
   assert(same,'a refreshed list must look exactly like a loaded one');check('Refreshing shared values gives the same result as loading settings');
