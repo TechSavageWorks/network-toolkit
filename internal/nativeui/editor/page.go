@@ -154,6 +154,14 @@ func NewEditor(b Backend, post func(func())) *Editor {
 func (e *Editor) placeWorkspace() {
 	off := !e.mapOn || e.cmp != nil
 	e.docMap.Hidden, e.docMap.resize.Hidden = off, off
+	if e.sidebar.drawer() {
+		e.work.Children = []ui.Widget{e.body, e.docMap.resize, e.docMap}
+		e.Children = []ui.Widget{e.main, e.sidebar, e.find.win}
+		return
+	}
+	if e.main != nil {
+		e.Children = []ui.Widget{e.main, e.find.win}
+	}
 	if e.sidebar.prefs.Dock == "right" {
 		e.work.Children = []ui.Widget{e.body, e.docMap.resize, e.docMap, e.sidebar}
 	} else {
@@ -274,7 +282,16 @@ func (e *Editor) buildOptions() {
 func (e *Editor) Layout(x *ui.Ctx, r ui.Rect) {
 	e.x = x
 	e.Bounds = r
+	e.sidebar.responsive(x)
 	e.main.Layout(x, r)
+	if e.sidebar.drawer() {
+		width := min(360.0, max(0.0, r.W-28))
+		left := r.X
+		if e.sidebar.prefs.Dock == "right" {
+			left = r.Right() - width
+		}
+		e.sidebar.Layout(x, ui.Rect{X: left, Y: r.Y, W: width, H: r.H})
+	}
 	if !e.find.win.Hidden {
 		e.find.win.Layout(x, e.find.place(x, r))
 	}
@@ -332,7 +349,7 @@ func (e *Editor) refresh() {
 	if e.grid != nil {
 		e.grid.Hidden = len(e.docs) == 0
 	}
-	if e.sidebar != nil && e.sidebar.panel() == "documents" && !e.sidebar.prefs.Collapsed {
+	if e.sidebar != nil && e.sidebar.panel() == "documents" && !e.sidebar.collapsed() {
 		e.sidebar.docs.render()
 	}
 	for _, id := range []string{"save", "saveAs", "reload", "undo", "redo", "goto", "find", "replace", "sendTerminal", "tools", "compare", "split"} {

@@ -158,3 +158,64 @@ func TestDetachedEditorSidebarLayoutStaysInItsWindow(t *testing.T) {
 		t.Fatal("normal editing preferences must still reach both windows")
 	}
 }
+
+func TestCompactEditorSidebarAtDetachedMinimum(t *testing.T) {
+	for _, theme := range []ui.Theme{ui.Light, ui.Dark} {
+		e, u, loop, _, _ := newTestEditor(t, theme)
+		store := &memStore{values: map[string]json.RawMessage{}, subs: map[string][]func(){}}
+		e.useEditorPreferences(store)
+		first := openText(t, e, loop, "first.cfg", "hostname first\n")
+		second := openText(t, e, loop, "second.cfg", "hostname second\n")
+		s := e.sidebar
+		s.show("documents")
+		s.setWidth(410)
+		s.remember()
+		u.Ctx.Focus(s.docs.rows.Children[0])
+		size := ui.Size{W: 640, H: 400}
+		u.Resize(size)
+		if !s.collapsed() || s.Bounds.W != 44 || u.Focus() != s.tabs["documents"] || s.prefs.Collapsed {
+			t.Fatalf("compact initial state: collapsed=%v width=%v focus=%T prefs=%+v", s.collapsed(), s.Bounds.W, u.Focus(), s.prefs)
+		}
+		nativeuitest.Render(t, u, size, "editor-compact-closed-"+theme.Name)
+		u.Dispatch(&ui.Event{Kind: ui.KeyDown, Key: ui.KeyEnter})
+		if !s.drawer() || s.Bounds.W != 360 || !s.resize.Hidden || s.Bounds.Y != e.Bounds.Y || s.Bounds.H != e.Bounds.H || e.body.Bounds.W <= 500 {
+			t.Fatalf("drawer=%+v body=%+v resizeHidden=%v", s.Bounds, e.body.Bounds, s.resize.Hidden)
+		}
+		nativeuitest.Render(t, u, size, "editor-compact-docs-"+theme.Name)
+		u.Ctx.Focus(s.docs.rows.Children[0])
+		u.Dispatch(&ui.Event{Kind: ui.KeyDown, Key: ui.KeyEnter})
+		if e.active != first || !s.collapsed() || u.Focus() != e.view {
+			t.Fatal("choosing a Docs row did not return to the document")
+		}
+		click(u, center(s.tabs["documents"].Bounds), ui.ButtonLeft)
+		u.Ctx.Focus(s.docs.rows.Children[1])
+		u.Dispatch(&ui.Event{Kind: ui.KeyDown, Key: ui.KeyEscape})
+		if !s.collapsed() || u.Focus() != e.view || e.active == second {
+			t.Fatal("Escape changed the active document or lost text focus")
+		}
+		u.Ctx.Focus(s.tabs["documents"])
+		u.Dispatch(&ui.Event{Kind: ui.KeyDown, Key: ui.KeyEnd})
+		if !s.drawer() || s.panel() != "files" || u.Focus() != s.tabs["files"] {
+			t.Fatal("End did not open and focus Files")
+		}
+		u.Dispatch(&ui.Event{Kind: ui.KeyDown, Key: ui.KeyEscape})
+		if !s.collapsed() || u.Focus() != s.tabs["files"] {
+			t.Fatal("sidebar Escape did not focus its reopen tab")
+		}
+		u.Resize(ui.Size{W: 681, H: 450})
+		if s.compact || s.collapsed() || s.Bounds.W != 410 || s.resize.Hidden {
+			t.Fatalf("wide layout was not restored: %+v", s.prefs)
+		}
+		s.toggle() // A deliberately closed wide sidebar stays closed.
+		u.Resize(ui.Size{W: 680, H: 450})
+		click(u, center(s.tabs["documents"].Bounds), ui.ButtonLeft)
+		s.swapDock()
+		if !s.drawer() || s.Bounds.Right() != e.Bounds.Right() {
+			t.Fatal("compact drawer did not follow its dock")
+		}
+		u.Resize(ui.Size{W: 900, H: 600})
+		if !s.collapsed() || s.prefs.Width != 410 || store.Raw(filesPrefKey) != nil {
+			t.Fatal("compact use altered the saved wide or main-window layout")
+		}
+	}
+}
