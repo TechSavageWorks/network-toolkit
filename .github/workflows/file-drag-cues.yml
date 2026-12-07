@@ -29,7 +29,9 @@ concurrency:
 jobs:
   file-drag-cues:
     # Actual held-pointer/OLE observations need an interactive hosted desktop.
-    runs-on: windows-latest
+    # Probe a second hosted desktop: windows-latest reports a hidden/null OS
+    # cursor. Keep the same strict pixel and cancellation gates on this image.
+    runs-on: windows-2022
     timeout-minutes: 15
     env:
       NETWORK_TOOLKIT_UI_SCALE: '1'
