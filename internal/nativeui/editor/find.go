@@ -379,6 +379,9 @@ func (f *finder) writeBlocked(d *Document) string {
 	if s := f.readBlocked(d); s != "" {
 		return s
 	}
+	if d.frozen {
+		return "Wait for the document transfer to finish."
+	}
 	if d.Binary {
 		return d.Name() + " is not a text file. It is shown read-only and is never written."
 	}
@@ -647,6 +650,10 @@ func (f *finder) replaceOne() {
 
 // replaceIn replaces every match of d (in within) as one undo step.
 func (f *finder) replaceIn(d *Document, s *searchInput, text string, within *[2]int64, done func(n, from, to int64, err error)) {
+	if blocked := f.writeBlocked(d); blocked != "" {
+		done(0, 0, 0, fmt.Errorf("%s", blocked))
+		return
+	}
 	q := s.search
 	d.locked = true
 	f.job(d, Request{Kind: "replace", Search: &q, Replace: text, Within: within}, "Replacing", func(st JobState, err error) {

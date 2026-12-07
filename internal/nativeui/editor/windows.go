@@ -89,19 +89,47 @@ func (d *Document) snapshot() DocSnapshot {
 	if eol == "" {
 		eol = "LF"
 	}
+	saved := d.savedFormat
+	if saved.Encoding == "" {
+		saved = Format{Encoding: enc, BOM: d.Format.BOM, EOL: eol}
+	}
 	return DocSnapshot{Disk: true, ID: d.ID, UID: d.UID, Path: d.Path, Source: d.Source,
 		Binding:  Binding{Kind: d.Kind, SessionID: d.SessionID, Revision: d.Revision, ConnectionID: d.ConnectionID},
-		Encoding: enc, BOM: d.Format.BOM, SavedEOL: eol, SavedBOM: d.Format.BOM, SavedEncoding: enc, EOL: eol,
-		Dirty: d.Dirty(), SaveFailed: d.saveFailed, Undo: []string{}, Redo: []string{}, Untitled: d.Untitled, EditRevision: d.rev}
+		Encoding: enc, BOM: d.Format.BOM, SavedEOL: saved.EOL, SavedBOM: saved.BOM, SavedEncoding: saved.Encoding, EOL: eol,
+		Dirty: d.Dirty(), SaveFailed: d.saveFailed, Undo: []string{}, Redo: []string{}, Untitled: d.Untitled, Language: d.Language, EditRevision: d.rev}
 }
 
 // adopt takes over a buffer another window opened: lease is this window's
 // lease; the document's state is read from the engine.
 func (d *Document) adopt(lease uint64, done func(error)) {
+	d.adoptContext(lease, nil, done)
+}
+
+func (d *Document) adoptContext(lease uint64, lifetime context.Context, done func(error)) {
 	d.Loading = true
 	d.enqueue(func(ctx context.Context) func() {
+		if lifetime != nil {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithCancel(ctx)
+			stop := context.AfterFunc(lifetime, cancel)
+			defer stop()
+			defer cancel()
+		}
 		var st Status
-		err := d.backend.Buffer(ctx, d.UID, Request{Lease: lease, Action: "status"}, &st)
+		var err error
+		for {
+			err = d.backend.Buffer(ctx, d.UID, Request{Lease: lease, Action: "status"}, &st)
+			if err != nil || !st.Loading {
+				break
+			}
+			select {
+			case <-ctx.Done():
+				err = ctx.Err()
+			case <-time.After(60 * time.Millisecond):
+				continue
+			}
+			break
+		}
 		var w Window
 		if err == nil {
 			d.rev = st.Metadata.Revision
@@ -116,7 +144,10 @@ func (d *Document) adopt(lease uint64, done func(error)) {
 				return
 			}
 			d.Lease = lease
-			d.Format = st.Format
+			if d.savedFormat.Encoding == "" {
+				d.Format = st.Format
+			}
+			d.savedFormat = st.Format
 			d.Binary = st.Format.Encoding == "Binary"
 			if st.Path != "" {
 				d.Path = st.Path
@@ -139,6 +170,8 @@ func (e *Editor) fromSnapshot(s DocSnapshot) *Document {
 	d.Kind, d.SessionID, d.Revision, d.ConnectionID = s.Binding.Kind, s.Binding.SessionID, s.Binding.Revision, s.Binding.ConnectionID
 	d.Untitled, d.saveFailed = s.Untitled, s.SaveFailed
 	d.Format = Format{Encoding: s.Encoding, EOL: s.EOL, BOM: s.BOM}
+	d.savedFormat = Format{Encoding: s.SavedEncoding, EOL: s.SavedEOL, BOM: s.SavedBOM}
+	d.Language = s.Language
 	d.Loading = true
 	return d
 }
@@ -210,6 +243,9 @@ func randomID() string {
 
 // canMove is canTransfer of the page.
 func (e *Editor) canMove(list []*Document) string {
+	if e.handoverBusy() {
+		return "Finish the current document hand-over before moving documents."
+	}
 	if e.cmp != nil {
 		return "Close the document comparison first."
 	}
@@ -316,7 +352,7 @@ func (w *windowSync) outgoing1(t transferInfo) {
 func (w *windowSync) busy() bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return w.sending > 0
+	return w.sending > 0 || w.e.handoverBusy()
 }
 
 // poll reads the registry and applies it.
