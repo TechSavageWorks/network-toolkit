@@ -7,6 +7,7 @@
 // (native left, Classic right) of the native PNGs or SVGs in the fixture folder.
 // Synthetic data only. Usage:
 //   node scripts/parity-shots.browser.cjs <fixture folder> <classic out> [<side-by-side out>]
+const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
@@ -22,10 +23,58 @@ if (!fixtureDir || !out) {
   process.exit(2);
 }
 const specs = JSON.parse(fs.readFileSync(path.join(fixtureDir, 'parity-fixtures.json'), 'utf8'));
+const terminal = specs.find(spec => spec.name === 'page-terminal');
+if (terminal) specs.push({...terminal, name: 'terminal-empty-console'});
 const only = process.env.PARITY_ONLY ? new Set(process.env.PARITY_ONLY.split(',')) : null;
 fs.mkdirSync(out, {recursive: true});
 
 const types = {'.js': 'application/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2'};
+
+async function checkEmptyConsole(page) {
+  const ids = ['terminalIncludeInput', 'terminalQuickPager', 'terminalQuickPagerKey', 'terminalQuickFollow', 'terminalQuickReview'];
+  const position = page.locator('#terminalActiveActionsPosition');
+  for (const id of ids) {
+    const field = page.locator('#' + id);
+    assert(await field.isDisabled(), id + ' must be disabled');
+    const value = () => field.evaluate(el => el.type === 'checkbox' ? el.checked : el.value);
+    const before = await value();
+    const rect = await field.boundingBox();
+    assert(rect && rect.width && rect.height, id + ' must stay visible');
+    await page.mouse.click(rect.x + rect.width / 2, rect.y + rect.height / 2);
+    await field.evaluate(el => el.focus());
+    assert(!(await field.evaluate(el => el === document.activeElement)), id + ' accepted focus');
+    assert.equal(await value(), before, id + ' reacted to a disabled click');
+  }
+  await position.focus();
+  const seen = new Set();
+  for (let i = 0; i < 150; i++) {
+    await page.keyboard.press('Tab');
+    const focused = await page.evaluate(() => {
+      const el = document.activeElement;
+      return {id: el?.id, index: [...document.querySelectorAll('*')].indexOf(el)};
+    });
+    assert(!ids.includes(focused.id), 'Tab focused disabled ' + focused.id);
+    if (seen.has(focused.index)) break;
+    seen.add(focused.index);
+  }
+  assert(seen.size > 2, 'expected keyboard focus to visit controls');
+  assert(await position.isEnabled(), 'Position must work without a session');
+  await position.focus();
+  assert(await position.evaluate(el => el === document.activeElement), 'Position must accept keyboard focus');
+  // Exercise the real change handler and layout, not OS-specific popup arrow handling.
+  for (const value of ['bottom', 'top']) {
+    await position.selectOption(value);
+    assert.equal(await position.inputValue(), value);
+    const actions = page.locator('#terminalActiveActions');
+    assert.equal(await actions.getAttribute('data-position'), value);
+    assert(await actions.evaluate((row, side) => {
+      const anchor = side === 'bottom' ? document.querySelector('#terminalConsoleBar') :
+        (document.querySelector('#terminalTabs') || document.querySelector('#terminalStage'));
+      return anchor?.previousElementSibling === row;
+    }, value), 'Position did not move the console controls to ' + value);
+  }
+  await position.evaluate(el => el.blur());
+}
 
 async function shoot(browser, spec, theme) {
   const base = spec.routes['/api/state'] || {};
@@ -62,6 +111,7 @@ async function shoot(browser, spec, theme) {
     try { await page.evaluate(js => eval(js), spec.classic); } catch (e) { console.log(spec.name, 'action failed:', e.message); }
     await page.waitForTimeout(900);
   }
+  if (spec.name === 'terminal-empty-console') await checkEmptyConsole(page);
   if (spec.name === 'page-capture') {
     for (const [width, height] of [[960, 600], [1920, 1080], [1280, 800]]) {
       await page.setViewportSize({width, height});

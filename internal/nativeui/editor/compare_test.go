@@ -1,6 +1,8 @@
 package editor
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -157,4 +159,51 @@ func containsWidget(b *ui.Box, w ui.Widget) bool {
 		}
 	}
 	return false
+}
+
+func TestCompareToMenuIdentifiesTheExactTab(t *testing.T) {
+	for _, theme := range []ui.Theme{ui.Dark, ui.Light} {
+		t.Run(theme.Name, func(t *testing.T) {
+			e, u, l, _, _ := newTestEditor(t, theme)
+			t.Chdir(t.TempDir())
+			size := ui.Size{W: 1280, H: 800}
+			u.Resize(size)
+			open := func(path, content string) *Document {
+				t.Helper()
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				e.OpenPath(path)
+				l.pump(t, func() bool { return e.active != nil && e.active.Path == path && !e.active.Loading && e.active.HasLine(0) })
+				return e.active
+			}
+			origin := open("baseline.cfg", "baseline")
+			first := open("first/config.txt", "first")
+			second := open(strings.Repeat("second-folder/", 8)+"config.txt", "second")
+			second.dirty = true
+			e.activate(origin)
+			e.compareToMenu(&u.Ctx, origin, ui.Point{X: 210, Y: 90})
+			menu, ok := u.Focus().(*ui.Menu)
+			if !ok || len(menu.Items) != 5 || menu.Active != 1 {
+				t.Fatalf("comparison menu has no focused first choice: %v", u.Focus())
+			}
+			if menu.Bounds.W != 420 {
+				t.Fatalf("comparison picker width = %v", menu.Bounds.W)
+			}
+			if menu.Items[1].Text != first.Name() || !strings.Contains(menu.Items[1].Sub, first.Path+" · Tab 2") ||
+				menu.Items[2].Text != second.Name()+" · Unsaved" || !strings.Contains(menu.Items[2].Sub, second.Path+" · Tab 3") ||
+				menu.Items[4].Text != "Cancel" {
+				t.Fatalf("ambiguous comparison targets: %+v", menu.Items)
+			}
+			nativeuitest.Render(t, u, size, "editor-compare-chooser-"+theme.Name)
+			u.Dispatch(&ui.Event{Kind: ui.KeyDown, Key: ui.KeyArrowDown})
+			u.Dispatch(&ui.Event{Kind: ui.KeyDown, Key: ui.KeyEnter})
+			if e.cmp == nil || e.cmp.doc(0) != origin || e.cmp.doc(1) != second {
+				t.Fatal("the comparison opened a different same-named document")
+			}
+		})
+	}
 }

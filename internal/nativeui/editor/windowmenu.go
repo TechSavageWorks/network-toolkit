@@ -138,7 +138,7 @@ func (e *Editor) toggleWindowMenu() {
 			}
 			dest := m.dest.Value
 			e.closeWindowMenu()
-			e.win.move(append([]*Document(nil), list...), dest, func(err error) {
+			e.moveDocuments(append([]*Document(nil), list...), dest, all, func(err error) {
 				if err != nil {
 					e.win.err = err.Error()
 					e.setMessage(err.Error(), true)
@@ -248,8 +248,9 @@ func (e *Editor) detachEditor() {
 		return
 	}
 	list := append([]*Document(nil), e.docs...)
+	handover := len(list) > 0
 	go2 := func() {
-		w.move(list, "new", func(err error) {
+		e.moveDocuments(list, "new", handover, func(err error) {
 			if err != nil {
 				w.err = err.Error()
 				e.setMessage(err.Error(), true)

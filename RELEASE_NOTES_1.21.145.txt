@@ -1,0 +1,9 @@
+Network Toolkit 1.21.145
+
+## What's New
+
+- Compare to in the Native Text Editor now shows each file's path, source, tab number and whether it has unsaved changes. That makes it easier to choose the right tab when two files have the same name.
+
+## Additional Details
+
+- Hosted Windows tests covered the chooser in light and dark and verified keyboard selection with two same-named files in different folders.

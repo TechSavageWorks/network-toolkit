@@ -161,3 +161,58 @@ func TestClassicTerminalCopyFeedbackStaysInCopyingPaneAndExpires(t *testing.T) {
 		t.Fatal("copy confirmation did not expire")
 	}
 }
+
+func TestCopyHintTracksValuesWithinOneRow(t *testing.T) {
+	for _, theme := range []ui.Theme{ui.Light, ui.Dark} {
+		v, u := copyFixture(theme, nativeuitest.NewHost())
+		v.OnCopyValue = func(string, string) {}
+		v.Write(&u.Ctx, []byte("IP 192.0.2.8/24  IPv6 2001:db8::2/64"))
+		for _, tc := range []struct {
+			col  int
+			want bool
+		}{{0, false}, {4, true}, {16, false}, {23, true}} {
+			u.Dispatch(&ui.Event{Kind: ui.MouseMove, Pos: copyPoint(v, 0, tc.col)})
+			var c nullCanvas
+			v.Paint(&u.Ctx, &c)
+			if got := v.Cursor == ui.CursorHand; got != tc.want {
+				t.Fatalf("%s column %d: actionable cursor = %v", theme.Name, tc.col, got)
+			}
+			if got := strings.Contains(strings.Join(c.texts, "\n"), "Copy"); got != tc.want {
+				t.Fatalf("%s column %d: hint visible = %v", theme.Name, tc.col, got)
+			}
+		}
+	}
+}
+
+func TestClickCopiesNetworkIdentitiesExactly(t *testing.T) {
+	v, u := copyFixture(ui.Dark, nativeuitest.NewHost())
+	var got, label string
+	v.OnCopyValue = func(s, role string) { got, label = s, role }
+	lldpHeader := "LocalPort | ChassisId      PortId PortDescr SysName"
+	lldpRow := "A3          001122-aabbcc  22     22        LAB CABINET 2"
+	vlanHeader := "VLAN Name               Status    Ports"
+	vlanRow := "10   Staff Wireless     active    Eth1"
+	rows := []string{lldpHeader, "----------+-------------------------------------------", lldpRow, "", vlanHeader, vlanRow,
+		"Lab-Access-01(config)# show vlan", "System Name: \x1b[8mNOT COPIED\x1b[0m"}
+	v.Write(&u.Ctx, []byte(strings.Join(rows, "\r\n")))
+	for _, tc := range []struct {
+		row         int
+		text, label string
+	}{
+		{2, "001122-aabbcc", "MAC address"}, {2, "LAB CABINET 2", "System name"}, {5, "Staff Wireless", "VLAN name"},
+		{6, "Lab-Access-01", "Hostname"},
+	} {
+		col := strings.Index(rows[tc.row], tc.text)
+		p := copyPoint(v, tc.row, col+1)
+		u.Dispatch(&ui.Event{Kind: ui.MouseDown, Button: ui.ButtonLeft, Pos: p})
+		u.Dispatch(&ui.Event{Kind: ui.MouseUp, Button: ui.ButtonLeft, Pos: p})
+		if got != tc.text || label != tc.label {
+			t.Errorf("row %d copied %q (%s); want %q (%s)", tc.row, got, label, tc.text, tc.label)
+		}
+	}
+	for _, p := range []ui.Point{copyPoint(v, 5, strings.Index(vlanRow, "active")), copyPoint(v, 6, 21), copyPoint(v, 7, 17)} {
+		if hit := v.valueAt(p); hit.label == "VLAN name" || hit.label == "System name" || hit.label == "Hostname" {
+			t.Errorf("unrelated or hidden cell got identity %q (%s)", hit.text, hit.label)
+		}
+	}
+}

@@ -99,6 +99,7 @@ type windowSendWindow struct {
 	targets  map[string][]peerTarget // by kind: what the page last reported
 	reported bool
 	polledAt time.Time
+	remotePolledAt time.Time // Native Home's file-only inbox; never advertises a text receiver.
 	request  *windowSendRequest // the one request waiting for this window
 }
 
@@ -272,7 +273,7 @@ func (s *windowSendState) expireLocked(now time.Time) {
 		if w.request != nil && w.request.state != peerQueued && w.request.state != peerTaken {
 			w.request = nil
 		}
-		if w.request == nil && now.Sub(w.polledAt) > windowSendForget {
+		if w.request == nil && now.Sub(w.polledAt) > windowSendForget && now.Sub(w.remotePolledAt) > windowSendForget {
 			delete(s.windows, key)
 			if act := s.activations[key]; act != nil && act.polling == 0 {
 				delete(s.activations, key) // a window that is gone collects nothing
@@ -634,16 +635,10 @@ func (a *application) windowSendRemoteEnqueue(ctx context.Context, caller string
 	a.windowSend.mu.Lock()
 	defer a.windowSend.mu.Unlock()
 	a.windowSend.expireLocked(now)
-	live := a.windowSendLiveLocked(now)
-	names := windowSendNames(append([]string(nil), live...))
-	found := false
-	for _, key := range live {
-		found = found || key == windowSendMain
-	}
-	if !found {
+	if !a.windowSendFileReceiverLocked(now) {
 		return "", "", http.StatusConflict, errors.New("The main " + appName + " window closed before it could open the file. Choose Edit again.")
 	}
-	name = names[windowSendMain]
+	name = "Main window"
 	w := a.windowSend.windows[windowSendMain]
 	if current := w.request; current != nil && (current.state == peerQueued || current.state == peerTaken) {
 		return "", "", http.StatusConflict, errors.New("Another request is still waiting in " + name + ". Finish it there, then try again.")
@@ -680,6 +675,13 @@ func (a *application) windowSendMainLive() bool {
 	a.windowSend.mu.Lock()
 	defer a.windowSend.mu.Unlock()
 	a.windowSend.expireLocked(now)
+	return a.windowSendFileReceiverLocked(now)
+}
+
+func (a *application) windowSendFileReceiverLocked(now time.Time) bool {
+	if w := a.windowSend.windows[windowSendMain]; w != nil && !w.remotePolledAt.IsZero() && !now.Before(w.remotePolledAt) && now.Sub(w.remotePolledAt) <= peerTargetsFresh && a.windowSendAlive(windowSendMain) {
+		return true
+	}
 	for _, key := range a.windowSendLiveLocked(now) {
 		if key == windowSendMain {
 			return true
@@ -700,7 +702,10 @@ func (a *application) windowSendHomeClosed() {
 	if w == nil {
 		return
 	}
-	w.reported, w.polledAt, w.targets = false, time.Time{}, nil
+	w.reported, w.polledAt, w.remotePolledAt, w.targets = false, time.Time{}, time.Time{}, nil
+	for _, g := range append([]*windowSendGrant(nil), a.windowSend.grants...) {
+		a.windowSend.dropGrantLocked(g)
+	}
 	if r := w.request; r != nil && (r.state == peerQueued || r.state == peerTaken) {
 		switch {
 		case r.state == peerTaken:
@@ -712,11 +717,6 @@ func (a *application) windowSendHomeClosed() {
 		}
 		r.state, r.payload = peerFailed, nil
 		w.request = nil
-		for _, g := range append([]*windowSendGrant(nil), a.windowSend.grants...) {
-			if g.request == r.id && !g.confirmed {
-				a.windowSend.dropGrantLocked(g)
-			}
-		}
 	}
 }
 
@@ -862,6 +862,29 @@ func (a *application) windowSendRun(g *windowSendGrant) func(context.Context, re
 
 // windowSendPoll is a page's inbox poll: it proves the page runs, hands over
 // the request waiting for it, and says whether the engine needs its summary.
+// Native Home receives only file edits from this inbox. A separate heartbeat
+// leaves Classic's text target list and unrelated queued requests untouched.
+func (a *application) windowSendRemotePoll(open map[string]bool) *windowSendPayload {
+	now := windowSendNow()
+	a.windowSend.mu.Lock()
+	defer a.windowSend.mu.Unlock()
+	a.windowSend.expireLocked(now)
+	w := a.windowSend.windowLocked(windowSendMain)
+	w.remotePolledAt = now
+	for _, g := range append([]*windowSendGrant(nil), a.windowSend.grants...) {
+		if g.confirmed && !open[g.document] {
+			a.windowSend.dropGrantLocked(g)
+		}
+	}
+	r := w.request
+	if r == nil || r.kind != "remote" || r.state != peerQueued || r.payload == nil {
+		return nil
+	}
+	payload := r.payload
+	r.state, r.payload = peerTaken, nil
+	return payload
+}
+
 func (a *application) windowSendPoll(key string) (payload *windowSendPayload, kind string, report bool, others int) {
 	now := windowSendNow()
 	a.windowSend.mu.Lock()
@@ -1058,6 +1081,32 @@ func (a *application) handleWindowSend(w http.ResponseWriter, r *http.Request, k
 			return
 		}
 		jsonResponse(w, http.StatusOK, map[string]any{"requestId": id, "state": state, "outcome": outcome, "message": message})
+	case "remote-inbox":
+		if key != windowSendMain || !a.windowSendRemoteAvailable() {
+			http.NotFound(w, r)
+			return
+		}
+		if r.Method != http.MethodPost {
+			methodError(w)
+			return
+		}
+		var body struct {
+			Documents []string `json:"documents"`
+		}
+		if err := decodePeerBody(w, r, peerSummaryBodyLimit, &body); err != nil || body.Documents == nil || len(body.Documents) > 200 {
+			jsonError(w, http.StatusBadRequest, "Report the main editor's open document identifiers.")
+			return
+		}
+		open := make(map[string]bool, len(body.Documents))
+		for _, id := range body.Documents {
+			if !peerIDPattern.MatchString(id) {
+				jsonError(w, http.StatusBadRequest, "The editor document identifier is invalid.")
+				return
+			}
+			open[id] = true
+		}
+		request := a.windowSendRemotePoll(open)
+		jsonResponse(w, http.StatusOK, map[string]any{"request": request})
 	case "inbox":
 		if r.Method != http.MethodGet {
 			methodError(w)

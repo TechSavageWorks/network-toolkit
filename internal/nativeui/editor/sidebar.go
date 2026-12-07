@@ -33,6 +33,7 @@ type filesPrefs struct {
 
 type edSidebar struct {
 	ui.Box
+	compact, compactOpen bool
 	e       *Editor
 	prefs   filesPrefs
 	store   PrefStore
@@ -73,10 +74,10 @@ func newSidebar(e *Editor) *edSidebar {
 	s.rail.FixedW = 43
 	s.rail.StyleFn = func(x *ui.Ctx) ui.Style {
 		pad := ui.Insets{Top: 4, Bottom: 6}
-		if !s.prefs.Collapsed {
+		if !s.collapsed() {
 			pad.Right = 1
 		}
-		return ui.Style{Background: x.Theme.Panel2, Padding: pad, Border: x.Theme.Line, BorderW: 1, BorderSides: ui.Sides(false, !s.prefs.Collapsed, false, false)}
+		return ui.Style{Background: x.Theme.Panel2, Padding: pad, Border: x.Theme.Line, BorderW: 1, BorderSides: ui.Sides(false, !s.collapsed(), false, false)}
 	}
 	s.docs = newDocList(e)
 	s.panels["documents"] = s.docs
@@ -128,13 +129,64 @@ func (s *edSidebar) panel() string {
 	return s.prefs.Panel
 }
 
-// sync lays the sidebar out for its state.
+func (s *edSidebar) collapsed() bool {
+	if s.compact {
+		return !s.compactOpen
+	}
+	return s.prefs.Collapsed
+}
+
+func (s *edSidebar) setOpen(open bool) {
+	if s.compact {
+		s.compactOpen = open
+	} else {
+		s.prefs.Collapsed = !open
+	}
+}
+
+func (s *edSidebar) drawer() bool {
+	return s.compact && s.compactOpen && !s.Hidden
+}
+
+// The breakpoint uses window coordinates, including when an editor occupies
+// just one page in a larger window. A resize never saves a sidebar preference.
+func (s *edSidebar) responsive(x *ui.Ctx) {
+	width := x.WindowSize().W
+	compact := width > 0 && width <= 680
+	if compact == s.compact {
+		return
+	}
+	focused := false
+	ui.Walk(s, func(w ui.Widget) bool {
+		focused = focused || x.Focused(w)
+		return !focused
+	})
+	s.compact, s.compactOpen = compact, false
+	s.sync()
+	if focused && s.collapsed() {
+		if s.anyShown() {
+			x.Focus(s.tabs[s.panel()])
+		} else {
+			s.e.view.focus(x)
+		}
+	}
+}
+
+func (s *edSidebar) Event(x *ui.Ctx, ev *ui.Event) bool {
+	if s.drawer() && ev.Kind == ui.KeyDown && ev.Key == ui.KeyEscape {
+		s.toggle()
+		return true
+	}
+	return s.Box.Event(x, ev)
+}
+
+// sync applies the current visibility to the rail, panel and resize edge.
 func (s *edSidebar) sync() {
 	s.Hidden = !s.anyShown()
 	panel := s.panel()
 	for id, t := range s.tabs {
 		t.Hidden = !s.shown[id]
-		open := id == panel && !s.prefs.Collapsed
+		open := id == panel && !s.collapsed()
 		if open {
 			t.Tooltip = "Close " + t.name
 		} else {
@@ -147,9 +199,9 @@ func (s *edSidebar) sync() {
 	}
 	s.dock.Label, s.dock.Tooltip = label, label
 	s.content.Children = []ui.Widget{s.panels[panel]}
-	s.content.Hidden = s.prefs.Collapsed
-	s.resize.Hidden = s.prefs.Collapsed
-	if s.prefs.Collapsed {
+	s.content.Hidden = s.collapsed()
+	s.resize.Hidden = s.compact || s.collapsed()
+	if s.collapsed() {
 		s.FixedW = 44
 		s.Children = []ui.Widget{s.rail}
 	} else {
@@ -160,7 +212,10 @@ func (s *edSidebar) sync() {
 			s.Children = []ui.Widget{s.rail, s.content, s.resize}
 		}
 	}
-	if panel == "documents" && !s.prefs.Collapsed {
+	if s.e.main != nil {
+		s.e.placeWorkspace()
+	}
+	if panel == "documents" && !s.collapsed() {
 		s.docs.render()
 	}
 	s.syncFiles()
@@ -223,17 +278,23 @@ func (s *edSidebar) changed() {
 
 // open is a rail tab's click: the open panel's tab closes the panel.
 func (s *edSidebar) open(id string) {
-	if id == s.panel() && !s.prefs.Collapsed {
-		s.prefs.Collapsed = true
+	if id == s.panel() && !s.collapsed() {
+		s.setOpen(false)
 	} else {
-		s.prefs.Panel, s.prefs.Collapsed = id, false
+		s.prefs.Panel = id
+		s.setOpen(true)
 	}
 	s.changed()
 }
 
 func (s *edSidebar) toggle() {
-	s.prefs.Collapsed = !s.prefs.Collapsed
-	s.changed()
+	if !s.anyShown() {
+		s.show(s.prefs.Panel)
+	} else {
+		s.setOpen(s.collapsed())
+		s.changed()
+	}
+	s.e.focusIn(s.tabs[s.panel()])
 }
 
 func (s *edSidebar) swapDock() {
@@ -285,8 +346,9 @@ func (s *edSidebar) railKey(x *ui.Ctx, from string, key ui.Key) bool {
 		return false
 	}
 	id := ids[at]
-	if id != s.panel() || s.prefs.Collapsed {
-		s.prefs.Panel, s.prefs.Collapsed = id, false
+	if id != s.panel() || s.collapsed() {
+		s.prefs.Panel = id
+		s.setOpen(true)
 		s.changed()
 	}
 	x.Focus(s.tabs[id])
@@ -305,7 +367,7 @@ func (r *edRailTab) Layout(_ *ui.Ctx, b ui.Rect)      { r.Bounds = b }
 func (r *edRailTab) Paint(x *ui.Ctx, c ui.Canvas) {
 	t := x.Theme
 	b := r.Bounds
-	sel := r.s.panel() == r.id && !r.s.prefs.Collapsed
+	sel := r.s.panel() == r.id && !r.s.collapsed()
 	fg := t.Muted
 	if sel {
 		c.FillRoundRect(b, 6, t.AccentBg)

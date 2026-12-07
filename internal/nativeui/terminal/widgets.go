@@ -296,18 +296,26 @@ func (c *check) Paint(x *ui.Ctx, cv ui.Canvas) {
 	t := x.Theme
 	r := c.Bounds
 	box := ui.Rect{X: r.X + 2, Y: math.Round(r.Y + (r.H-13)/2), W: 13, H: 13}
-	fg := t.Text
+	fill, mark := t.Accent, t.PrimaryText
 	if c.Disabled {
-		fg = fg.WithAlpha(0.65)
+		// Chromium mutes the checkbox itself. Its adjacent label stays legible.
+		contrast := 0.42
+		if t.Name == "light" {
+			contrast = 0.12
+		}
+		fill = ui.Mix(t.Text, contrast, t.Panel2)
+		mark = ui.Mix(ui.Hex("#ffffff"), 0.25, fill)
+	}
+	if c.Checked || c.Disabled {
+		cv.FillRoundRect(box, 3, fill)
 	}
 	if c.Checked {
-		cv.FillRoundRect(box, 3, t.Accent)
-		cv.StrokePath([][]ui.Point{{{X: box.X + 3, Y: box.Y + 6.8}, {X: box.X + 5.5, Y: box.Y + 9.3}, {X: box.X + 10, Y: box.Y + 4}}}, 1.7, t.PrimaryText)
-	} else {
+		cv.StrokePath([][]ui.Point{{{X: box.X + 3, Y: box.Y + 6.8}, {X: box.X + 5.5, Y: box.Y + 9.3}, {X: box.X + 10, Y: box.Y + 4}}}, 1.7, mark)
+	} else if !c.Disabled {
 		cv.FillRoundRect(box, 3, t.Input)
 		cv.StrokeRoundRect(box, 3, 1, t.Faint)
 	}
-	ui.TextCentered(cv, c.font(x), fg, box.Right()+6, r, c.Text)
+	ui.TextCentered(cv, c.font(x), t.Text, box.Right()+6, r, c.Text)
 	if x.FocusVisible(c) {
 		ring(cv, x, box)
 	}

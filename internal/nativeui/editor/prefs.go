@@ -141,6 +141,7 @@ func (e *Editor) readPreferences() {
 		v.FontSize, v.maxWidth = float64(font), 0
 	}
 	e.palette.Value = e.paletteName
+	e.syncColorPanel()
 	labels := b.ToolbarLabels != nil && *b.ToolbarLabels == "text"
 	if labels != e.labels {
 		e.setLabels(labels)
@@ -207,7 +208,8 @@ func (e *Editor) setSidebarPanel(name string, on bool) {
 	s := e.sidebar
 	s.shown[name] = on
 	if on {
-		s.prefs.Panel, s.prefs.Collapsed = name, false
+		s.prefs.Panel = name
+		s.setOpen(true)
 		s.remember()
 	}
 	s.sync()

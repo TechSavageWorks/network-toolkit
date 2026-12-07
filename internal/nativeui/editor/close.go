@@ -25,6 +25,9 @@ func (e *Editor) hookShell(sh *app.Shell) {
 }
 
 func (e *Editor) installBlock() string {
+	if e.handoverBusy() {
+		return "Wait for the Text Editor document hand-over to finish before installing."
+	}
 	if e.closing {
 		return "The Text Editor is closing. Wait for it to finish, then install; installation was not started."
 	}
@@ -84,11 +87,16 @@ func (e *Editor) installPrepare(done func()) {
 // (show brings the editor forward first) and calls force once the user
 // chose to discard.
 func (e *Editor) beforeClose(show, force func()) bool {
+	if e.handoverBusy() {
+		e.setMessage("Wait for the document hand-over to finish before closing this window.", true)
+		show()
+		return false
+	}
 	if e.closing {
 		return true
 	}
 	for _, d := range e.docs {
-		if d.Loading || d.locked || d.Busy() {
+		if d.Loading || d.locked || d.Busy() || d.frozen || e.handoverBusy() {
 			e.setMessage("Finish pending editor operations before closing this window.", true)
 			show()
 			return false

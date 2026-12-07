@@ -168,7 +168,8 @@
   function mac(value) {
     return /^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$/i.test(value) ||
       /^(?:[0-9a-f]{2}-){5}[0-9a-f]{2}$/i.test(value) ||
-      /^(?:[0-9a-f]{4}\.){2}[0-9a-f]{4}$/i.test(value);
+      /^(?:[0-9a-f]{4}\.){2}[0-9a-f]{4}$/i.test(value) ||
+      /^[0-9a-f]{6}-[0-9a-f]{6}$/i.test(value);
   }
   function interfaceLabel(value, contextual = false) {
     if (/^(?:(?:en|wl|ww)(?:o\d+(?:n\d+)?|s\d+(?:f\d+)?(?:d\d+)?|p\d+s\d+(?:f\d+)?(?:d\d+)?|x[0-9a-f]{12})|(?:eth|wlan|wwan|tun|tap|wg|utun|bond|br|virbr|docker|vnet|vmnet|vxlan)\d+|veth[0-9a-f]{4,16})(?:\.\d{1,4})?$/i.test(value)) return true;
@@ -316,6 +317,44 @@
     if (!match || /^[0-9.]+$/.test(match[2])) return null;
     const name = match[2].replace(/[.-]+$/, ''), start = prompt.start + match[1].length;
     return name ? { start, end: start + name.length } : null;
+  }
+  // Copy-only identity spans: mirrored by highlight.CopyIdentity in Native.
+  function copyIdentity(text, previous) {
+    if (!text || new TextEncoder().encode(text).length > 512) return null;
+    const range = (start, end, kind) => {
+      if (start >= end || /[^\x00-\x7f]/.test(text.slice(0, start))) return null;
+      const raw = text.slice(start, end), value = raw.trim();
+      if (!value || value === '-' || value === '--' || new TextEncoder().encode(value).length > 128) return null;
+      start += raw.indexOf(value);
+      return { start, end: start + value.length, kind };
+    };
+    const field = /^[ \t]*(system[ \t]+name|sysname|vlan[ \t]+name|host[ \t]*name)[ \t]*[:=][ \t]*/i.exec(text);
+    if (field) {
+      const name = field[1].toLowerCase().split(/[ \t]+/)[0];
+      return range(field[0].length, text.length, name === 'vlan' ? 'vlan-name' :
+        name === 'system' || name === 'sysname' ? 'system-name' : 'hostname');
+    }
+    const prompt = promptName(text, syntaxContext(text).prompt);
+    if (prompt) return { ...prompt, kind: 'hostname' };
+    if (!previous) return null;
+    const hardwareRow = /^[ \t]*\S+[ \t]+[a-f0-9.:-]+[ \t]+/i;
+    const vlanRow = /^[ \t]*[0-9]{1,4}[ \t]+/;
+    const hw = hardwareRow.exec(text), vlan = vlanRow.test(text);
+    if (!hw && !vlan) return null;
+    for (let offset = 1; offset <= 24; offset++) {
+      const row = previous(offset);
+      if (!row?.trim() || new TextEncoder().encode(row).length > 512) break;
+      if (hw && /^[ \t]*(?:local[ \t]*port|local[ \t]+intf).*\b(?:chassis[ \t]*id|device[ \t]*id)\b.*\b(?:sys[ \t]*name|system[ \t]+name)[ \t]*$/i.test(row)) {
+        const name = /\b(?:sys[ \t]*name|system[ \t]+name)[ \t]*$/i.exec(row);
+        return name.index >= hw[0].length ? range(name.index, text.length, 'system-name') : null;
+      }
+      if (vlan) {
+        const header = /^[ \t]*vlan(?:[ \t]+id)?[ \t]+(name)(?:[ \t]+(status|state|type|ports)\b|[ \t]*$)/id.exec(row);
+        if (header) return range(header.indices[1][0], header.indices[2]?.[0] ?? text.length, 'vlan-name');
+      }
+      if (!/^[ \t+|=-]+$/.test(row) && !vlanRow.test(row) && !hardwareRow.test(row)) break;
+    }
+    return null;
   }
   function promptMode(options) { return options?.prompt === 'always' || options?.prompt === 'off' ? options.prompt : 'auto'; }
   // Rule-set hits around the prompt name (the name's own color wins).
@@ -858,7 +897,12 @@
         if (y < current.first || y > current.last) return [];
         const group = collect(current.buffer, y);
         if (!group) return [];
-        const matches = analyze(group.text, language, selectedRules, ruleset, { prompt, promptRule }), result = [];
+        const identity = copyIdentity(group.text, offset => {
+          const line = current.buffer.getLine(group.rows[0].y - offset);
+          return line?.isWrapped ? '' : line?.translateToString(true, 0, 513) || '';
+        });
+        const colored = analyze(group.text, language, selectedRules, ruleset, { prompt, promptRule });
+        const matches = identity ? [identity, ...colored] : colored, result = [];
         for (const hit of matches) {
           let hidden = false;
           const spans = [];
@@ -874,7 +918,7 @@
           const marked = spans.some(span => [...records.values()].some(record =>
             !record.marker.isDisposed && record.marker.line === span.row &&
             record.segments.some(part => part.kind === hit.kind && part.x < span.end && part.x + part.width > span.x)));
-          if (!hidden && marked) result.push({ text: group.text.slice(hit.start, hit.end), kind: hit.kind, spans });
+          if (!hidden && (marked || hit === identity)) result.push({ text: group.text.slice(hit.start, hit.end), kind: hit.kind, spans });
         }
         return result;
       } catch (_) { return []; }
@@ -1005,5 +1049,5 @@
     return controller;
   }
 
-  global.NTTerminalHighlight = Object.freeze({ attach, analyze, legend, rules, limits: LIMITS });
+  global.NTTerminalHighlight = Object.freeze({ attach, analyze, copyIdentity, legend, rules, limits: LIMITS });
 })(typeof globalThis !== 'undefined' ? globalThis : window);
