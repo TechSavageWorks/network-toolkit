@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -84,6 +85,21 @@ func TestFirstConnectionPromptUsesBottomRow(t *testing.T) {
 					t.Fatal("the grid comparison requires the Windows GDI measurer")
 				}
 				v := s.view
+				if out := os.Getenv("TOOLKIT_TEST_OUTPUT"); out != "" {
+					if err := os.MkdirAll(out, 0755); err != nil {
+						t.Fatal(err)
+					}
+					data, err := json.Marshal(map[string]interface{}{
+						"cols": cols, "rows": rows, "cellWidth": v.cellW, "cellHeight": v.cellH,
+						"consoleWidth": v.Bounds.W, "consoleHeight": v.Bounds.H,
+					})
+					if err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(filepath.Join(out, "native-"+tc.name+".json"), data, 0644); err != nil {
+						t.Fatal(err)
+					}
+				}
 				t.Logf("Native %s: %.0fx%.0f viewport, %s %.0f px, line height %.2f, scrollbar %t, %.1fx%.1f console, %.3fx%.3f cell, %dx%d visible, %dx%d first PTY",
 					tc.name, tc.size.W, tc.size.H, v.font.Family, v.font.Size, v.look.LineHeight, v.look.Scrollbar, v.Bounds.W, v.Bounds.H, v.cellW, v.cellH, cols, rows, got.cols, got.rows)
 			}

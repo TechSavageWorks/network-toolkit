@@ -68,6 +68,14 @@ let browser,page;
    return {cols:t.cols,rows:t.rows,cursorRow:b.cursorY+1,prompt:b.getLine(b.baseY+b.cursorY).translateToString(true),lastRenderedRow:e.element.querySelector('.xterm-rows').lastElementChild.textContent,unusedPixels:view.bottom-screen.bottom,cellHeight:screen.height/t.rows,cellWidth:screen.width/t.cols,consoleWidth:view.width,consoleHeight:view.height,viewportWidth:innerWidth,viewportHeight:innerHeight,dpiScale:devicePixelRatio,font:t.options.fontFamily,fontSize:t.options.fontSize,lineHeight:t.options.lineHeight,scrollbarStyle:getComputedStyle(scroll).scrollbarWidth,scrollbarGutter:scroll.offsetWidth-scroll.clientWidth};
   },request);
   report.checks.push({label,request,geometry});
+  if(process.env.NTK_GRID_PARITY==='1'){
+   const fixture={'first saved connection':'first','new connection in unequal split pane':'unequal-column'}[label];
+   if(fixture){
+    const native=JSON.parse(fs.readFileSync(path.join(out,'native-'+fixture+'.json'),'utf8'));
+    report.checks.at(-1).native=native;
+    assert.deepEqual([geometry.cols,geometry.rows],[native.cols,native.rows],label+': Classic and Native must fit the same grid');
+   }
+  }
   if(process.env.PARITY_EDGE==='1') console.log('Classic grid',label,JSON.stringify({geometry,firstPTY:[request.cols,request.rows]}));
   if(label==='first saved connection')await page.screenshot({path:path.join(out,'terminal-prompt-bottom-classic.png')});
   assert.equal(request.rows,geometry.rows,label+': first PTY request must match the visible grid');
