@@ -56,6 +56,13 @@ env:
 # which runs nightly on main and on any branch through workflow_dispatch
 # (owner request, 2026-12-06: quicker releases with fewer tests per release).
 jobs:
+  hosted-overflow:
+    uses: TechSavageWorks/.github/.github/workflows/pick-runners.yml@2fef18d93f0c5da21a1e097c52fff62430148153
+    with:
+      jobs: native-terminal130 windows-browser-window native-editor128-diagnostic native-terminal129 native-terminal127 windows-setup
+      use-server: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.repository == 'TechSavageWorks/network-toolkit' && 'true' || 'false' }}
+      hosted-only: ${{ format('{0} {1} {2} {3} {4} {5}', !contains(fromJSON(vars.NTK_SERVER2025_JOBS || '[]'), 'native-terminal130') && 'native-terminal130' || '__enabled__', !contains(fromJSON(vars.NTK_SERVER2025_JOBS || '[]'), 'windows-browser-window') && 'windows-browser-window' || '__enabled__', !contains(fromJSON(vars.NTK_SERVER2025_JOBS || '[]'), 'native-editor128-diagnostic') && 'native-editor128-diagnostic' || '__enabled__', !contains(fromJSON(vars.NTK_SERVER2025_JOBS || '[]'), 'native-terminal129') && 'native-terminal129' || '__enabled__', !contains(fromJSON(vars.NTK_SERVER2025_JOBS || '[]'), 'native-terminal127') && 'native-terminal127' || '__enabled__', !contains(fromJSON(vars.NTK_SERVER2025_JOBS || '[]'), 'windows-setup') && 'windows-setup' || '__enabled__') }}
+    secrets: inherit
   browser-reliability145:
     # Full suite: nightly and manual runs only.
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
@@ -99,9 +106,10 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   native-terminal130:
+    needs: hosted-overflow
     # Full suite: nightly and manual runs only.
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.repository == 'TechSavage1989/network-toolkit' || github.repository == 'TechSavageWorks/network-toolkit') && contains(fromJSON(vars.NTK_SERVER2025_JOBS || '[]'), 'native-terminal130') && fromJSON('["self-hosted","windows","server2025"]') || 'windows-latest' }}
+    runs-on: ${{ fromJSON(needs.hosted-overflow.outputs.runners)['native-terminal130'] }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
@@ -168,11 +176,12 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   windows-browser-window:
+    needs: hosted-overflow
     # Quick gate: start the real app on Windows. The native main window opens
     # (TestNativeMainWindow), and Windows without the WebView2 Runtime (Windows
     # Server) opens the interface in an Edge or Chrome app window, checked
     # with a stand-in browser.
-    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.repository == 'TechSavage1989/network-toolkit' || github.repository == 'TechSavageWorks/network-toolkit') && contains(fromJSON(vars.NTK_SERVER2025_JOBS || '[]'), 'windows-browser-window') && fromJSON('["self-hosted","windows","server2025"]') || 'windows-latest' }}
+    runs-on: ${{ fromJSON(needs.hosted-overflow.outputs.runners)['windows-browser-window'] }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
@@ -205,9 +214,10 @@ jobs:
           GOTOOLCHAIN: local
         run: go test -mod=vendor ./cmd/network-toolkit -run '^TestTerminalShellExplicitApprovalAndLateCancellation$' -count=1 -timeout=45s -v
   native-editor128-diagnostic:
+    needs: hosted-overflow
     # Full suite: nightly and manual runs only.
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.repository == 'TechSavage1989/network-toolkit' || github.repository == 'TechSavageWorks/network-toolkit') && contains(fromJSON(vars.NTK_SERVER2025_JOBS || '[]'), 'native-editor128-diagnostic') && fromJSON('["self-hosted","windows","server2025"]') || 'windows-latest' }}
+    runs-on: ${{ fromJSON(needs.hosted-overflow.outputs.runners)['native-editor128-diagnostic'] }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
@@ -232,9 +242,10 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   native-terminal129:
+    needs: hosted-overflow
     # Full suite: nightly and manual runs only.
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.repository == 'TechSavage1989/network-toolkit' || github.repository == 'TechSavageWorks/network-toolkit') && contains(fromJSON(vars.NTK_SERVER2025_JOBS || '[]'), 'native-terminal129') && fromJSON('["self-hosted","windows","server2025"]') || 'windows-latest' }}
+    runs-on: ${{ fromJSON(needs.hosted-overflow.outputs.runners)['native-terminal129'] }}
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v7
@@ -293,9 +304,10 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   native-terminal127:
+    needs: hosted-overflow
     # Full suite: nightly and manual runs only.
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.repository == 'TechSavage1989/network-toolkit' || github.repository == 'TechSavageWorks/network-toolkit') && contains(fromJSON(vars.NTK_SERVER2025_JOBS || '[]'), 'native-terminal127') && fromJSON('["self-hosted","windows","server2025"]') || 'windows-latest' }}
+    runs-on: ${{ fromJSON(needs.hosted-overflow.outputs.runners)['native-terminal127'] }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
@@ -773,8 +785,8 @@ jobs:
   windows-setup:
     # Full suite: nightly and manual runs only.
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    needs: check
-    runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.repository == 'TechSavage1989/network-toolkit' || github.repository == 'TechSavageWorks/network-toolkit') && contains(fromJSON(vars.NTK_SERVER2025_JOBS || '[]'), 'windows-setup') && fromJSON('["self-hosted","windows","server2025"]') || 'windows-latest' }}
+    needs: [check, hosted-overflow]
+    runs-on: ${{ fromJSON(needs.hosted-overflow.outputs.runners)['windows-setup'] }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
