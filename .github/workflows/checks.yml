@@ -27,9 +27,8 @@ concurrency:
 # sizes. The automatic size is covered by internal/desktop/ui_scale_test.go.
 env:
   NETWORK_TOOLKIT_UI_SCALE: '1'
-  # The main window opens the native interface by default (internal/nativeui);
-  # the checks that drive the web interface through WebView2 keep testing it
-  # as the Classic interface. TestNativeMainWindow starts the default.
+  # WebView2 fixtures explicitly exercise Classic. Startup fixtures clear this
+  # override and set their own renderer cases.
   NETWORK_TOOLKIT_WINDOW: webview2
   # The owner's self-hosted runner can run a job as a different Windows account
   # from the one that owns its checkout, and Git then refuses the repository
@@ -172,8 +171,8 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   windows-browser-window:
-    # Quick gate: start the real app on Windows. The native main window opens
-    # (TestNativeMainWindow), and Windows without the WebView2 Runtime (Windows
+    # Quick gate: start both interfaces in the actual app, including the
+    # Classic default. Windows without the WebView2 Runtime (Windows
     # Server) opens the interface in an Edge or Chrome app window, checked
     # with a stand-in browser.
     runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.repository == 'TechSavage1989/network-toolkit' || github.repository == 'TechSavageWorks/network-toolkit') && contains(fromJSON(vars.NTK_SERVER2025_JOBS || '[]'), 'windows-browser-window') && fromJSON('["self-hosted","windows","server2025"]') || 'windows-latest' }}
@@ -191,11 +190,11 @@ jobs:
           GOTOOLCHAIN: local
           NETWORK_TOOLKIT_BROWSER_WINDOW_TEST: '1'
         run: go test -mod=vendor ./cmd/network-toolkit -run '^TestWindowsBrowserWindow$' -count=1 -timeout=8m -v
-      - name: Start the native main window
+      - name: Start Classic by default and verify Native selections
         env:
           GOTOOLCHAIN: local
           NETWORK_TOOLKIT_NATIVE_MAIN_TEST: '1'
-        run: go test -mod=vendor ./cmd/network-toolkit -run '^TestNativeMainWindow(Closes)?$|^TestNativeStandaloneEditorCloses$' -count=1 -timeout=8m -v
+        run: go test -mod=vendor ./cmd/network-toolkit -run '^TestClassicMainWindow$|^TestNativeMainWindow(Closes|KeepsSavedChoice)?$|^TestNativeStandaloneEditorCloses$' -count=1 -timeout=8m -v
       - name: Check Windows replacement waits and opens the chosen interface
         env:
           GOTOOLCHAIN: local
@@ -943,7 +942,7 @@ jobs:
           NETWORK_TOOLKIT_NATIVE_MAIN_TEST: '1'
         run: |
           go test -mod=vendor ./internal/nativeui/... -count=1
-          go test -mod=vendor ./cmd/network-toolkit -run '^TestNative(MainWindow|MainWindowCloses|StandaloneEditorWindow|StandaloneEditorCloses|StandaloneTerminal)$' -count=1 -timeout=12m -v
+          go test -mod=vendor ./cmd/network-toolkit -run '^TestClassicMainWindow$|^TestNative(MainWindow|MainWindowCloses|MainWindowKeepsSavedChoice|StandaloneEditorWindow|StandaloneEditorCloses|StandaloneTerminal)$' -count=1 -timeout=12m -v
       - name: Verify the WebView2 installer signature check against Windows' own answers
         env:
           GOTOOLCHAIN: local

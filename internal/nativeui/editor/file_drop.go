@@ -20,6 +20,10 @@ func (e *Editor) acceptsFileDrop(x *ui.Ctx, at ui.Point) bool {
 	return target != nil && target == ui.HitTest(e.body, at)
 }
 
+func (e *Editor) FileDropInterest() (bool, bool) {
+	return true, !e.fileDropBusy && !e.fileDropBlocked() && len(e.docs) < editorDropLimit
+}
+
 func (e *Editor) fileDropBlocked() bool {
 	return e.closing || e.handoverBusy() || e.dialogOpen() || e.tabDrag != nil || e.away != nil
 }
@@ -27,7 +31,10 @@ func (e *Editor) fileDropBlocked() bool {
 // Like Classic, dropping from Explorer creates a named draft instead of
 // binding the active document to the source path.
 func (e *Editor) receiveFileDrop(x *ui.Ctx, ev *ui.Event) bool {
-	if !e.acceptsFileDrop(x, ev.Pos) {
+	// Classic accepts external files anywhere on the editor overlay.
+	// Nested file panes get the event first; the internal sidebar-to-
+	// document gesture still accepts only the document area.
+	if !x.PointerWithin(e, ev.Pos) {
 		return false
 	}
 	if e.fileDropBusy || e.fileDropBlocked() {
@@ -64,7 +71,7 @@ func (e *Editor) receiveFileDrop(x *ui.Ctx, ev *ui.Event) bool {
 		}
 		e.post(func() {
 			e.fileDropBusy = false
-			if e.fileDropBlocked() || !e.acceptsFileDrop(x, pos) {
+			if e.fileDropBlocked() || !x.PointerWithin(e, pos) {
 				e.setMessage("The editor changed while checking dropped files. Drop them again.", true)
 				return
 			}

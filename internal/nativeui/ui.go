@@ -57,6 +57,13 @@ func (x *Ctx) PointerTarget(p Point) Widget {
 	return x.UI.hit(p)
 }
 
+// PointerWithin reports whether p belongs to a visible subtree, with the
+// same modal, overlapping-window and scroll visibility checks as dispatch.
+func (x *Ctx) PointerWithin(root Widget, p Point) bool {
+	target := x.PointerTarget(p)
+	return root != nil && target != nil && target == HitTest(root, p)
+}
+
 // Pressed reports whether w holds the pointer capture with a button down.
 func (x *Ctx) Pressed(w Widget) bool { return x.UI != nil && x.UI.capture == w && x.UI.buttonDown }
 
@@ -111,10 +118,12 @@ type Overlay struct {
 
 // UI is one window's interface: a root widget plus overlays.
 type UI struct {
-	Ctx      Ctx
-	Root     Widget
-	overlays []*Overlay
-	size     Size
+	Ctx        Ctx
+	Root       Widget
+	overlays   []*Overlay
+	size       Size
+	fileDrag   bool
+	fileDragAt Point
 
 	focus      Widget
 	hover      Widget
@@ -199,6 +208,7 @@ func (u *UI) Paint(c Canvas) {
 		}
 		o.Widget.Paint(x, c)
 	}
+	u.paintFileDrop(c, win)
 	if u.tooltip != "" {
 		paintTooltip(x, c, u.tooltip, u.tooltipAt, win)
 	}

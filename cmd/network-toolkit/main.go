@@ -460,12 +460,9 @@ func main() {
 	}
 	// Windows without the WebView2 Runtime (Windows Server) shows the interface
 	// in an Edge or Chrome window, as the Linux edition does (browser_window.go).
-	// The main window on Windows opens the native interface unless the user
-	// chose the classic one (interfaceMode) or NETWORK_TOOLKIT_WINDOW forces a
-	// mode; it needs neither WebView2 nor a browser (native_window_windows.go).
-	// The standalone Text Editor and the standalone Terminal follow the same
-	// choice (their separate programs, --editor-standalone and --terminal).
-	nativeMain := runtime.GOOS == "windows" && !*noBrowser && a.nativeInterfaceChosen()
+	// Toolkit defaults to Classic; standalone apps retain their Native
+	// default. A saved choice or launch override applies to either.
+	nativeMain := runtime.GOOS == "windows" && !*noBrowser && a.nativeInterfaceChosenWithDefault(editorStandalone || *terminalOnly)
 	if nativeMain {
 		// Detached Terminal and Text Editor windows inherit the choice.
 		_ = os.Setenv("NETWORK_TOOLKIT_WINDOW", "native")

@@ -44,10 +44,13 @@ type Options struct {
 // Window is one top-level window that hosts a nativeui.UI. All methods except
 // Post must be called on the window's thread.
 type Window struct {
-	hwnd  uintptr
-	UI    *nativeui.UI
-	opts  Options
-	scale float64
+	hwnd           uintptr
+	dropTarget     *oleFileTarget
+	dropApartment  bool
+	dropRegistered bool
+	UI             *nativeui.UI
+	opts           Options
+	scale          float64
 	// dpiScale is the monitor's DIP-to-pixel factor; scale is dpiScale times
 	// zoom, the user's Interface size (1 = full size).
 	dpiScale float64
@@ -162,7 +165,17 @@ func Run(opts Options, theme nativeui.Theme, root nativeui.Widget) error {
 	if hwnd == 0 {
 		return errors.New("the window could not be created")
 	}
-	call(pDragAcceptFiles, hwnd, 1)
+	if w.enableOLEDrop() {
+		defer func() {
+			w.revokeOLEDrop()
+			if w.dropApartment {
+				call(pDropOleUninit)
+			}
+			runtime.KeepAlive(w.dropTarget)
+		}()
+	} else {
+		call(pDragAcceptFiles, hwnd, 1)
+	}
 	w.setDPI(w.dpi())
 	if !restored && opts.Width > 0 && opts.Height > 0 {
 		w.sizeClient(opts.Width, opts.Height)
@@ -707,6 +720,7 @@ func wndProc(hwnd uintptr, m uint32, wp, lp uintptr) uintptr {
 		}
 		return 0
 	case wmDestroy:
+		w.revokeOLEDrop()
 		w.trackPlacement()
 		w.reportPlacement()
 		w.freeBack()

@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -332,6 +333,15 @@ func TestTransferNamesAndPaths(t *testing.T) {
 }
 
 func TestTransferExplorerDropUpload(t *testing.T) {
+	for _, surface := range []string{"file row", "folder address", "empty pane"} {
+		t.Run(surface, func(t *testing.T) { testTransferExplorerDropUpload(t, surface, false) })
+	}
+	t.Run("existing name with manual overwrite enabled", func(t *testing.T) {
+		testTransferExplorerDropUpload(t, "folder address", true)
+	})
+}
+
+func testTransferExplorerDropUpload(t *testing.T, surface string, existing bool) {
 	h := newTransferHarness(t, ui.Dark)
 	h.page.setMode("client")
 	v := h.page.views["ssh"]
@@ -340,13 +350,39 @@ func TestTransferExplorerDropUpload(t *testing.T) {
 	c.cfg.password = "example"
 	c.connect()
 	h.settle("connection", func() bool { return c.connected && c.remote.loaded && c.local.loaded })
-	path := filepath.Join(t.TempDir(), "test fixture.cfg")
+	name := "test fixture.cfg"
+	if existing {
+		name = "ap-floor2.cfg"
+		if !slices.ContainsFunc(c.remote.entries, func(e rbEntry) bool { return e.Name == name }) {
+			t.Fatal("existing remote destination is missing from the synthetic listing")
+		}
+		c.overwrite = true // the user enabled Overwrite for explicit transfers
+	}
+	path := filepath.Join(t.TempDir(), name)
 	if err := os.WriteFile(path, []byte("fixture"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	list := c.remote.lists[0]
 	bounds := list.Bounds
-	h.ui.Dispatch(&ui.Event{Kind: ui.FileDrop, Pos: ui.Point{X: bounds.X + 12, Y: bounds.Y + 42}, Files: []string{path}})
+	var at = ui.Point{X: bounds.X + 12, Y: bounds.Y + 42}
+	if surface == "folder address" {
+		b := v.panes.remote.path.Bounds
+		at = ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2}
+		if h.ui.Ctx.PointerTarget(at) == list {
+			t.Fatal("address fixture accidentally targets the file list")
+		}
+	}
+	if surface == "empty pane" {
+		// A filter leaves the open directory in place but clears the rows.
+		c.remote.filter = "fixture no existing matches"
+		if len(list.rows()) != 0 {
+			t.Fatal("fixture list is not empty")
+		}
+	}
+	if !h.ui.Ctx.PointerWithin(v.panes.remote, at) {
+		t.Fatalf("hidden or covered pane at %+v", at)
+	}
+	h.ui.Dispatch(&ui.Event{Kind: ui.FileDrop, Pos: at, Files: []string{path}})
 	h.settle("upload confirmation", func() bool { return len(h.ui.Overlays()) > 0 })
 	var upload *ui.Button
 	overlay := h.ui.Overlays()[len(h.ui.Overlays())-1]
@@ -367,11 +403,86 @@ func TestTransferExplorerDropUpload(t *testing.T) {
 	upload.OnClick()
 	h.settle("upload", func() bool { return !c.busy })
 	for _, r := range h.posts() {
-		if r["action"] == "upload" && r["localPath"] == path && r["path"] == "/backups/test fixture.cfg" && r["connectionId"] == "conn1" && r["overwrite"] == false {
+		if r["action"] == "upload" && r["localPath"] == path && r["path"] == "/backups/"+name && r["connectionId"] == "conn1" {
+			if r["overwrite"] != false {
+				t.Fatalf("unrelated manual Overwrite selection leaked into a Windows Explorer drop onto an existing name: %v", r)
+			}
+			if existing && !c.overwrite {
+				t.Fatal("drop cleared the manual transfer preference")
+			}
 			return
 		}
 	}
 	t.Fatalf("missing exact upload request: %v", h.posts())
+}
+
+// The independent, manual file picker still honors a deliberately enabled
+// manual Overwrite option. Only the external Explorer path loses that option.
+func TestManualSFTPUploadKeepsOverwriteChoice(t *testing.T) {
+	h := newTransferHarness(t, ui.Dark)
+	h.page.setMode("client")
+	v := h.page.views["ssh"]
+	c := v.c
+	c.cfg.Host, c.cfg.Username, c.cfg.Fingerprint = "192.0.2.12", "operator", "SHA256:exampleexampleexample"
+	c.cfg.password = "fixture"
+	c.connect()
+	h.settle("connection", func() bool { return c.connected && c.remote.loaded })
+	path := filepath.Join(t.TempDir(), "ap-floor2.cfg")
+	if err := os.WriteFile(path, []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c.overwrite = true
+	v.uploadPaths([]string{path}, false)
+	h.settle("manual upload confirmation", func() bool { return len(h.ui.Overlays()) > 0 })
+	for _, req := range h.posts() {
+		if req["action"] == "upload" {
+			t.Fatal("manual selection bypassed confirmation")
+		}
+	}
+	var upload *ui.Button
+	ui.Walk(h.ui.Overlays()[0].Widget, func(w ui.Widget) bool {
+		if b, ok := w.(*ui.Button); ok && b.Text == "Upload" {
+			upload = b
+		}
+		return true
+	})
+	if upload == nil {
+		t.Fatal("manual Upload confirmation is missing")
+	}
+	upload.OnClick()
+	h.settle("manual upload", func() bool { return !c.busy })
+	for _, req := range h.posts() {
+		if req["action"] == "upload" && req["path"] == "/backups/ap-floor2.cfg" && req["overwrite"] == true {
+			return
+		}
+	}
+	t.Fatal("manual file chooser did not honor explicit Overwrite")
+}
+
+func TestTransferExplorerDropRefusesFTPRemotePane(t *testing.T) {
+	h := newTransferHarness(t, ui.Dark)
+	h.page.setProtocol("ftp")
+	h.page.setMode("client")
+	v := h.page.views["ftp"]
+	c := v.c
+	c.cfg.Host, c.cfg.Username, c.cfg.Security = "192.0.2.12", "operator", "plain"
+	c.cfg.password = "fixture"
+	c.connect()
+	h.settle("connection", func() bool { return c.connected && c.remote.loaded })
+	b := v.panes.remote.path.Bounds
+	at := ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2}
+	if !h.ui.Ctx.PointerWithin(v.panes.remote, at) {
+		t.Fatal("FTP address control was not hit")
+	}
+	h.ui.Dispatch(&ui.Event{Kind: ui.FileDrop, Pos: at, Files: []string{filepath.Join(t.TempDir(), "fixture.cfg")}})
+	if !strings.Contains(c.note, "atomic collision handling") || len(h.ui.Overlays()) != 0 || c.busy {
+		t.Fatalf("FTP drop should be refused without review or transfer: %q", c.note)
+	}
+	for _, p := range h.posts() {
+		if p["action"] == "upload" {
+			t.Fatal("FTP external drop started a transfer")
+		}
+	}
 }
 
 func TestTransferExplorerDropWaitsForValidConfirmation(t *testing.T) {
@@ -429,10 +540,11 @@ func TestTransferExplorerDropWaitsForValidConfirmation(t *testing.T) {
 func TestTransferDragBetweenPanes(t *testing.T) {
 	for _, tc := range []struct {
 		name, from, to, action, path, local string
-		cancel, stale, covered              bool
+		cancel, stale, covered, address     bool
 	}{
 		{name: "upload", from: "local", to: "remote", action: "upload", path: "/backups/switch-2-2026-11-01.cfg", local: `C:\Users\operator\switch-2-2026-11-01.cfg`},
 		{name: "download", from: "remote", to: "local", action: "download", path: "/backups/ap-floor2.cfg", local: `C:\Users\operator\ap-floor2.cfg`},
+		{name: "address upload", from: "local", to: "remote", action: "upload", path: "/backups/switch-2-2026-11-01.cfg", local: `C:\Users\operator\switch-2-2026-11-01.cfg`, address: true},
 		{name: "escape", from: "local", to: "remote", cancel: true},
 		{name: "same pane", from: "local", to: "local"},
 		{name: "refreshed target", from: "local", to: "remote", stale: true},
@@ -451,6 +563,13 @@ func TestTransferDragBetweenPanes(t *testing.T) {
 				return ui.Point{X: b.X + 38, Y: b.Y + fileHeadH + 1.5*fileRowH}
 			}
 			from, to := row(tc.from), row(tc.to)
+			if tc.address {
+				b := c.view.panes.remote.path.Bounds
+				to = ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2}
+				if h.ui.Ctx.PointerTarget(to) == c.remote.lists[0] || !h.ui.Ctx.PointerWithin(c.view.panes.remote, to) {
+					t.Fatal("address fixture does not hit the pane outside the list")
+				}
+			}
 			if tc.from == tc.to {
 				to.X += 15
 			}

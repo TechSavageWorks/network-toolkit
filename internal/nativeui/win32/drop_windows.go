@@ -30,21 +30,33 @@ func (w *Window) receiveFiles(h uintptr) {
 	if call(pDragQueryPoint, h, ptr(&pt)) == 0 {
 		return
 	}
+	files := hdropFiles(h)
+	if len(files) > 0 {
+		w.UI.Dispatch(&nativeui.Event{Kind: nativeui.FileDrop, Pos: nativeui.Point{X: float64(pt.X) / w.scale, Y: float64(pt.Y) / w.scale}, Files: files})
+	}
+}
+
+// hdropFiles reads bounded paths but leaves ownership to the caller: legacy
+// messages call DragFinish; OLE media are released with ReleaseStgMedium.
+func hdropFiles(h uintptr) []string {
+	if h == 0 {
+		return nil
+	}
 	count := call(pDragQueryFile, h, uintptr(0xffffffff), 0, 0)
 	if count == 0 || count > 128 {
-		return
+		return nil
 	}
 	files := make([]string, 0, count)
 	for i := uintptr(0); i < count; i++ {
 		n := call(pDragQueryFile, h, i, 0, 0)
 		if n == 0 || n > 4096 {
-			return
+			return nil
 		}
 		buf := make([]uint16, n+1)
 		if call(pDragQueryFile, h, i, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf))) != n {
-			return
+			return nil
 		}
 		files = append(files, syscall.UTF16ToString(buf))
 	}
-	w.UI.Dispatch(&nativeui.Event{Kind: nativeui.FileDrop, Pos: nativeui.Point{X: float64(pt.X) / w.scale, Y: float64(pt.Y) / w.scale}, Files: files})
+	return files
 }

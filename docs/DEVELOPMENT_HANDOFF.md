@@ -1,3 +1,11 @@
+## Classic is the temporary Toolkit startup default
+
+Owner direction for Stable 1.21.156 and later builds until changed: start the main Windows Toolkit window in Classic when no valid interface choice is saved. Keep both renderers, the existing mode switch, and restart safeguards. Explicit overrides and saved choices keep their precedence. Standalone Terminal/Text Editor retain their Native fallback. Do not persist the default or an override as a user choice; the guarded restart path records deliberate switches.
+
+## Native file drop surfaces and Explorer hover
+
+PR #370 combines #369 and #370 into a single Stable 1.21.156 candidate on verified published 1.21.155. The hosted Windows source gates proved the actual Explorer drag to the Native SFTP address, outward SFTP copy, hover, leave, re-entry, Escape, and a subsequent reviewed drop. Verify the final Quick gates and signed release. Follow [drop surface evidence](releases/NATIVE_DROP_SURFACES_HANDOFF.md) and [Explorer hover evidence](releases/NATIVE_EXPLORER_HOVER_HANDOFF.md) for the scope and #368. In-app drag cues and per-item collision choices remain open; no blanket parity or owner-machine claim. Keep workspace restore, restart opt-in and OS integrity guards. Native Explorer→SFTP review never inherits a checked manual Overwrite option; tested with an existing synthetic destination and independently verified manual overwrite. Compare the planned per-file collision choices separately.
+
 ## Restore the active workspace after mode changes
 
 PR #367 preserves the active tool in both directions and on ordinary restart. Reuse the existing per-window settings and Text Editor session restore; no saved route launches remote activity. Stable 1.21.154 was signed and verified before the next version was staged. The [handoff and simulator coverage](releases/WORKSPACE_NAVIGATION_HANDOFF.md) describe the ordinary restart, safe fallback and process boundaries. Confirm both exact-head Quick gates, the Windows replacement-process test and signed distribution before release.

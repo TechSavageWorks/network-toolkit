@@ -111,18 +111,18 @@ type srvView struct {
 	polling bool
 
 	// Shared files (browsers[p] and cache[p]).
-	shared   *rbPane
-	root     string
-	folder   string
-	parent   string
-	loaded   bool
-	dropEpoch int
+	shared     *rbPane
+	root       string
+	folder     string
+	parent     string
+	loaded     bool
+	dropEpoch  int
 	dropFolder string
-	history  []string
-	index    int
-	seq      int
-	listErr  string
-	dropHint *ui.Label
+	history    []string
+	index      int
+	seq        int
+	listErr    string
+	dropHint   *ui.Label
 
 	rail      *ui.Box
 	connectB  *railButton
@@ -1117,7 +1117,9 @@ func (v *srvView) buildFiles() {
 	hintBox.Style.Padding = ui.Uniform(8)
 	hintBox.Children = []ui.Widget{v.dropHint}
 	v.dropHint.Grow = 1
-	v.list = &fileList{pane: v.shared, NameOpens: true, OnDrop: v.reviewSharedFiles}
+	v.list = &fileList{pane: v.shared, NameOpens: true, OnDrop: v.reviewSharedFiles,
+		DropAvailable: func() bool { return v.sameDropFolder(v.root, v.folder, v.dropEpoch) },
+	}
 	v.list.Focusable = true
 	v.list.Label = strings.ToUpper(p) + " shared files"
 	v.list.Grow = 1

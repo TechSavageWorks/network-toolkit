@@ -57,6 +57,15 @@ func TestHostedExplorerToTransferWindow(t *testing.T) {
 	defer cancel()
 	dragDone := make(chan error, 1)
 	var started, delivered, approved, copied bool
+	hoverDir := filepath.Join(f.Trace, "incoming-hover")
+	if err := os.Mkdir(hoverDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	hoverStages := []struct {
+		name    string
+		present bool
+	}{{"enter", true}, {"leave", false}, {"reenter", true}, {"cancel", false}, {"drop-enter", true}}
+	hoverIndex := 0
 	err := win32.Run(win32.Options{Title: "Network Toolkit synthetic SFTP drop", Width: 1280, Height: 800, Ready: func(w *win32.Window) {
 		shell.SetPost(w.Post)
 		client.connect()
@@ -69,21 +78,17 @@ func TestHostedExplorerToTransferWindow(t *testing.T) {
 			}
 			w.UI.Layout()
 			if !started && client.connected && client.local.loaded && client.remote.loaded {
-				b := client.remote.lists[0].Bounds
-				if b.W < 30 || b.H < 30 {
-					t.Errorf("remote file list has no drop area: %+v", b)
-					w.Close()
-					return
-				}
-				// The client may scroll at a small work area; bring the first
-				// file row into view just as a user can, then require a real hit.
+				// Classic's visible path control is part of the pane's destination.
+				// The same physical Explorer gesture must hit outside the Native list.
+				pane := client.view.panes.remote
+				b := pane.path.Bounds
 				scroll := client.view.mainScroll
 				top := b.Y - scroll.Bounds.Y + scroll.Offset
-				scroll.ScrollTo(page.x, top, top+30)
-				b = client.remote.lists[0].Bounds
-				drop := ui.Point{X: b.X + b.W/2, Y: b.Y + 24}
-				if page.x.PointerTarget(drop) != client.remote.lists[0] {
-					t.Errorf("remote pane is covered at %+v: list=%+v scroll=%+v", drop, b, scroll.Bounds)
+				scroll.ScrollTo(page.x, top, top+b.H)
+				b = pane.path.Bounds
+				drop := ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2}
+				if !page.x.PointerWithin(pane, drop) || page.x.PointerTarget(drop) == client.remote.lists[0] {
+					t.Errorf("remote address drop target is covered or hit the list at %+v: address=%+v scroll=%+v", drop, b, scroll.Bounds)
 					w.Close()
 					return
 				}
@@ -94,7 +99,7 @@ func TestHostedExplorerToTransferWindow(t *testing.T) {
 				go func() {
 					cmd := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", f.Script,
 						"-SourceDirectory", f.Source, "-WindowHandle", handle, "-OwnerProcessID", strconv.Itoa(os.Getpid()),
-						"-NativeTransfer", "-ClientX", x, "-ClientY", y)
+						"-NativeTransfer", "-ClientX", x, "-ClientY", y, "-HoverDirectory", hoverDir)
 					if log, err := cmd.CombinedOutput(); err != nil {
 						dragDone <- fmt.Errorf("Explorer driver: %w: %s", err, log)
 					} else {
@@ -111,6 +116,35 @@ func TestHostedExplorerToTransferWindow(t *testing.T) {
 				}
 				delivered = true
 			default:
+			}
+			if hoverIndex < len(hoverStages) {
+				want := hoverStages[hoverIndex]
+				if phase, readErr := os.ReadFile(filepath.Join(hoverDir, "phase")); readErr == nil && string(phase) == want.name {
+					var modal bool
+					for _, overlay := range w.UI.Overlays() {
+						modal = modal || overlay.Modal
+					}
+					target := w.UI.FileDropTarget()
+					valid := target == nil && !want.present || target == client.view.panes.remote && want.present
+					if valid && !modal && !client.busy {
+						if _, err := os.Stat(f.Destination); !os.IsNotExist(err) {
+							t.Error("hover or cancel wrote the destination")
+							w.Close()
+							return
+						}
+						if err := os.WriteFile(filepath.Join(hoverDir, want.name), []byte("observed"), 0600); err != nil {
+							t.Error(err)
+							w.Close()
+							return
+						}
+						hoverIndex++
+					}
+				}
+			}
+			if delivered && hoverIndex != len(hoverStages) {
+				t.Errorf("only %d of %d actual Explorer hover phases were observed", hoverIndex, len(hoverStages))
+				w.Close()
+				return
 			}
 			if delivered && !approved {
 				for _, overlay := range w.UI.Overlays() {
@@ -148,7 +182,7 @@ func TestHostedExplorerToTransferWindow(t *testing.T) {
 		w.After(80*time.Millisecond, check)
 	}}, ui.Dark, shell)
 	if err != nil || !copied {
-		t.Fatalf("native window copy completed=%v: %v", copied, err)
+		t.Fatalf("native window copy completed=%v, hover phases=%d: %v", copied, hoverIndex, err)
 	}
 }
 

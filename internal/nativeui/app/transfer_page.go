@@ -362,7 +362,7 @@ func (ps *rbPanes) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
 	available := math.Max(0, avail.W-8)
 	left := math.Round(available * ps.v.c.cfg.Split / 100)
 	local := ui.MeasureOf(x, ps.local, ui.Size{W: left, H: math.Inf(1)})
-	remote := ui.MeasureOf(x, ps.remote, ui.Size{W: available-left, H: math.Inf(1)})
+	remote := ui.MeasureOf(x, ps.remote, ui.Size{W: available - left, H: math.Inf(1)})
 	return ui.Size{W: avail.W, H: math.Max(260, math.Max(local.H, remote.H))}
 }
 func (ps *rbPanes) Layout(x *ui.Ctx, r ui.Rect) {
@@ -437,6 +437,36 @@ func (pv *rbPaneView) Layout(x *ui.Ctx, r ui.Rect) {
 	pv.Box.Layout(x, r)
 }
 
+// Classic attaches file drop to the visible pane, not only its rows. A drop
+// on the address bar or on an empty folder is still a copy to the open folder.
+func (pv *rbPaneView) FileDropInterest() (bool, bool) {
+	c, p := pv.v.c, pv.p
+	available := c.page.x != nil && !c.busy && !c.connecting && p.loaded && !p.loading && p.path != ""
+	if p.side == "remote" {
+		available = available && c.k == "ssh" && c.connected
+	}
+	return true, available
+}
+
+func (pv *rbPaneView) Event(x *ui.Ctx, e *ui.Event) bool {
+	if e.Kind != ui.FileDrop || !x.PointerWithin(pv, e.Pos) {
+		return false
+	}
+	if pv.p.side == "remote" {
+		// Classic refuses direct Explorer drops onto FTP/FTPS because that
+		// path cannot guarantee atomic collision handling. The explicit
+		// file picker and client operations are unchanged.
+		if pv.v.c.k != "ssh" {
+			pv.v.c.setNote("Explorer uploads to FTP/FTPS cannot guarantee safe atomic collision handling. Use SFTP or the explicit FTP transfer controls.", "error")
+			return true
+		}
+		pv.v.uploadPaths(e.Files, true)
+	} else {
+		pv.v.copyLocalDrops(e.Files)
+	}
+	return true
+}
+
 func newRBPaneView(v *rbView, p *rbPane) *rbPaneView {
 	pv := &rbPaneView{v: v, p: p}
 	pv.Axis, pv.Gap, pv.Align = ui.AxisColumn, 6, ui.AlignStretch
@@ -488,12 +518,7 @@ func newRBPaneView(v *rbView, p *rbPane) *rbPaneView {
 	pv.filter.Clear = true
 	pv.filter.Label = "Filter " + title + " files"
 	pv.filter.FontSize, pv.filter.Height = 12, 30
-	pv.list = &fileList{pane: p}
-	if p.side == "remote" {
-		pv.list.OnDrop = v.uploadPaths
-	} else {
-		pv.list.OnDrop = v.copyLocalDrops
-	}
+	pv.list = &fileList{pane: p, dropTarget: pv}
 	pv.list.Focusable, pv.list.Grow = true, 1
 	pv.list.Label = title + " file list"
 	pv.list.OnOpen = func(e rbEntry) {
