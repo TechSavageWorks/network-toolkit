@@ -16,6 +16,7 @@ const (
 	Char
 	FocusIn
 	FocusOut
+	FileDrop // files dragged in from the operating system
 )
 
 // Mouse buttons.
@@ -80,6 +81,7 @@ type Event struct {
 	Rune   rune
 	Mods   Mods
 	Time   time.Time
+	Files  []string // FileDrop only; verified again by each destination
 }
 
 func (e *Event) Shift() bool { return e.Mods&ModShift != 0 }

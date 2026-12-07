@@ -266,12 +266,13 @@ func (a *application) handleEditorViews(w http.ResponseWriter, r *http.Request) 
 		if parts[2] == "release" {
 			var request struct {
 				Lease uint64 `json:"lease"`
+				ExpectedRevision *uint64 `json:"expectedRevision,omitempty"`
 			}
 			if err := decodeEditorBody(w, r, 1024, &request); err != nil {
 				jsonError(w, 400, err.Error())
 				return
 			}
-			if err := m.releaseDocument(caller, parts[1], request.Lease); err != nil {
+			if err := m.releaseMatchingDocument(caller, parts[1], request.Lease, request.ExpectedRevision); err != nil {
 				jsonError(w, 409, err.Error())
 				return
 			}
@@ -365,11 +366,36 @@ func (m *editorViewRegistry) checkpoint(caller string, batch editorBatch, leases
 	return out, nil
 }
 func (m *editorViewRegistry) releaseDocument(caller, uid string, lease uint64) error {
+	return m.releaseMatchingDocument(caller, uid, lease, nil)
+}
+
+func (m *editorViewRegistry) releaseMatchingDocument(caller, uid string, lease uint64, revision *uint64) error {
 	m.mu.Lock()
 	d := m.documents[uid]
+	if d == nil && revision != nil && m.callerLocked(caller) {
+		m.mu.Unlock()
+		return nil // Retry after a successful release whose reply was lost.
+	}
 	if d == nil || d.owner != caller || d.lease != lease || d.pending != "" || d.busy != 0 {
 		m.mu.Unlock()
 		return errEditorLease
+	}
+	if revision != nil {
+		if d.buffer == nil {
+			m.mu.Unlock()
+			return errEditorLease
+		}
+		b := d.buffer
+		b.mu.Lock()
+		b.editMu.Lock()
+		matches := !b.closed && !b.loading && !b.saving && !b.reloading && b.bulk == nil && len(b.replacing) == 0 &&
+			b.imported != nil && b.imported.Buffer.Metadata().Revision == *revision
+		b.editMu.Unlock()
+		b.mu.Unlock()
+		if !matches {
+			m.mu.Unlock()
+			return errors.New("The source document changed or is still being edited.")
+		}
 	}
 	delete(m.documents, uid)
 	delete(m.recovery, uid)

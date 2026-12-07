@@ -160,6 +160,7 @@ func Run(opts Options, theme nativeui.Theme, root nativeui.Widget) error {
 	if hwnd == 0 {
 		return errors.New("the window could not be created")
 	}
+	call(pDragAcceptFiles, hwnd, 1)
 	w.setDPI(w.dpi())
 	if !restored && opts.Width > 0 && opts.Height > 0 {
 		w.sizeClient(opts.Width, opts.Height)
@@ -551,6 +552,9 @@ func wndProc(hwnd uintptr, m uint32, wp, lp uintptr) uintptr {
 		return call(pDefWindowProcW, hwnd, uintptr(m), wp, lp)
 	}
 	switch m {
+	case wmDropFiles:
+		w.receiveFiles(wp)
+		return 0
 	case wmPaint:
 		w.onPaint()
 		return 0

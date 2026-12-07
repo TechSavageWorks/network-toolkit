@@ -8,17 +8,20 @@ const root=path.resolve(__dirname,'..'),origin='https://app-interaction.toolkit.
 const out=process.env.TOOLKIT_TEST_OUTPUT||process.env.NTK_BROWSER_OUTPUT_DIR;
 const report={passed:false,checks:[],errors:[],dialogs:[],assetFailures:[],screenshots:[],scope:'Production browser assets with synthetic API data; native host settings are tested separately.'};
 let browser,page;
+let shortcutInput;
 const pass=name=>{report.checks.push(name);console.log('PASS '+name);};
 const settle=()=>page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
 
-async function make(mode){
- const context=await browser.newContext({viewport:{width:1280,height:900},permissions:['clipboard-read','clipboard-write'],serviceWorkers:'block'});
+async function make(mode, options={}){
+ const context=await browser.newContext({viewport:options.viewport||{width:1280,height:900},permissions:['clipboard-read','clipboard-write'],serviceWorkers:'block'});
  page=await context.newPage();page.setDefaultTimeout(15000);
  page.on('pageerror',error=>report.errors.push(mode+': '+error.message));
  page.on('dialog',dialog=>{report.dialogs.push({mode,type:dialog.type(),message:dialog.message()});void dialog.dismiss();});
  page.on('response',response=>{if(response.url().includes('/assets/')&&response.status()>=400)report.assetFailures.push(response.url());});
- let saved={appUpdatePreferences:{enabled:false},terminalInteraction:{copyOnSelect:false,copyOnClick:false,rightClick:'menu'},navigationCollapsed:false,welcomeDismissed:true,firstLaunchWelcome:{dismissed:true}};
- const session={id:'interaction-fixture',label:'Synthetic terminal',type:'ssh',host:'switch.test',port:22,state:'connected',cols:100,rows:28};
+ let saved={...(options.theme?{theme:options.theme,firstLaunchWelcomeSeen:true}:{}),appUpdatePreferences:{enabled:false},terminalInteraction:{copyOnSelect:false,copyOnClick:!!options.copyOnClick,rightClick:'menu'},navigationCollapsed:false,welcomeDismissed:true,firstLaunchWelcome:{dismissed:true}};
+ const session={id:'interaction-fixture',label:options.theme?'switch-core':'Synthetic terminal',type:'ssh',host:'switch.test',port:22,state:'connected',cols:100,rows:28};
+ const sessions=[session];
+ if(options.split) sessions.push({...session,id:'interaction-second',label:'switch-edge',host:'edge.test'});
  const view={id:'interaction-view',sessionId:session.id,state:'detached',revision:0};
  const editorView={id:'76767676767676767676767676767676',ownerInstanceId:'75757575757575757575757575757575'};
  await context.route('**/*',async route=>{
@@ -27,11 +30,21 @@ async function make(mode){
   assert.equal(url.origin,origin,'No external or device request');
   if(p.startsWith('/api/')){
    const body=request.postData()?request.postDataJSON():null;
+   const resizeTarget=sessions.find(item=>p==='/api/terminals/'+item.id+'/resize');
    if(method!=='GET'){
     if(p==='/api/state'&&method==='PUT')assert(body&&typeof body==='object'&&!Array.isArray(body));
-    else if(p==='/api/remote-browser'&&method==='POST')assert.deepEqual(body,{protocol:'ssh',action:'probe',sessionId:session.id},'Only the synthetic SFTP availability probe is allowed');
-    else if(p==='/api/terminals/'+session.id+'/resize'&&method==='POST'){
-     assert.deepEqual(Object.keys(body).sort(),['cols','rows']);assert(Number.isInteger(body.cols)&&body.cols>=2&&body.cols<=500);assert(Number.isInteger(body.rows)&&body.rows>=2&&body.rows<=300);Object.assign(session,body);
+    else if(shortcutInput && p==='/api/terminals/'+session.id+'/input' && method==='POST'){
+     assert.deepEqual(Object.keys(body),['data']);
+     const bytes=Buffer.from(body.data,'base64').toString('latin1');
+     assert(/^(?:\x1bOP|\x10)+$/.test(bytes),'Only the tested shortcut bytes can reach this fixture');
+     shortcutInput.push(bytes);
+    }
+    else if(p==='/api/remote-browser'&&method==='POST'){
+     assert(sessions.some(item=>item.id===body.sessionId),'The probed session must belong to this fixture');
+     assert.deepEqual(body,{protocol:'ssh',action:'probe',sessionId:body.sessionId},'Only the synthetic SFTP availability probe is allowed');
+    }
+    else if(resizeTarget&&method==='POST'){
+     assert.deepEqual(Object.keys(body).sort(),['cols','rows']);assert(Number.isInteger(body.cols)&&body.cols>=2&&body.cols<=500);assert(Number.isInteger(body.rows)&&body.rows>=2&&body.rows<=300);Object.assign(resizeTarget,body);
     }else if(mode==='detached'&&p==='/api/terminal-views/current/ready'&&method==='POST')assert.deepEqual(body,{});
     else if(mode==='detached'&&p==='/api/terminal-views/current/checkpoint'&&method==='POST'){
      assert.deepEqual(Object.keys(body),['snapshot']);const snapshot=body.snapshot;
@@ -45,7 +58,7 @@ async function make(mode){
    if(p==='/api/state'){if(method==='PUT')saved=request.postDataJSON();data=saved;}
    if(p==='/api/system')data={hostname:'Synthetic workstation',interfaces:[],gateways:[],dnsServers:[]};
    if(p==='/api/jobs')data=[];
-   if(p==='/api/terminals')data={sessions:[session]};
+   if(p==='/api/terminals')data={sessions};
    if(p==='/api/terminal-views')data={available:true,views:mode==='detached'?[view]:[],owners:{[session.id]:{viewId:mode==='detached'?view.id:'',revision:0,ready:true}}};
    if(p==='/api/terminal-views/current')data={view,session,snapshot:{fresh:true,cols:100,rows:28,after:0,config:{type:'ssh',host:'switch.test',port:22}}};
    if(p==='/api/terminal-views/current/ready')data={view};
@@ -57,7 +70,7 @@ async function make(mode){
    if(p==='/api/terminal-automation/targets')data={targets:[{...session,generation:1}]};
    if(p==='/api/terminal-automation/library')data={revision:'fixture',macros:[],bindings:[]};
    if(p==='/api/terminal-automation/runs')data={runs:[]};
-   if(p.includes('/events')){await new Promise(resolve=>setTimeout(resolve,80));data={events:[],sessions:[session],after:0,next:0};}
+   if(p.includes('/events')){await new Promise(resolve=>setTimeout(resolve,80));data={events:[],sessions,after:0,next:0};}
    return route.fulfill({contentType:'application/json',body:JSON.stringify(data)});
   }
   try{
@@ -181,12 +194,113 @@ async function checkTerminal(mode){
  assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),selected,'Terminal copy retains the exact selected text and sends no input');
  await screen.click({button:'right',position:{x:30,y:30}});await page.locator('#terminalContextMenu').waitFor();await page.keyboard.press('Escape');
  await page.evaluate(()=>currentTerminal().xterm.focus());await page.keyboard.press('Shift+F10');await page.locator('#terminalContextMenu').waitFor();await page.keyboard.press('Escape');
+ // Put the live session in the second pane and drive the same xterm input
+ // path used in the standalone and detached windows. All transport is mocked.
+ if(mode==='main'){
+  await page.locator('#uxCommandLauncher').focus();
+  await page.keyboard.press('F1');
+  await page.getByRole('dialog',{name:'Keyboard shortcuts and help'}).waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('#uxCommandLauncher').focus();
+  await page.keyboard.press('Control+Shift+P');
+  await page.getByRole('dialog',{name:'Search tools and commands'}).waitFor();
+  await page.keyboard.press('Escape');
+  await page.evaluate(()=>{const id=currentTerminal().info.id;setTerminalLayout('columns');assignTerminalPane(1,id,true);});
+  await page.waitForFunction(()=>terminalPaneCount()===2 && terminalPaneFocus===1 && currentTerminal()?.xterm?.textarea===document.activeElement);
+ }
+ await page.evaluate(()=>currentTerminal().xterm.focus());
+ shortcutInput=[];
+ try{
+  const sent=page.waitForRequest(r=>r.method()==='POST' && r.url().endsWith('/api/terminals/interaction-fixture/input'));
+  await page.keyboard.press('F1');
+  const request=await sent;
+  assert.equal(Buffer.from(request.postDataJSON().data,'base64').toString('latin1'),'\x1bOP');
+  await page.keyboard.press('Control+Shift+P');
+  assert.equal(await page.locator('#uxCommandOverlay').count(),0);
+  assert(await page.evaluate(()=>currentTerminal()?.xterm?.textarea===document.activeElement));
+  await page.waitForFunction(()=>!currentTerminal().inputChunks?.length);
+  assert.equal(shortcutInput.join(''),'\x1bOP','The palette chord must not send Ctrl+P');
+  const controlP=page.waitForRequest(r=>r.method()==='POST' && r.url().endsWith('/api/terminals/interaction-fixture/input'));
+  await page.keyboard.press('Control+p');
+  assert.equal(Buffer.from((await controlP).postDataJSON().data,'base64').toString('latin1'),'\x10');
+  await page.waitForFunction(()=>!currentTerminal().inputChunks?.length);
+ }finally{shortcutInput=null;}
+ pass(mode+': F1 reaches the focused terminal and the palette shortcut leaves terminal focus intact');
  pass(mode+': actual xterm drag selection, exact clipboard copy and app context menus work with mouse and Shift+F10');
+}
+
+async function terminalMenuParity(folders) {
+ const [nativeDir, classicDir, pairDir] = folders;
+ assert(nativeDir && classicDir && pairDir);
+ fs.mkdirSync(classicDir, {recursive:true});
+ fs.mkdirSync(pairDir, {recursive:true});
+ for (const mode of ['split', 'detached']) {
+  for (const theme of ['dark', 'light']) {
+   const viewport = mode === 'split' ? {width:1280, height:800} : {width:640, height:400};
+   const context = await make(mode === 'split' ? 'main' : mode, {theme, viewport, split:mode==='split', copyOnClick:true});
+   try {
+    if (mode === 'split') await page.evaluate(() => navigate('terminal'));
+    await page.waitForFunction(() => !!currentTerminal()?.xterm && terminalEntryAcceptsInput(currentTerminal()));
+    if (mode === 'split') {
+     await page.evaluate(() => setTerminalLayout('columns'));
+     await page.waitForFunction(() => terminalPaneCount()===2 && terminalPanes.slice(0,2).every(id=>terminalSessions.has(id)));
+    }
+    await page.evaluate(() => new Promise(resolve => {
+     const t = currentTerminal().xterm;
+     t.reset();
+     t.write('IP 192.0.2.5', resolve);
+    }));
+    const screen = page.locator('.xterm:visible .xterm-screen').first();
+    const pos = await screen.evaluate(el => {
+     const rect = el.getBoundingClientRect(), t = currentTerminal().xterm;
+     return {x:4.25*rect.width/t.cols, y:.5*rect.height/t.rows};
+    });
+    await screen.hover({position:pos});
+    const hint = page.locator('.nt-terminal-copy-hint.visible:visible').first();
+    await hint.waitFor();
+    assert.equal(await hint.textContent(), 'Click to copy IP / CIDR');
+    await screen.click({position:pos});
+    await page.waitForFunction(async () => (await navigator.clipboard.readText()) === '192.0.2.5');
+    const status = page.locator('.nt-terminal-copy-confirmed .nt-terminal-copy-status:visible').first();
+    await status.waitFor();
+    assert.equal(await status.textContent(), 'IP / CIDR copied');
+    const copyName = 'terminal-copy-'+mode+'-'+theme+'.png';
+    await page.screenshot({path:path.join(classicDir,copyName)});
+    await screen.click({button:'right', position:pos});
+    const menu = page.locator('#terminalContextMenu');
+    await menu.waitFor();
+    const actions = await menu.locator('[data-terminal-menu-action]').evaluateAll(els => els.map(e => e.dataset.terminalMenuAction));
+    assert.deepEqual(actions, ['copy','copy-line','copy-token','paste','scroll-top','scroll-bottom','paste-start','copy-paste-output','send-editor','select-all','search','export','zoom-in','zoom-out','control-c','move','settings']);
+    const bounds = await menu.boundingBox();
+    assert(bounds && bounds.y >= 0 && bounds.y+bounds.height <= viewport.height+1);
+    const name = 'terminal-context-'+mode+'-'+theme+'.png';
+    const classicPath = path.join(classicDir, name);
+    await page.screenshot({path:classicPath});
+    await menu.locator('[data-terminal-menu-action="copy-line"]').click();
+    await page.waitForFunction(async () => (await navigator.clipboard.readText()).trim() === 'IP 192.0.2.5');
+    const pair = await browser.newPage({viewport:{width:2*viewport.width+8, height:viewport.height}});
+    try {
+     const image = file => '<img src="data:image/png;base64,'+fs.readFileSync(file).toString('base64')+'">';
+     for (const file of [name, copyName]) {
+     await pair.setContent('<body style="margin:0;display:flex;gap:8px">'+image(path.join(nativeDir,file))+image(path.join(classicDir,file))+'</body>');
+     await pair.evaluate(() => Promise.all([...document.images].map(img => img.decode())));
+     await pair.screenshot({path:path.join(pairDir,file)});
+     }
+    } finally { await pair.close(); }
+    pass(mode+' '+theme+': menu rendered in both interfaces and Classic copied the fixture line');
+   } finally { await context.close(); }
+  }
+ }
+ assert.deepEqual(report.errors, []);
+ assert.deepEqual(report.dialogs, []);
+ assert.deepEqual(report.assetFailures, []);
+ report.passed = true;
 }
 
 (async()=>{
  if(out)fs.mkdirSync(out,{recursive:true});
  browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_EXECUTABLE||undefined});
+ if(process.argv[2]==='--terminal-menu-parity')return terminalMenuParity(process.argv.slice(3));
  for(const mode of ['main','editor-standalone','editor','terminal','detached']){
   const context=await make(mode);await checkShared(mode);await checkDragOutKeepsDialog(mode);
   if(mode==='main'){

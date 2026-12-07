@@ -6,6 +6,18 @@ Drag a tab within the tab strip to reorder it, or focus a tab and use **Alt+Shif
 
 Dropping on the bare Windows desktop, outside all accepted targets, pressing Escape, or using a foreign/expired ticket does not detach or clone a document. Bare-desktop drag-out is not supported; use the explicit in-app detach target or the compact button. The drop targets are not a generic native filesystem/window-control bridge. A move preserves the document identity, unsaved text, undo/redo stacks, encoding/BOM/line endings, caret/selection, scroll position and comparison state. New empty receivers also apply the source's current editor appearance; an existing window retains its own appearance.
 
+## Handing documents to the independent Text Editor
+
+When the independent Text Editor of the same data root is already open, **Detach editor** and **Move all** to a new window first hand eligible documents to that app. This works in both the native interface and Classic. Moving one tab, dragging tabs and **Open separately** from an empty editor still create connected editor windows. Only the main Toolkit window sends this hand-over; standalone apps and connected children do not send it.
+
+The native editor keeps every document in an engine buffer. Its small local drafts and edited local files can nevertheless carry a bounded snapshot through the existing document hand-over protocol: at most 512 Ki UTF-16 units and 4,000 lines per document, 12 documents, and 8 MiB total text and undo/redo history. The current encoding, BOM, line endings, language and local save binding travel with the text. Each history stack is carried completely, up to 80 entries; an over-budget history is omitted with an explicit message. Saved local files reopen from disk, including large files. Large unsaved buffers, remote documents, binary content and unsupported formats remain with a connected editor.
+
+The source freezes each document before preparation and releases its local buffer only after that document's successful acknowledgement. Failed, expired, invalid or lost replies leave the source document available; a lost reply can leave an additional copy in the receiving app. The receiver checks local file identity through the engine's canonical-path operation. It can reuse a pre-existing tab for a clean file but never replaces a pre-existing tab with incoming unsaved text. Edited files must still match the original on-disk digest and saved format. Receiving a document does not write its file.
+
+When session retention is enabled, the receiving app keeps a new unsaved document before acknowledging it. Failure removes only a newly created, untouched tab and leaves the source intact. Save, Reload, Close, another move and installation cannot discard or mutate a frozen hand-over. Format-only unsaved changes remain dirty when the native view reads another buffer page.
+
+The native adapter uses the same protected peer routes, per-document acknowledgements and local opening/promotion routes as Classic. The added buffer snapshot action is read-only, requires the current owner lease and revision, and checks its byte/history limits before reading text. It exposes no new file-writing, credential or connection authority.
+
 ## One editable owner
 
 The source is frozen before a move. The destination stages the full batch read-only and asks the local engine to atomically accept its document leases. Only a confirmed acceptance enables editing there; only that acceptance removes the original tabs. A rejected launch or cancelled unaccepted move restores the source. An unreadable/lost acceptance response is **uncertain**, not a failed move: the source remains protected until the authoritative registry resolves it. Cancelling an already accepted move cannot resurrect another editable copy. The source acknowledges receipt only after releasing or restoring its tabs; unacknowledged outcomes are not silently evicted from the bounded transfer ledger. If all 64 ledger slots are unresolved, a new move is rejected until an existing outcome is resolved.
@@ -13,6 +25,8 @@ The source is frozen before a move. The destination stages the full batch read-o
 The private `/editor-view/<id>` document uses the existing native-only loopback bootstrap. Tokens and document text are not placed in URLs, process arguments, HTML bootstrap, logs, settings or public APIs. Child capabilities cannot access the vault, connect devices, start diagnostics or use general terminal APIs. Child file writes use document UID + current lease and the existing hash/no-clobber text-write handlers. Existing authenticated SSH transports are pinned; credentials and JavaScript callbacks are never serialized.
 
 ## Closing and recovery
+
+A move to a newly opened connected editor allows up to 55 seconds for the destination to start, including the native host's 45-second startup allowance. Its 20-second acknowledgement deadline begins when the destination first receives the documents. Later polling does not extend that deadline. An existing destination that stops polling still has the ordinary 20-second limit. Failed startup, failed acknowledgement or a confirmed child exit leaves ownership with the source; an already accepted transfer cannot be rolled back by a timeout.
 
 Closing a detached editor returns its documents to the main workspace and waits for acknowledged ownership before retiring the native view. A pending move or save prevents close. Both primary workspaces—the main app and the independent Terminal, whose SFTP browser can open an editor—use unsaved-document confirmation. Their native hosts do not treat a five-second timeout as permission to discard work. Successful closes still follow the normal shutdown path; detached terminal children retain their separate return-to-owner policy. Cancel leaves the workspace usable; an unanswered close request shows a visible warning and can be retried.
 
@@ -26,6 +40,10 @@ The engine retains bounded, in-memory last-acknowledged snapshots of eligible id
 - The capability is absent in static/offline previews and older backends. Those modes retain the ordinary editor and do not register or mirror documents.
 
 ## Focused acceptance
+
+`go test ./internal/nativeui/editor -run TestNativeHandover` exercises the native document adapter using synthetic local files and real editor buffers. It covers unsaved text/history/format retention, canonical duplicate protection, changed disk files, session-write failure, import readiness, partial or lost acknowledgements, frozen-tab Save/Reload/Close guards, format-only dirty state, and the single-tab/empty-detach boundary. The buffer and backend suites separately check snapshot limits, revision/authentication/lease enforcement and unchanged disk bytes. Race-enabled versions of these focused tests cover the asynchronous paths.
+
+`NTK_PEER_SEND_BROWSER=1 go test ./cmd/network-toolkit -run TestEditorHandoverBrowser` exercises Classic's existing hand-over with two real loopback engines and isolated Chromium pages. It supplements the native adapter fixtures; it does not claim native Windows execution.
 
 `node --test scripts/editor-windows.test.cjs` covers unsupported modes, rejected launch/offer, acceptance, lost offer/ACK responses, cancellation after acceptance, protected close, and scoped new-child writes.
 

@@ -196,6 +196,18 @@ jobs:
         env:
           GOTOOLCHAIN: local
         run: go test -mod=vendor ./internal/nativeui/win32 -count=1 -v
+      - name: Copy files between real Explorer and Native File Transfer over loopback SFTP
+        if: runner.environment == 'github-hosted'
+        shell: pwsh
+        env:
+          GOTOOLCHAIN: local
+        run: |
+          $env:NTK_NATIVE_TRANSFER_TEST_EXE = Join-Path $env:RUNNER_TEMP 'ntk-native-transfer-fixture.test.exe'
+          go test -mod=vendor ./internal/nativeui/app ./internal/nativeui/terminal -run 'TestSharedFile|TestTransferExplorerDrop|TestTransferDragBetweenPanes|TestTransferPaneDragsToExplorer|TestSFTPExplorerDrop' -count=1 -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go test -mod=vendor -tags toolkit_native_drag_trace122 -c -o $env:NTK_NATIVE_TRANSFER_TEST_EXE ./internal/nativeui/app
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go test -mod=vendor ./cmd/network-toolkit -run '^(TestExplorerToNativeSFTP|TestNativeSFTPToExplorer)$' -count=1 -timeout=4m -v
       - name: Persist native window placement through the shared file
         env:
           GOTOOLCHAIN: local
@@ -204,6 +216,25 @@ jobs:
         env:
           GOTOOLCHAIN: local
         run: go test -mod=vendor ./cmd/network-toolkit -run '^TestTerminalShellExplicitApprovalAndLateCancellation$' -count=1 -timeout=45s -v
+      # Pull requests use the hosted Windows desktop. Keep this focused
+      # startup/ownership check off potentially noninteractive self-hosted runs.
+      - name: Verify editor readiness and acknowledged window transfers
+        if: github.event_name == 'pull_request'
+        env:
+          GOTOOLCHAIN: local
+          NETWORK_TOOLKIT_NATIVE_EDITOR_TEST: '1'
+          NETWORK_TOOLKIT_NATIVE_PERFORMANCE114: '1'
+          NETWORK_TOOLKIT_NATIVE_PERFORMANCE_BYTES: '1048576'
+          TOOLKIT_NATIVE_TEST_OUTPUT: ${{ runner.temp }}/ntk-editor-startup-checks
+        run: go test -mod=vendor ./cmd/network-toolkit -run '^TestNativeEditorTransferInstalledWebView2$' -count=1 -timeout=6m -v
+      - name: Retain editor startup and ownership evidence
+        if: always() && github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: editor-startup-checks
+          path: ${{ runner.temp }}/ntk-editor-startup-checks
+          if-no-files-found: error
+          retention-days: 7
   native-editor128-diagnostic:
     # Full suite: nightly and manual runs only.
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
@@ -314,6 +345,16 @@ jobs:
           TOOLKIT_NATIVE_TIMING_LABEL: 127-focused
           TOOLKIT_NATIVE_TEST_OUTPUT: ${{ runner.temp }}/network-toolkit-native127
         run: go test -mod=vendor ./cmd/network-toolkit -run '^TestNativeTerminalTransferInstalledWebView2$' -count=1 -timeout=6m -v
+      - name: Render the Native prompt-label fixtures beside the Classic captures
+        env:
+          GOTOOLCHAIN: local
+          NTK_PREVIEW_GDI: '1'
+          NTK_PREVIEW: ${{ runner.temp }}/network-toolkit-native127/prompt-labels
+        run: |
+          New-Item -ItemType Directory -Force -Path $env:NTK_PREVIEW | Out-Null
+          go test -mod=vendor ./internal/nativeui/terminal -run '^TestNativePaintsClassicTerminalLabels$' -count=1 -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (@(Get-ChildItem -LiteralPath $env:NTK_PREVIEW -Filter '*.png').Count -ne 6) { throw 'The six native GDI label captures are missing.' }
       - name: Retain native127 terminal acceptance evidence
         uses: actions/upload-artifact@v7
         if: always()
@@ -730,6 +771,8 @@ jobs:
           GOOS=windows go vet -mod=vendor -composites=false -unsafeptr=false ./cmd/... ./internal/...
       - name: Test application and terminal lifecycle
         run: go test -mod=vendor ./cmd/network-toolkit ./internal/editorbuffer ./internal/terminal ./internal/nativeui/term ./internal/nativeui/terminal ./internal/macros ./internal/desktop ./internal/vaultcrypto ./internal/diag ./internal/deviceinfo ./internal/sharedfile ./internal/platform ./internal/capture
+      - name: Verify editor handover paths and ownership in mixed batches
+        run: go test -mod=vendor ./internal/editorpath ./internal/nativeui/editor -run '^Test(WindowsHandoverRejectsUNCAndMappedDrives|NativeHandoverReconcilesFreshLeaseAfterLostPromotion|NativeHandoverReconciliationKeepsTransferredLease|NativeHandoverRechecksExistingTabBeforeAcknowledgingBatch|NativeHandoverSenderKeepsOriginalsOnMissingInvalidAndExpiredAcknowledgement|NativeHandoverSenderReleasesOnlyAcknowledgedDocumentsAndFallsBackForRemote)$' -count=1
       - name: Check concurrent editor buffers and file ownership
         run: go test -race -mod=vendor ./internal/editorbuffer ./cmd/network-toolkit -run 'TestDiskEditor|TestSnapshot|TestStreamingSearch' -count=1
       - name: Test JavaScript behavior

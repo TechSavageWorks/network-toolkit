@@ -42,6 +42,9 @@ func (e *Editor) peerProvider(name string) peersend.Provider {
 
 // receivePeer delivers one request.
 func (e *Editor) receivePeer(r peersend.Request, name string) peersend.Result {
+	if e.handoverBusy() {
+		return peersend.Result{Error: "Finish the current document hand-over, then send text again."}
+	}
 	if r.Text == "" {
 		return peersend.Result{Error: name + " cannot take the text right now."}
 	}

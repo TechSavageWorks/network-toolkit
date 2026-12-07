@@ -217,17 +217,65 @@ func (v *View) showCopyFeedback(x *ui.Ctx, label string) {
 	x.Invalidate()
 }
 
-func (v *View) paintCopyFeedback(x *ui.Ctx, c ui.Canvas) {
-	const height = 22.0
-	if v.copyFeedback == "" || v.Bounds.W <= 22 || v.Bounds.H < height+10 {
+// Use the painted cell marks for hover so pointer motion never reconstructs a
+// logical line. The click still validates the full token and clipboard write.
+func (v *View) copyHintLabel(line, col int) string {
+	if v.OnCopyValue == nil || v.Emu.Mouse != term.MouseOff || !v.Coloring.On || v.Emu.AltScreen() {
+		return ""
+	}
+	for _, m := range v.marks(line) {
+		label := copyLabels[m.kind]
+		_, _, underlined := v.underline(m.kind)
+		if label == "" || col < m.x || col >= m.x+m.w || v.Coloring.Colors[m.kind].A == 0 || !(m.colorable || underlined) {
+			continue
+		}
+		return label
+	}
+	return ""
+}
+
+func (v *View) paintCopyHint(x *ui.Ctx, c ui.Canvas) {
+	line, col, ok := v.copyCell(x.Pointer())
+	if !ok {
 		return
 	}
+	label := v.copyHintLabel(line, col)
+	if label == "" {
+		return
+	}
+	message := "Click to copy " + label
 	font := x.Theme.SansFont(11, ui.WeightNormal)
-	w := math.Min(v.Bounds.W-12, c.MeasureText(font, v.copyFeedback).W+14)
-	r := ui.Rect{X: v.Bounds.Right() - 6 - w, Y: v.Bounds.Bottom() - 5 - height, W: w, H: height}
+	width := c.MeasureText(font, message).W + 14
+	if width+4 > v.Bounds.W || v.Bounds.H < 26 {
+		return
+	}
+	left := v.inner.X + float64(col+1)*v.cellW
+	top := v.inner.Y + float64(line-v.top+1)*v.cellH + 2
+	if top+22 > v.Bounds.Bottom() {
+		top -= v.cellH + 26
+	}
+	r := ui.Rect{X: math.Min(left, v.Bounds.Right()-width-2), Y: math.Max(v.Bounds.Y+2, top), W: width, H: 22}
 	c.FillRoundRect(r, 5, x.Theme.Panel)
-	c.StrokeRoundRect(r, 5, 1, x.Theme.Line)
+	c.StrokeRoundRect(r, 5, 1, x.Theme.Border)
+	c.Text(font, x.Theme.Text, r.X+7, r.Y+3, message)
+}
+
+func (v *View) paintCopyFeedback(x *ui.Ctx, c ui.Canvas) {
+	const height = 32.0
+	if v.copyFeedback == "" || v.Bounds.W < 56 || v.Bounds.H < height+16 {
+		return
+	}
+	font := x.Theme.SansFont(12, ui.WeightSemibold)
+	w := math.Min(v.Bounds.W-16, c.MeasureText(font, v.copyFeedback).W+42)
+	r := ui.Rect{X: v.Bounds.Right() - 8 - w, Y: v.Bounds.Bottom() - 8 - height, W: w, H: height}
+	c.FillRoundRect(r, 8, x.Theme.Panel)
+	c.StrokeRoundRect(r, 8, 1, x.Theme.Border)
 	c.PushClip(r)
-	c.Text(font, x.Theme.Text, r.X+7, r.Y+3, v.copyFeedback)
+	c.FillRoundRect(ui.Rect{X: r.X + 8, Y: r.Y + 8, W: 16, H: 16}, 8, x.Theme.Good.WithAlpha(.16))
+	a := ui.Point{X: r.X + 12, Y: r.Y + 16}
+	b := ui.Point{X: r.X + 15, Y: r.Y + 19}
+	c.Line(a, b, 1.6, x.Theme.Good)
+	c.Line(b, ui.Point{X: r.X + 21, Y: r.Y + 13}, 1.6, x.Theme.Good)
+	c.Text(font, x.Theme.Text, r.X+31, r.Y+7, v.copyFeedback)
 	c.PopClip()
 }

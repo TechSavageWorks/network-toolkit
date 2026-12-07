@@ -25,6 +25,7 @@ type fileList struct {
 	OnMenu   func(at ui.Rect)
 	OnKey    func(k ui.Key, ctrl bool) bool
 	OnSelect func()
+	OnDrop   func([]string)
 	empty    string
 	// bare paints only the empty message, without the table header, while
 	// the list has not loaded (the page's <p class="muted"> placeholder).
@@ -39,9 +40,13 @@ type fileList struct {
 	// DragOut starts a drag of the selection to Windows Explorer (nil where
 	// none is offered); pending is a press on a selected row (its index + 1)
 	// that becomes a plain click when no drag starts.
-	DragOut func(at ui.Point) *explorerOut
-	out     *explorerOut
-	pending int
+	DragOut    func(at ui.Point) *explorerOut
+	DragAcross func() func(*ui.Ctx, ui.Point) bool
+	across     func(*ui.Ctx, ui.Point) bool
+	from       ui.Point
+	moved      bool
+	out        *explorerOut
+	pending    int
 }
 
 const fileActionsW = 350
@@ -306,6 +311,12 @@ func (l *fileList) selectRow(i int, ctrl, shift bool) {
 func (l *fileList) Event(x *ui.Ctx, e *ui.Event) bool {
 	rows := l.rows()
 	switch e.Kind {
+	case ui.FileDrop:
+		if l.OnDrop == nil {
+			return false
+		}
+		l.OnDrop(e.Files)
+		return true
 	case ui.MouseWheel:
 		if e.Ctrl() {
 			return false // Ctrl+wheel is the Interface size
@@ -318,7 +329,11 @@ func (l *fileList) Event(x *ui.Ctx, e *ui.Event) bool {
 		x.Invalidate()
 		return true
 	case ui.MouseMove:
-		if d := l.out; d != nil && x.Pressed(l) {
+		if l.across != nil && x.Pressed(l) && math.Hypot(e.Pos.X-l.from.X, e.Pos.Y-l.from.Y) >= 5 {
+			l.moved = true
+			l.pending = 0
+		}
+		if d := l.out; d != nil && x.Pressed(l) && (l.across == nil || !d.shell.Bounds.Contains(e.Pos) || d.handed) {
 			d.move(e.Pos)
 			if d.started {
 				l.pending = 0
@@ -336,9 +351,17 @@ func (l *fileList) Event(x *ui.Ctx, e *ui.Event) bool {
 		return true
 	case ui.MouseUp:
 		l.drag = false
-		if d := l.out; d != nil {
-			l.out = nil
+		d := l.out
+		l.out = nil
+		if d != nil {
 			d.release()
+		}
+		across, moved := l.across, l.moved
+		l.across, l.moved = nil, false
+		if moved && across != nil && (d == nil || !d.handed) && e.Button == ui.ButtonLeft {
+			if across(x, e.Pos) {
+				return true
+			}
 		}
 		if i := l.pending - 1; i >= 0 && i < len(rows) {
 			l.selectRow(i, false, false)
@@ -403,8 +426,9 @@ func (l *fileList) Event(x *ui.Ctx, e *ui.Event) bool {
 			}
 		}
 		l.pending = 0
+		l.across, l.moved = nil, false
 		plain := e.Button == ui.ButtonLeft && !e.Ctrl() && !e.Shift() && !e.Alt() && e.Clicks < 2
-		if plain && l.DragOut != nil && l.pane.selected[rows[i].Path] && len(l.pane.chosen()) > 1 {
+		if plain && (l.DragOut != nil || l.DragAcross != nil) && l.pane.selected[rows[i].Path] && len(l.pane.chosen()) > 1 {
 			// Keep a multiple selection for a drag; a click without one
 			// selects the row alone on release.
 			l.pending = i + 1
@@ -412,9 +436,14 @@ func (l *fileList) Event(x *ui.Ctx, e *ui.Event) bool {
 		} else {
 			l.selectRow(i, e.Ctrl(), e.Shift())
 		}
-		if plain && l.DragOut != nil {
-			l.out = l.DragOut(e.Pos)
-			if l.out != nil {
+		if plain {
+			if l.DragOut != nil {
+				l.out = l.DragOut(e.Pos)
+			}
+			if l.DragAcross != nil {
+				l.across, l.from = l.DragAcross(), e.Pos
+			}
+			if l.out != nil || l.across != nil {
 				x.Capture(l)
 			}
 		}
@@ -429,6 +458,14 @@ func (l *fileList) Event(x *ui.Ctx, e *ui.Event) bool {
 		x.Invalidate()
 		return true
 	case ui.KeyDown:
+		if e.Key == ui.KeyEscape && (l.across != nil || l.out != nil) {
+			l.across, l.moved, l.pending = nil, false, 0
+			if l.out != nil {
+				l.out.release()
+				l.out = nil
+			}
+			return true
+		}
 		cur := l.pane.cursor
 		page := max(1, int(l.bodyH()/fileRowH)-1)
 		move := func(i int) {

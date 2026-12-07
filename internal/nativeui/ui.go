@@ -49,6 +49,14 @@ func (x *Ctx) Hovered(w Widget) bool {
 	return x.UI.hover == w || x.UI.hoverChain[w]
 }
 
+// PointerTarget reports the visible target at p, respecting modal overlays.
+func (x *Ctx) PointerTarget(p Point) Widget {
+	if x.UI == nil {
+		return nil
+	}
+	return x.UI.hit(p)
+}
+
 // Pressed reports whether w holds the pointer capture with a button down.
 func (x *Ctx) Pressed(w Widget) bool { return x.UI != nil && x.UI.capture == w && x.UI.buttonDown }
 
@@ -88,6 +96,9 @@ type Overlay struct {
 	Widget Widget
 	// Modal overlays draw the backdrop and keep input from what is under them.
 	Modal bool
+	// PassShortcuts lets passive notifications coexist with window commands.
+	// Menus and dialogs underneath a notification still reserve their keys.
+	PassShortcuts bool
 	// Dismiss is called on Escape and, for non-modal overlays, on a press
 	// and release both outside the overlay (never on a drag that ends outside).
 	Dismiss func()
@@ -330,6 +341,10 @@ func (u *UI) Dispatch(e *Event) {
 			u.bubble(cap, e)
 		}
 		x.Invalidate()
+	case FileDrop:
+		if t := u.hit(e.Pos); t != nil && len(e.Files) > 0 && u.bubble(t, e) {
+			x.Invalidate()
+		}
 	case MouseWheel:
 		taken := false
 		if t := u.hit(e.Pos); t != nil {
@@ -354,7 +369,7 @@ func (u *UI) Dispatch(e *Event) {
 				return
 			}
 		}
-		if e.Kind == KeyDown && u.Shortcut != nil && u.top() == nil && u.Shortcut(x, e) {
+		if e.Kind == KeyDown && u.Shortcut != nil && u.allowWindowShortcuts() && u.Shortcut(x, e) {
 			x.Invalidate()
 			return
 		}
@@ -367,6 +382,15 @@ func (u *UI) Dispatch(e *Event) {
 			x.Invalidate()
 		}
 	}
+}
+
+func (u *UI) allowWindowShortcuts() bool {
+	for _, overlay := range u.overlays {
+		if overlay.Modal || !overlay.PassShortcuts {
+			return false
+		}
+	}
+	return true
 }
 
 // bubble sends e to target, then its ancestors, until one handles it.
