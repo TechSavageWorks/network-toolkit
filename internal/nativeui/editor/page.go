@@ -91,7 +91,9 @@ type Editor struct {
 	savedRows []savedRequest
 	savedBar  ui.Widget
 	// dragAPI and tabDrag: a tab dragged out as a file (tabdrag.go).
-	dragAPI *tabDragAPI
+	dragAPI      *tabDragAPI
+	fileDropBusy bool
+	imports      map[*Document]func()
 	// away is the tab being dragged away from its strip (tabmove.go).
 	away    *tabAway
 	tabDrag *tabDrag
@@ -549,7 +551,7 @@ func (e *Editor) Open() {
 // OpenPath opens a local file (or shows it when it is already open).
 func (e *Editor) OpenPath(path string) {
 	for _, d := range e.docs {
-		if !d.Untitled && strings.EqualFold(filepath.Clean(d.Path), filepath.Clean(path)) {
+		if !d.Untitled && d.Kind == "local" && strings.EqualFold(filepath.Clean(d.Path), filepath.Clean(path)) {
 			e.activate(d)
 			return
 		}
@@ -594,6 +596,9 @@ func (e *Editor) drop(d *Document) {
 		}
 		e.docs = append(e.docs[:i], e.docs[i+1:]...)
 		delete(e.groups, d)
+		if cancel := e.imports[d]; cancel != nil {
+			cancel()
+		}
 		d.Close()
 		e.find.closed(d)
 		if e.active == d {
@@ -829,6 +834,9 @@ func (e *Editor) goLine(d *Document, n int64) {
 // Event takes the editor's shortcuts from any control inside it.
 func (e *Editor) Event(x *ui.Ctx, ev *ui.Event) bool {
 	e.x = x
+	if ev.Kind == ui.FileDrop {
+		return e.receiveFileDrop(x, ev)
+	}
 	if ev.Kind == ui.KeyDown && ev.Key == ui.KeyEscape && e.cancelAway() {
 		return true
 	}

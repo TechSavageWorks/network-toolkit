@@ -213,12 +213,20 @@ func (d *Document) remoteDetails() (map[string]any, error) {
 // open asks the engine for the buffer, waits until it has read the file and
 // reads the first page.
 func (d *Document) open(mode string, done func(error)) {
+	d.openWithInput(d.ctx, mode, nil, done)
+}
+
+// openWithInput sends a dropped file after acquiring a draft buffer lease.
+func (d *Document) openWithInput(ctx context.Context, mode string, feed func(context.Context, uint64) error, done func(error)) {
 	d.Loading = true
-	d.enqueue(func(ctx context.Context) func() {
+	d.enqueue(func(context.Context) func() {
 		remote, err := d.remoteDetails()
 		var lease uint64
 		if err == nil {
 			lease, err = d.backend.Open(ctx, d.identity(), mode, remote)
+		}
+		if err == nil && feed != nil {
+			err = feed(ctx, lease)
 		}
 		var st Status
 		if err == nil {
@@ -253,7 +261,7 @@ func (d *Document) open(mode string, done func(error)) {
 				return
 			}
 			d.savedFormat = st.Format
-			if mode == "" {
+			if mode == "" || mode == "upload" {
 				d.Format = st.Format
 			}
 			if st.Format.Encoding == "Binary" {

@@ -106,6 +106,8 @@ type Request struct {
 	Format    *Format `json:"format,omitempty"`
 
 	CopyIfHash string `json:"copyIfHash,omitempty"`
+	Offset     int64  `json:"offset,omitempty"`
+	Data       []byte `json:"data,omitempty"`
 	// Size is the columns of a Document Map sample (action map).
 	Size int64 `json:"size,omitempty"`
 	// A text tool (editor_text_tools.go): its id and options, and the job
