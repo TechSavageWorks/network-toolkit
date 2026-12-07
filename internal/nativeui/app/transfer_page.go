@@ -531,6 +531,16 @@ func newRBPaneView(v *rbView, p *rbPane) *rbPaneView {
 	}
 	pv.list.OnMenu = func(at ui.Rect) { v.menu(p.side, at) }
 	pv.list.DragOut = func(at ui.Point) *explorerOut { return c.dragOut(p.side, at) }
+	// The cue can check current source state without calling the drop closure
+	// (calling it would start real review/copy work).
+	pv.list.DragCheck = func() func() bool {
+		epoch, request, folder := c.epoch, p.request, p.path
+		identity := c.identity()
+		return func() bool {
+			return !c.busy && !c.connecting && c.epoch == epoch && p.request == request && p.path == folder &&
+				(p.side == "local" || c.connected && c.identity() == identity)
+		}
+	}
 	pv.list.DragAcross = func() func(*ui.Ctx, ui.Point) bool { return c.paneDrop(p.side) }
 	pv.list.OnSelect = func() { c.active = p.side; pv.update() }
 	pv.list.OnKey = func(k ui.Key, ctrl bool) bool {
