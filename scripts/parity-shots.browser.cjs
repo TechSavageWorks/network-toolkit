@@ -62,9 +62,29 @@ async function shoot(browser, spec, theme) {
     try { await page.evaluate(js => eval(js), spec.classic); } catch (e) { console.log(spec.name, 'action failed:', e.message); }
     await page.waitForTimeout(900);
   }
+  if (spec.name === 'settings-general' || spec.name === 'settings-appearance') {
+    const scale = page.locator('[data-settings-panel="general"] [data-ui-scale]');
+    await scale.waitFor({state: spec.name === 'settings-general' ? 'visible' : 'hidden'});
+    if (await scale.count() !== 1) throw new Error('Interface size must be in General on Windows');
+  }
+  if (spec.name === 'navigation-local-subnet') {
+    await page.getByRole('button', {name: 'Use local subnet'}).click();
+    await page.waitForFunction(() => document.querySelector('#subnetInput').value === '192.0.2.25/24');
+  }
   if (spec.name === 'navigation-hosts') {
     await page.getByRole('tab', {name: 'Hosts file', exact: true}).click();
     await page.getByRole('button', {name: 'Review and save', exact: true}).waitFor({state: 'visible'});
+  }
+  if (spec.name === 'navigation-settings-sftp') {
+    await page.evaluate(() => navigate('sftp'));
+    await page.locator('[data-transfer-protocol="ftp"]').click();
+    await page.waitForFunction(() => state.activePage === 'ftp' && state.fileTransferProtocol === 'ftp');
+    for (const [protocol, name] of [['tftp', 'Open TFTP preferences'], ['ftp', 'Open FTP/FTPS preferences'], ['sftp', 'Open SFTP preferences']]) {
+      await page.evaluate(() => { navigate('overview'); appSettings(); });
+      await page.locator('[data-settings-section="transfers"]').click();
+      await page.getByRole('button', {name}).click();
+      await page.waitForFunction(value => state.activePage === value && state.fileTransferProtocol === value, protocol);
+    }
   }
   if (spec.name === 'settings-search-choice') {
     await page.evaluate(() => appSettings());

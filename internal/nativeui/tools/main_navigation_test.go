@@ -121,3 +121,51 @@ func TestSettingsClockSearchAtSupportedWindowSizes(t *testing.T) {
 		}
 	}
 }
+
+// Open SFTP preferences from outside an FTP workspace, where the generic
+// File Transfer navigation would normally reopen the remembered FTP protocol.
+func openSFTPFromSettings(h *harness, e *env) {
+	e.navigate("ftp")
+	h.shell.Show("overview")
+	h.painted()
+	e.openAppSettings("transfers")
+	var click func()
+	ui.Walk(openSettings.sections["transfers"], func(w ui.Widget) bool {
+		switch b := w.(type) {
+		case *xbtn:
+			if b.Text == "Open SFTP preferences" {
+				click = b.OnClick
+			}
+		case *ui.Button:
+			if b.Text == "Open SFTP preferences" {
+				click = b.OnClick
+			}
+		}
+		return true
+	})
+	if click == nil {
+		h.t.Fatal("Open SFTP preferences button is missing")
+	}
+	click()
+	if h.shell.Active != "sftp" || e.app.State.String("fileTransferProtocol", "") != "sftp" {
+		h.t.Fatal("Open SFTP preferences did not replace the previous FTP protocol")
+	}
+}
+
+func useReportedSubnet(h *harness, e *env) {
+	button := findButton(h, "Use local subnet")
+	if button == nil {
+		h.t.Fatal("Use local subnet button is missing")
+	}
+	h.pump(func() bool { h.ui.Layout(); return !button.Disabled })
+	button.OnClick()
+	if got := e.app.State.String("subnetInput", ""); got != "192.0.2.25/24" {
+		h.t.Fatalf("Use local subnet selected %q", got)
+	}
+}
+
+func TestUseLocalSubnetAfterAdapterLoad(t *testing.T) {
+	h := newHarness(t, fakeEngine(t, overviewRoutes()))
+	h.shell.Show("subnet")
+	useReportedSubnet(h, envOf(h.shell))
+}

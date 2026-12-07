@@ -30,9 +30,9 @@ func TestAppSettingsDialog(t *testing.T) {
 		name, section string
 		words         []string
 	}{
-		{"settings-general", "general", []string{"Search settings", "Default report label", "App data location", "Current data folder",
+		{"settings-general", "general", []string{"Search settings", "Interface size", "Automatic", "Default report label", "App data location", "Current data folder",
 			`C:\Tools\Network Toolkit\Data`, "Apply for next launch", "Delete data and close", "Vendor database", "Bundled database", "38,412", "Update database"}},
-		{"settings-appearance", "appearance", []string{"Choose a neutral dark or light interface.", "App accent color", "Default", "Timestamps", "Clock format", "Preview:", "Interface size", "Automatic"}},
+		{"settings-appearance", "appearance", []string{"Choose a neutral dark or light interface.", "App accent color", "Default", "Timestamps", "Clock format", "Preview:"}},
 		{"settings-updates", "updates", []string{"Automatic update checks", "Beta updates (opt in)", "Installed version: 1.21.110", "Check for updates",
 			"Latest release: 1.21.111 (Stable)", "What's new", "Pages open faster.", "Clearer update steps.", "Additional details", "Download update",
 			"Import a downloaded update instead"}},

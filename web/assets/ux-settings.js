@@ -84,7 +84,7 @@ function enhance(category='General'){
   const button=event.target.closest('[data-settings-go]');
   if(!button||typeof openTool!=='function')return;
   const page=button.dataset.settingsGo;
-  if(page==='sftp'&&typeof state!=='undefined')state.fileTransferProtocol='sftp';
+  if(['sftp','ftp','tftp'].includes(page)&&typeof state!=='undefined')state.fileTransferProtocol=page;
   openTool(page);
  });
  search.addEventListener('input',()=>{
