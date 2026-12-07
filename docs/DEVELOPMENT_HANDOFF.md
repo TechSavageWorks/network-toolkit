@@ -2,6 +2,10 @@
 
 Baseline: Network Toolkit 1.21.147 Beta, `fc3d715e`. Its hosted Windows quick check passed Explorer-to-Native upload but intermittently failed Native-to-Explorer. The candidate keeps native window message and paint storage valid during Windows callbacks and retains both real Explorer byte checks. The Terminal uses the existing Start a terminal card after disconnect, with Reconnect, R and View output. Use fixture-only testing in both interfaces. The open PR is the live checkpoint for exact heads and checks.
 
+## Active: cross-interface preferences and terminal focus (#327)
+
+The isolated #327 branch uses the production Native settings store and Classic state routes against a temporary file, reopening the engine between renderers. The Classic focused-keyboard browser fixture uses two synthetic sessions and verifies help, command palette and exact input bytes in main, split and detached panes. Ctrl+Shift+P emits Ctrl-P with Classic xterm focused; Native now does the same instead of swallowing it. The browser check joins the nightly/manual Browser Terminal job. No hardware test is implied.
+
 # 1.21.139 Beta 1 - Terminal and editor improvements
 
 Release the verified integration at 5f78c69f as a beta. Remaining parity work continues separately. Required release checks, signing, and updater verification apply to this candidate.

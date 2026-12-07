@@ -201,7 +201,7 @@ On Linux (beta), extract the `.tar.gz`, run **`./network-toolkit`** from its fol
 
 | Keys | What they do |
 | --- | --- |
-| F1 / Ctrl+Shift+P | Open Help or search commands outside a focused terminal, including while a status notice is visible. A focused terminal keeps F1 and leaves Ctrl+Shift+P idle unless assigned. |
+| F1 / Ctrl+Shift+P | Open Help or search commands outside a focused terminal, including while a status notice is visible. A focused terminal sends F1 and Ctrl+Shift+P to the device unless a terminal binding handles them. |
 | Ctrl+F / Ctrl+H / Ctrl+M | Text Editor: open the Find window on Find, Replace or Mark |
 | F3 / Shift+F3 | Text Editor: find next / previous |
 | Ctrl+F2 | Text Editor: bookmark the line (again to remove it) |

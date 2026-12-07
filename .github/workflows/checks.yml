@@ -159,6 +159,10 @@ jobs:
           PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-types130/node_modules/playwright
           TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-types130-results
         run: node scripts/terminal-disconnect133.browser.cjs
+      - name: Verify Classic app shortcuts and device input focus in main, split and detached panes
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-types130/node_modules/playwright
+        run: node scripts/terminal-shortcut-focus.browser.cjs
       - name: Retain type130 responsive browser evidence
         uses: actions/upload-artifact@v7
         if: always()
