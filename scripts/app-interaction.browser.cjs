@@ -287,6 +287,29 @@ async function terminalMenuParity(folders) {
      await pair.screenshot({path:path.join(pairDir,file)});
      }
     } finally { await pair.close(); }
+    if (mode === 'split' && theme === 'dark') {
+     const lldp = 'A3          001122-aabbcc  22     22        LAB CABINET 2';
+     const vlan = '10   Staff Wireless     active    Eth1';
+     const prompt = 'Lab-Access-01(config)# show vlan';
+     const rows = ['LocalPort | ChassisId      PortId PortDescr SysName',
+      '----------+-------------------------------------------', lldp, '',
+      'VLAN Name               Status    Ports', vlan, prompt];
+     await page.evaluate(lines => new Promise(resolve => {
+      const term = currentTerminal().xterm;
+      term.reset();
+      term.write(lines.join('\r\n'), resolve);
+     }), rows);
+     for (const [row, value] of [[2, '001122-aabbcc'], [2, 'LAB CABINET 2'], [5, 'Staff Wireless'], [6, 'Lab-Access-01']]) {
+      const position = await screen.evaluate((el, cell) => {
+       const rect = el.getBoundingClientRect(), term = currentTerminal().xterm;
+       return {x:(cell.col+.4)*rect.width/term.cols, y:(cell.row+.5)*rect.height/term.rows};
+      }, {row, col:rows[row].indexOf(value)});
+      await screen.hover({position});
+      await hint.waitFor();
+      await screen.click({position});
+      await page.waitForFunction(async text => (await navigator.clipboard.readText()) === text, value);
+     }
+    }
     pass(mode+' '+theme+': menu rendered in both interfaces and Classic copied the fixture line');
    } finally { await context.close(); }
   }
