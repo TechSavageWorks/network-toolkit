@@ -449,11 +449,14 @@ func TestSFTPExplorerDropDetachedIsReadOnlyAndDragOutUsesTheFileName(t *testing.
 	w.dv.workspace, w.dv.ready = true, true
 	delete(w.files.models, w.current().info.ID)
 	w.dv.views.Owners = map[string]viewOwner{"a": {ViewID: "v1", Revision: 7}}
+	w.noteOwners(json.RawMessage(`{"owners":{"a":{"revision":7}}}`))
 	oldEdit := EditRemoteFile
 	defer func() { EditRemoteFile = oldEdit }()
 	var opened RemoteFile
 	EditRemoteFile = func(_ *app.Shell, file RemoteFile) error { opened = file; return nil }
-	if w.app.Status == nil { w.app.Status = map[string]json.RawMessage{} }
+	if w.app.Status == nil {
+		w.app.Status = map[string]json.RawMessage{}
+	}
 	w.app.Status["windowSend"] = json.RawMessage("true")
 	w.app.Status["windowSendRemote"] = json.RawMessage("true")
 	hostCalls := 0
@@ -466,37 +469,51 @@ func TestSFTPExplorerDropDetachedIsReadOnlyAndDragOutUsesTheFileName(t *testing.
 		t.Fatal("detached SFTP did not explain its read-only state")
 	}
 	for _, b := range f.writeOnly {
-		if !b.Hidden { t.Fatal("detached write button is visible") }
+		if !b.Hidden {
+			t.Fatal("detached write button is visible")
+		}
 	}
 	m.selected = "/home/admin/notes9.txt"
 	for _, action := range []string{"upload", "uploadWindows", "download", "paste", "delete", "rename", "new", "newFile", "permissions", "cut"} {
 		f.command(action)
-		if topDialog(u) != nil { t.Fatalf("detached %s opened a mutation dialog", action) }
+		if topDialog(u) != nil {
+			t.Fatalf("detached %s opened a mutation dialog", action)
+		}
 	}
 	if _, err := f.request(m, "write-text", map[string]any{"path": m.selected, "content": "fixture"}); err == nil {
 		t.Fatal("accepted a detached SFTP mutation request")
 	}
-	if f.uploadTarget(m, m.folder, m.gen) { t.Fatal("accepted detached upload") }
+	if f.uploadTarget(m, m.folder, m.gen) {
+		t.Fatal("accepted detached upload")
+	}
 	f.command("edit")
 	if opened.Path != m.selected || opened.SessionID != m.id || opened.Create {
 		t.Fatalf("explicit workspace Edit opened the wrong file: %+v", opened)
 	}
 	w.dv.workspace = false
-	if f.allows(m, "edit") { t.Fatal("single-session view offered workspace Edit") }
+	if f.allows(m, "edit") {
+		t.Fatal("single-session view offered workspace Edit")
+	}
 	w.dv.workspace = true
 	var row *sftpRow
 	for _, w := range f.list.Children {
-		if r, ok := w.(*sftpRow); ok && r.e.Path == m.selected { row = r }
+		if r, ok := w.(*sftpRow); ok && r.e.Path == m.selected {
+			row = r
+		}
 	}
-	if row == nil { t.Fatal("fixture file row missing") }
+	if row == nil {
+		t.Fatal("fixture file row missing")
+	}
 	u.Layout()
 	b := row.name.Bounds
-	at := ui.Point{X: b.X+2, Y: b.Y+b.H/2}
-	if u.Ctx.PointerTarget(at) != row.name { t.Fatal("fixture did not hit the actual file name") }
+	at := ui.Point{X: b.X + 2, Y: b.Y + b.H/2}
+	if u.Ctx.PointerTarget(at) != row.name {
+		t.Fatal("fixture did not hit the actual file name")
+	}
 	u.Dispatch(&ui.Event{Kind: ui.MouseDown, Button: ui.ButtonLeft, Clicks: 1, Pos: at})
-	u.Dispatch(&ui.Event{Kind: ui.MouseMove, Pos: ui.Point{X: at.X+8, Y: at.Y}})
+	u.Dispatch(&ui.Event{Kind: ui.MouseMove, Pos: ui.Point{X: at.X + 8, Y: at.Y}})
 	settle()
-	u.Dispatch(&ui.Event{Kind: ui.MouseMove, Pos: ui.Point{X: w.shell.Bounds.Right()+20, Y: at.Y}})
+	u.Dispatch(&ui.Event{Kind: ui.MouseMove, Pos: ui.Point{X: w.shell.Bounds.Right() + 20, Y: at.Y}})
 	settle()
 	u.Dispatch(&ui.Event{Kind: ui.MouseUp, Button: ui.ButtonLeft, Pos: at})
 	mu.Lock()

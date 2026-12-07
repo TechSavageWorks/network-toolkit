@@ -595,15 +595,6 @@ func (f *sftpUI) render() {
 	f.newFile.Hidden = EditRemoteFile == nil || m.readOnly
 	f.expand.Hidden = OpenSFTPTool == nil || m.readOnly
 	f.foot.Text = f.dragHint()
-	if m.readOnly {
-		hint := f.foot.Text
-		if f.allows(m, "edit") {
-			hint = "Edit opens in the main window"
-		} else if hint == "" {
-			hint = "Preview files here"
-		}
-		f.foot.Text = "Read-only · " + hint
-	}
 	f.paint()
 	if !m.loaded && !m.loading {
 		f.load(m, m.folder)
@@ -982,6 +973,15 @@ func (f *sftpUI) watchCopy(id string) {
 }
 
 func (f *sftpUI) dragHint() string {
+	if m := f.current(); m != nil && m.readOnly {
+		if f.allows(m, "edit") {
+			return "Read-only · Edit opens in the main window"
+		}
+		if f.w.shell.CanDragToExplorer() {
+			return "Read-only · Drag files to Windows Explorer"
+		}
+		return "Read-only · Preview files here"
+	}
 	if f.w.shell.CanDragToExplorer() {
 		return "Drag files to Windows Explorer"
 	}
