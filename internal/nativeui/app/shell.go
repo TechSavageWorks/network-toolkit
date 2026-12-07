@@ -451,10 +451,10 @@ func (s *Shell) Event(x *nativeui.Ctx, e *nativeui.Event) bool {
 			s.drawer = false
 			s.placeChrome()
 			return true
-		case e.Key == nativeui.KeyF1 && s.OnHelp != nil:
+		case e.Key == nativeui.KeyF1 && e.Mods == 0 && s.OnHelp != nil:
 			s.OnHelp()
 			return true
-		case e.Key == nativeui.Key('P') && e.Ctrl() && e.Shift() && s.OnSearch != nil:
+		case e.Key == nativeui.Key('P') && e.Mods == nativeui.ModCtrl|nativeui.ModShift && s.OnSearch != nil:
 			s.OnSearch()
 			return true
 		case e.Key == nativeui.Key('T') && e.Ctrl() && e.Shift() && !e.Alt():

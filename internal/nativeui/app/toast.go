@@ -144,7 +144,7 @@ func (st *toastStack) sync() {
 		st.box.Children = append(st.box.Children, t.w)
 	}
 	if st.ov == nil {
-		st.ov = &nativeui.Overlay{Widget: st.box, Place: func(x *nativeui.Ctx, win nativeui.Rect) nativeui.Rect {
+		st.ov = &nativeui.Overlay{Widget: st.box, PassShortcuts: true, Place: func(x *nativeui.Ctx, win nativeui.Rect) nativeui.Rect {
 			s := nativeui.MeasureOf(x, st.box, nativeui.Size{W: 420, H: win.H})
 			w := math.Min(420, s.W)
 			return nativeui.Rect{X: win.W - 23 - w, Y: win.H - 22 - s.H, W: w, H: s.H}

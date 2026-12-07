@@ -101,8 +101,9 @@ type Editor struct {
 	// restore) and names the documents it kept; they are not asked about.
 	keepForClose func() map[*Document]bool
 	// win moves documents between editor windows (nil without a shell).
-	win  *windowSync
-	main *ui.Box
+	win      *windowSync
+	main     *ui.Box
+	handover *documentHandover
 
 	// dialogs abstract the native file pickers (tests replace them).
 	pickOpen func() (string, error)
@@ -239,7 +240,7 @@ func (e *Editor) buildOptions() {
 		langs = append(langs, ui.Option{Value: l.ID, Text: l.Label})
 	}
 	e.language = optSelect(langs, "", 215, func(v string) {
-		if d := e.active; d != nil {
+		if d := e.active; d != nil && !d.frozen {
 			d.Language = v
 			if v != "" {
 				d.Language = syntax.Valid(v)
@@ -337,7 +338,7 @@ func (e *Editor) refresh() {
 	}
 	for _, id := range []string{"save", "saveAs", "reload", "undo", "redo", "goto", "find", "replace", "sendTerminal", "tools", "compare", "split"} {
 		if b := e.buttons[id]; b != nil {
-			b.Disabled = d == nil || d.Loading
+			b.Disabled = d == nil || d.Loading || d.frozen
 		}
 	}
 	e.syncWindowButtons()
@@ -429,7 +430,7 @@ func (e *Editor) setIndent(v string) {
 // unsaved change, as in the page.
 func (e *Editor) setFormat(change func(*Format)) {
 	d := e.active
-	if d == nil {
+	if d == nil || d.frozen || d.Loading {
 		return
 	}
 	before := d.Format
@@ -584,6 +585,10 @@ func (e *Editor) drop(d *Document) {
 
 // closeDoc closes a tab, asking first when it has unsaved changes.
 func (e *Editor) closeDoc(d *Document) {
+	if d.frozen {
+		e.setMessage("Wait for the document move to finish before closing this tab.", true)
+		return
+	}
 	if d.Dirty() && e.askOnClose {
 		e.ask(askOptions{title: "Close file", message: "Discard unsaved changes to " + d.Name() + "?", accept: "Discard and close", danger: true}, func(string) { e.closed(d) })
 		return
@@ -594,6 +599,10 @@ func (e *Editor) closeDoc(d *Document) {
 // closed drops a tab the user closed, remembering a saved local file
 // (rememberClosedDocument in file-editor.js).
 func (e *Editor) closed(d *Document) {
+	if d.frozen {
+		e.setMessage("Wait for the document move to finish before closing this tab.", true)
+		return
+	}
 	if e.onClosed != nil && !d.Dirty() && !d.saveFailed && !d.Loading && !d.Untitled && d.Source == "Local computer" && (d.Kind == "local" || d.Kind == "localDraft") {
 		e.onClosed(d.Path)
 	}
@@ -602,14 +611,25 @@ func (e *Editor) closed(d *Document) {
 
 // CloseAll is Close editor: every tab, asking once for the unsaved ones.
 func (e *Editor) CloseAll() {
+	if e.handoverBusy() {
+		e.setMessage("Wait for the document hand-over to finish before closing the editor.", true)
+		return
+	}
 	dirty := 0
 	for _, d := range e.docs {
+		if d.frozen {
+			e.setMessage("Wait for pending document moves before closing the editor.", true)
+			return
+		}
 		if d.Dirty() {
 			dirty++
 		}
 	}
 	closeAll := func(string) {
 		for len(e.docs) > 0 {
+			if e.docs[0].frozen {
+				return
+			}
 			e.closed(e.docs[0])
 		}
 	}
@@ -623,7 +643,7 @@ func (e *Editor) CloseAll() {
 // Save writes the active document; as (or an untitled document) asks where.
 func (e *Editor) Save(as bool) {
 	d := e.active
-	if d == nil || d.Loading {
+	if d == nil || d.Loading || d.frozen {
 		return
 	}
 	if d.Binary {
@@ -674,7 +694,7 @@ func (e *Editor) Save(as bool) {
 // Reload reads the file again, asking first when there are unsaved changes.
 func (e *Editor) Reload() {
 	d := e.active
-	if d == nil || d.Loading || d.Untitled {
+	if d == nil || d.Loading || d.Untitled || d.frozen {
 		return
 	}
 	run := func(string) {

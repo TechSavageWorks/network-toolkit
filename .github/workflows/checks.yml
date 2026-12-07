@@ -771,6 +771,8 @@ jobs:
           GOOS=windows go vet -mod=vendor -composites=false -unsafeptr=false ./cmd/... ./internal/...
       - name: Test application and terminal lifecycle
         run: go test -mod=vendor ./cmd/network-toolkit ./internal/editorbuffer ./internal/terminal ./internal/nativeui/term ./internal/nativeui/terminal ./internal/macros ./internal/desktop ./internal/vaultcrypto ./internal/diag ./internal/deviceinfo ./internal/sharedfile ./internal/platform ./internal/capture
+      - name: Verify editor handover paths and ownership in mixed batches
+        run: go test -mod=vendor ./internal/editorpath ./internal/nativeui/editor -run '^Test(WindowsHandoverRejectsUNCAndMappedDrives|NativeHandoverReconcilesFreshLeaseAfterLostPromotion|NativeHandoverReconciliationKeepsTransferredLease|NativeHandoverRechecksExistingTabBeforeAcknowledgingBatch|NativeHandoverSenderKeepsOriginalsOnMissingInvalidAndExpiredAcknowledgement|NativeHandoverSenderReleasesOnlyAcknowledgedDocumentsAndFallsBackForRemote)$' -count=1
       - name: Check concurrent editor buffers and file ownership
         run: go test -race -mod=vendor ./internal/editorbuffer ./cmd/network-toolkit -run 'TestDiskEditor|TestSnapshot|TestStreamingSearch' -count=1
       - name: Test JavaScript behavior
