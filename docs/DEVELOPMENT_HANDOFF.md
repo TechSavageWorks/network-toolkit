@@ -1,3 +1,7 @@
+# Terminal copy feedback parity (#330)
+
+Native and Classic show a pointer-local hint on highlighted copy targets and a themed pane-local confirmation. Hosted verification is pending on the integration branch.
+
 # Unreleased integration - Classic editor CSS invalidation guard (PR #178)
 
 Resumed the original PR on current main (cb0e6e3f). The obsolete graph-run-details styles were still present even though the control is no longer rendered. Removing them prevents their bare div selector after :has() from broadening Chromium's style invalidation work during editor input.

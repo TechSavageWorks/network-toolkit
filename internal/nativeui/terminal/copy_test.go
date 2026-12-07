@@ -161,3 +161,22 @@ func TestClassicTerminalCopyFeedbackStaysInCopyingPaneAndExpires(t *testing.T) {
 		t.Fatal("copy confirmation did not expire")
 	}
 }
+
+func TestCopyHintTracksValuesWithinOneRow(t *testing.T) {
+	for _, theme := range []ui.Theme{ui.Light, ui.Dark} {
+		v, u := copyFixture(theme, nativeuitest.NewHost())
+		v.OnCopyValue = func(string, string) {}
+		v.Write(&u.Ctx, []byte("IP 192.0.2.8/24  IPv6 2001:db8::2/64"))
+		for _, tc := range []struct {
+			col  int
+			want bool
+		}{{0, false}, {4, true}, {16, false}, {23, true}} {
+			u.Dispatch(&ui.Event{Kind: ui.MouseMove, Pos: copyPoint(v, 0, tc.col)})
+			var c nullCanvas
+			v.Paint(&u.Ctx, &c)
+			if got := strings.Contains(strings.Join(c.texts, "\n"), "Click to copy IP / CIDR"); got != tc.want {
+				t.Fatalf("%s column %d: hint visible = %v", theme.Name, tc.col, got)
+			}
+		}
+	}
+}
