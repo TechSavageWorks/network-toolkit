@@ -1,3 +1,8 @@
+## 1.21.155 - Keep your workspace when switching interfaces
+
+- Toolkit reopens the same tool when you switch between Native and Classic or restart. File Transfer also remembers the protocol and client/server view.
+- Text Editor reopens kept tabs and the active document when Restore session is enabled. Connections and running tasks are not restarted automatically.
+
 ## 1.21.154 - Native Editor and file manager drag-and-drop
 
 - Drop files from Windows Explorer into Native Editor to open an editable copy without overwriting the original. Drop files from the Editor’s local or SFTP sidebar into the document area.

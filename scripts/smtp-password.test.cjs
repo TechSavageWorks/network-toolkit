@@ -17,6 +17,7 @@ function harness(respond){
   handleLocalConfigurationChange:()=>false,handleExtendedChange:()=>false,
   api:async(path,method,body)=>{calls.push({path,method,body,sent:structuredClone(body)});return respond?respond(body):{id:'smtp-'+calls.length,tool:'smtp',status:'completed'};}};
  c.window=c;document.getElementById('workspaceScroll').scrollTo=()=>{};vm.createContext(c);
+ vm.runInContext(lines.find(line=>line.startsWith('const TARGET_TESTS=')&&line.includes('TRANSFER_PROTOCOLS=')),c);
  vm.runInContext('const TOOLS={'+lines.find(line=>line.startsWith('smtp:{'))+'};',c);
  vm.runInContext("function toolFields(t){return TOOLS[t]}\n"+lines.find(line=>line.startsWith('const toolOptions=')),c);
  for(const name of ['fieldHTML','navigate'])vm.runInContext(lines.find(line=>line.startsWith('function '+name+'(')),c);

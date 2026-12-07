@@ -1,3 +1,7 @@
+## Restore the active workspace after mode changes
+
+PR #367 preserves the active tool in both directions and on ordinary restart. Reuse the existing per-window settings and Text Editor session restore; no saved route launches remote activity. Stable 1.21.154 was signed and verified before the next version was staged. The [handoff and simulator coverage](releases/WORKSPACE_NAVIGATION_HANDOFF.md) describe the ordinary restart, safe fallback and process boundaries. Confirm both exact-head Quick gates, the Windows replacement-process test and signed distribution before release.
+
 ## Native file drag and copy parity
 
 PR #365 restores Explorer drops as named Native Editor drafts, local and SFTP sidebar drops into the Editor, and guarded local/remote file manager clipboard and Explorer copy paths. Use the [route and test evidence](releases/EDITOR_FILE_PARITY_HANDOFF.md). Stable 1.21.153 was signed and verified before staging this candidate. Require exact push and pull request checks on 1.21.154 before merging. Verify signed setup and distribution before announcement; no owner-machine claim.
