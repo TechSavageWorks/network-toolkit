@@ -70,7 +70,18 @@ func parityRoutes() map[string]any {
 func paritySpecs(t *testing.T) []paritySpec {
 	var specs []paritySpec
 	for _, id := range []string{"overview", "profiles", "reports", "ping", "http", "smtp", "discover", "capture", "speedtest", "terminal", "wol", "sftp", "local", "subnet", "editor"} {
-		specs = append(specs, paritySpec{Name: "page-" + id, Page: id, Routes: parityRoutes()})
+		scene := paritySpec{Name: "page-" + id, Page: id, Routes: parityRoutes()}
+		if id == "sftp" {
+			// An unset SFTP mode opens Server. Capture Client deliberately so
+			// this and the running server scene exercise different workspaces.
+			state := scene.Routes["/api/state"].(map[string]any)
+			state["fileTransferProtocol"] = "sftp"
+			state["transferModes"] = map[string]any{"sftp": "client"}
+			scene.beforeShow = func(h *harness, e *env) {
+				h.pump(func() bool { return e.app.State.Loaded() })
+			}
+		}
+		specs = append(specs, scene)
 	}
 	// The regular SFTP scene is a client. Keep a running server scene too:
 	// its shared-files area, activity panel and splitter have their own layout.
