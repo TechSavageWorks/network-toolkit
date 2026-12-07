@@ -34,6 +34,8 @@ For Claude Code, ChatGPT/Codex and other development tools. Read AGENTS.md and t
 
 **Current work and next steps.** The PR or issue checkpoint is the live record; historical release sections below are snapshots.
 
+**Compact Native Editor (#339).** On narrow windows the files panel uses a drawer. The wide collapse preference remains independent. Synthetic 640 × 400 Native and Classic fixtures cover document selection, keyboard focus, resizing and detached-window preference isolation. Review the exact-head Windows parity screenshots before staging the next beta.
+
 - **1.21.141 candidate.** Integrates terminal identity copying and compact feedback (#348) with Discovery's viewport scrollbar and removed explanatory footer (#349). Both component heads passed hosted Windows parity. Check both ordinary events and Windows parity on the combined candidate before merging; verify signed Windows assets after publication. No live network devices are used.
 
 - Terminal empty state (#340): session checkboxes use a neutral disabled appearance. Paired 1280 x 800 fixtures exercise pointer and keyboard input, including the always-available Position control, in both themes.

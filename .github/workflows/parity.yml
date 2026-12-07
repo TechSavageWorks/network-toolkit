@@ -13,6 +13,9 @@ on:
       - .github/workflows/parity.yml
       - scripts/parity-shots.browser.cjs
       - scripts/app-interaction.browser.cjs
+      - internal/nativeui/editor/sidebar.go
+      - internal/nativeui/editor/doclist.go
+      - scripts/editor-sidebar117.browser.cjs
       - internal/nativeui/terminal/copy.go
       - internal/nativeui/terminal/copy_test.go
       - web/assets/terminal-copy.css
@@ -85,6 +88,16 @@ jobs:
           PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-parity/node_modules/playwright
           PARITY_EDGE: '1'
         run: node scripts/parity-text-widths.browser.cjs
+      - name: Compare compact editor sidebars at the detached minimum
+        shell: bash
+        env:
+          GOTOOLCHAIN: local
+          NTK_PREVIEW_GDI: '1'
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-parity/node_modules/playwright
+        run: |
+          mkdir -p "$RUNNER_TEMP/parity/compact/native" "$RUNNER_TEMP/parity/compact/classic"
+          NTK_PREVIEW="$RUNNER_TEMP/parity/compact/native" go test -mod=vendor ./internal/nativeui/editor -run '^TestCompactEditorSidebarAtDetachedMinimum$' -count=1 -v
+          TOOLKIT_TEST_OUTPUT="$RUNNER_TEMP/parity/compact/classic" node scripts/editor-sidebar117.browser.cjs --compact-only "$RUNNER_TEMP/parity/compact/native" "$RUNNER_TEMP/parity/compact/side-by-side"
       - name: Draw the Classic screens and the side-by-side images
         shell: bash
         env:

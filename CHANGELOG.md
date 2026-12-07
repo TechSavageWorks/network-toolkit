@@ -1,3 +1,7 @@
+## 1.21.143 Beta 1 - Text Editor on small windows
+
+- In narrow Native Text Editor windows, Docs, Connect and Files open over the document like Classic. Widen the window to get your previous sidebar layout back.
+
 ## 1.21.142 Beta 1 - Edit from a detached SFTP window
 
 - Detached Native SFTP opens remote files in the main Text Editor. Expired edit requests no longer leave an unusable tab; unsaved work in other tabs is preserved.

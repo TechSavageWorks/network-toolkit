@@ -67,7 +67,7 @@ func (s *edSidebar) newAccessCard() {
 // needsAccess reports whether what the sidebar shows needs the main
 // window's connections.
 func (s *edSidebar) needsAccess() bool {
-	if s.access == nil || s.prefs.Collapsed {
+	if s.access == nil || s.collapsed() {
 		return false
 	}
 	p := s.panel()
