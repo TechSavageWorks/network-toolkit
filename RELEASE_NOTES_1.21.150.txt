@@ -1,4 +1,4 @@
-Network Toolkit 1.21.150 Beta 1
+Network Toolkit 1.21.150
 
 What's New
 - In Native Text Editor, choose More > Save copy to save the current contents to another file without changing the open document or clearing unsaved edits.
@@ -6,4 +6,4 @@ What's New
 
 Additional details
 - Shared settings are covered by a regression test that reopens each interface against the same settings file.
-- This is a beta; the stable update channel is unchanged.
+- This full release is available on the Stable update channel.

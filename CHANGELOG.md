@@ -1,4 +1,4 @@
-## 1.21.150 Beta 1 - Save an editor copy and match terminal shortcuts
+## 1.21.150 - Save an editor copy and match terminal shortcuts
 
 - Native Text Editor restores Save copy under More. It saves the current contents without replacing the open file or clearing unsaved edits.
 - With the terminal focused, Ctrl+Shift+P now sends the same input in Native and Classic.
