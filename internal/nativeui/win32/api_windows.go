@@ -208,6 +208,8 @@ type gdiplusStartupInput struct {
 
 type pointF struct{ X, Y float32 }
 
+const wmCaptureChanged = 0x0215
+
 const (
 	wmDestroy       = 0x0002
 	wmSize          = 0x0005

@@ -541,11 +541,14 @@ func TestTransferDragBetweenPanes(t *testing.T) {
 	for _, tc := range []struct {
 		name, from, to, action, path, local string
 		cancel, stale, covered, address     bool
+		captureLost, staleSource            bool
 	}{
 		{name: "upload", from: "local", to: "remote", action: "upload", path: "/backups/switch-2-2026-11-01.cfg", local: `C:\Users\operator\switch-2-2026-11-01.cfg`},
 		{name: "download", from: "remote", to: "local", action: "download", path: "/backups/ap-floor2.cfg", local: `C:\Users\operator\ap-floor2.cfg`},
 		{name: "address upload", from: "local", to: "remote", action: "upload", path: "/backups/switch-2-2026-11-01.cfg", local: `C:\Users\operator\switch-2-2026-11-01.cfg`, address: true},
 		{name: "escape", from: "local", to: "remote", cancel: true},
+		{name: "capture stolen", from: "local", to: "remote", captureLost: true},
+		{name: "source list refreshed", from: "local", to: "remote", staleSource: true},
 		{name: "same pane", from: "local", to: "local"},
 		{name: "refreshed target", from: "local", to: "remote", stale: true},
 		{name: "modal covers target", from: "local", to: "remote", covered: true},
@@ -573,8 +576,30 @@ func TestTransferDragBetweenPanes(t *testing.T) {
 			if tc.from == tc.to {
 				to.X += 15
 			}
+			cueVisible := func() bool {
+				cv := &textCanvas{}
+				h.ui.Paint(cv)
+				return strings.Contains(strings.Join(cv.texts, " "), fileCopyDragHint)
+			}
+			target := h.ui.Ctx.PointerTarget(to)
 			h.ui.Dispatch(&ui.Event{Kind: ui.MouseDown, Pos: from, Button: ui.ButtonLeft})
+			if cueVisible() {
+				t.Fatal("showed copy cue before the pointer moved")
+			}
 			h.ui.Dispatch(&ui.Event{Kind: ui.MouseMove, Pos: to})
+			if !cueVisible() || h.ui.Ctx.PointerTarget(to) != target || len(c.pane(tc.from).chosen()) != 1 {
+				t.Fatal("active copy cue did not paint, intercepted the target, or reset the selection")
+			}
+			if tc.captureLost && !h.ui.CancelCopyDragHint() {
+				t.Fatal("could not cancel captured drag without dropping")
+			}
+			if tc.staleSource {
+				c.pane(tc.from).request++
+				h.ui.Dispatch(&ui.Event{Kind: ui.MouseMove, Pos: to})
+			}
+			if (tc.captureLost || tc.staleSource) && cueVisible() {
+				t.Fatal("cue persisted after cancellation or a stale source")
+			}
 			if tc.cancel {
 				h.ui.Dispatch(&ui.Event{Kind: ui.KeyDown, Key: ui.KeyEscape})
 			}
@@ -587,6 +612,9 @@ func TestTransferDragBetweenPanes(t *testing.T) {
 				cover.Show(c.page.x)
 			}
 			h.ui.Dispatch(&ui.Event{Kind: ui.MouseUp, Pos: to, Button: ui.ButtonLeft})
+			if cueVisible() {
+				t.Fatal("copy cue leaked into the drop review")
+			}
 			if cover != nil {
 				cover.Close()
 			}

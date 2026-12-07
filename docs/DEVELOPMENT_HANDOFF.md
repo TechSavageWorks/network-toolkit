@@ -1,3 +1,7 @@
+## Native Editor Files drag cue (#373, draft)
+
+The in-app copy gesture uses Classic as the visual reference: with the same file row held and moving over the document, compare when the cue appears, follows the pointer, and clears on Escape or drop, while the source stays selected. Transfer success alone does not verify visual parity. This branch starts from the published Stable 1.21.156 tree, preserves its startup and no-overwrite safeguards, and does not include the separate desktop/outbound work. Hosted Windows gates and physical Win32 visual checks are distinct; see [the scoped audit](releases/NATIVE_IN_APP_FILE_CUE_AUDIT.md).
+
 ## Classic is the temporary Toolkit startup default
 
 Owner direction for Stable 1.21.156 and later builds until changed: start the main Windows Toolkit window in Classic when no valid interface choice is saved. Keep both renderers, the existing mode switch, and restart safeguards. Explicit overrides and saved choices keep their precedence. Standalone Terminal/Text Editor retain their Native fallback. Do not persist the default or an override as a user choice; the guarded restart path records deliberate switches.
