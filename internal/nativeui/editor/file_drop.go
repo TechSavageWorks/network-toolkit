@@ -177,3 +177,36 @@ func streamDroppedFile(ctx context.Context, path string, send func(Request) erro
 	}
 	return send(Request{Action: "import-finish", Size: offset})
 }
+
+// The actual living file-browser gesture supplies these references. The
+// Editor never turns an arbitrary remote path into a local file open.
+func (e *Editor) dropSidebarFiles(x *ui.Ctx, at ui.Point, files []app.EditorFileRef, reason string) bool {
+	if !e.acceptsFileDrop(x, at) {
+		return false
+	}
+	if reason != "" {
+		e.setMessage(reason, true)
+		return true
+	}
+	if e.fileDropBusy || e.fileDropBlocked() {
+		e.setMessage("Finish the current editor operation before dropping files.", true)
+		return true
+	}
+	for _, file := range files {
+		if err := file.Check(); err != nil {
+			e.setMessage(err.Error(), true)
+			return true
+		}
+	}
+	if len(e.docs)+len(files) > editorDropLimit {
+		e.setMessage("Close an editor tab before opening more files (12 maximum).", true)
+		return true
+	}
+	for _, file := range files {
+		if err := e.openFileReference(file); err != nil {
+			e.setMessage(err.Error(), true)
+			break
+		}
+	}
+	return true
+}

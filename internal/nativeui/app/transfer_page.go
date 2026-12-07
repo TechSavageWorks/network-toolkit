@@ -43,6 +43,7 @@ type transferPage struct {
 	resetB  *ui.Button
 	slot    *ui.Box
 	clients map[string]*rbClient
+	clip    *rbClip
 	views   map[string]*rbView
 	servers map[string]ui.Widget
 
