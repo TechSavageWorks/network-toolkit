@@ -202,7 +202,7 @@ func (p *settingsPanel) behavior() *ui.Box {
 		cb("Implicit CR in every LF", "lfImpliesCr", bh.LfImpliesCr),
 		cb("Implicit LF in every CR", "crImpliesLf", bh.CrImpliesLf),
 		hint("Turn these on only for devices whose lines overlap or step down the screen."),
-		cb("After a session ends, press R to reconnect", "reconnectKeys", bh.ReconnectKeys),
+		cb("After a session ends, press R to reconnect or S to save", "reconnectKeys", bh.ReconnectKeys),
 		ui.Text("Session confirmations", 12, ui.WeightBold, ui.ToneText),
 		confirm("Confirm before closing an active terminal", "terminalConfirmClose"),
 		confirm("Confirm before Reconnect all", "terminalConfirmReconnectAll"),

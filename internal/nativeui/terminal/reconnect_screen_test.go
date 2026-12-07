@@ -154,3 +154,75 @@ func TestDisconnectShowsStartScreenAndReconnectsOriginalSession(t *testing.T) {
 		})
 	}
 }
+
+func TestDisconnectedSaveSessionShortcutOpensReviewOnly(t *testing.T) {
+	w, u := testWorkspace(t)
+	u.Shortcut = w.shell.Shortcut
+	u.Resize(ui.Size{W: 1280, H: 800})
+	var oldBehavior map[string]any
+	w.store().Get("terminalBehavior", &oldBehavior)
+	t.Cleanup(func() { _ = w.store().Set("terminalBehavior", oldBehavior) })
+	info := SessionInfo{ID: "fixture-save", Type: "ssh", Host: "192.0.2.15", Port: 22, State: "connected", Cols: 80, Rows: 24,
+		Label: "Fixture switch", ManualName: "Fixture switch", NameExplicit: true, LabelSource: "manual"}
+	w.apply(&Batch{Sessions: []SessionInfo{info}})
+	s := w.current()
+	key := func(mods ui.Mods) { u.Dispatch(&ui.Event{Kind: ui.KeyDown, Key: ui.Key('S'), Mods: mods}) }
+	u.SetFocus(s.view)
+	key(0)
+	if len(u.Overlays()) != 0 {
+		t.Fatal("S cannot open Save session while the console is connected")
+	}
+	info.State = "closed"
+	w.apply(&Batch{Sessions: []SessionInfo{info}})
+	u.Layout()
+	before := len(w.profiles())
+	key(ui.ModCtrl)
+	if len(u.Overlays()) != 0 {
+		t.Fatal("Ctrl+S opened the disconnected save review")
+	}
+	u.SetFocus(w.layoutSel)
+	key(0)
+	if len(u.Overlays()) != 0 {
+		t.Fatal("S in an unrelated control opened the disconnected save review")
+	}
+	u.SetFocus(nil)
+	s.restoring = true
+	key(0)
+	if len(u.Overlays()) != 0 {
+		t.Fatal("S opened review while the session was moving windows")
+	}
+	s.restoring = false
+	if err := w.store().Set("terminalBehavior", map[string]bool{"reconnectKeys": false}); err != nil {
+		t.Fatal(err)
+	}
+	key(0)
+	if len(u.Overlays()) != 0 {
+		t.Fatal("S ignored the disabled shortcut preference")
+	}
+	if err := w.store().Set("terminalBehavior", map[string]bool{"reconnectKeys": true}); err != nil {
+		t.Fatal(err)
+	}
+	key(0)
+	overs := u.Overlays()
+	if len(overs) != 1 || !overs[0].Modal || len(w.profiles()) != before || s.reconnectBusy || s.info.State != "closed" {
+		t.Fatal("S must open only the Save session review")
+	}
+	d, ok := overs[0].Widget.(*ui.Dialog)
+	if !ok || d.Title != "Save session" {
+		t.Fatalf("wrong review: %T", overs[0].Widget)
+	}
+	field, ok := u.Focus().(*ui.TextField)
+	if !ok || field.Value != "Fixture switch" {
+		t.Fatalf("session name was not focused/preserved: %T", u.Focus())
+	}
+	for _, button := range d.Foot {
+		b, ok := button.(*ui.Button)
+		if ok && b.Text == "Cancel" {
+			b.OnClick()
+			break
+		}
+	}
+	if len(u.Overlays()) != 0 || len(w.profiles()) != before || s.reconnectBusy || s.info.State != "closed" {
+		t.Fatal("Cancel changed the saved profiles or connection")
+	}
+}
