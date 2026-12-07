@@ -73,9 +73,19 @@ func (a *application) interfaceRestartHasDetachedViews() bool {
 	return false
 }
 
-func (a *application) startInterfaceRestart(mode string) error {
+func (a *application) checkInterfaceRestartHost() error {
 	if !adminRestartSupported() {
 		return errors.New("Switching interfaces is available on Windows only.")
+	}
+	if a.windowMode != "main" || a.headless {
+		return errors.New("Switch interfaces from Network Toolkit’s main window.")
+	}
+	return nil
+}
+
+func (a *application) startInterfaceRestart(mode string) error {
+	if err := a.checkInterfaceRestartHost(); err != nil {
+		return err
 	}
 	return a.stageInterfaceRestart(mode, func() error { return a.startReopen(a.launchInterfaceRestart) })
 }

@@ -125,7 +125,7 @@ type Shell struct {
 	// OnWindowFocus runs when the native host regains keyboard focus.
 	OnWindowFocus func()
 	// OnInterfaceRestart closes the main window after its restart preflight.
-	OnInterfaceRestart func(mode string)
+	OnInterfaceRestart func(mode string, closeActivities bool)
 	// OnInterfaceSwitch opens the existing restart confirmation from the footer.
 	OnInterfaceSwitch func()
 	// InstallBlockers name work that must be closed before an update installs

@@ -539,7 +539,7 @@ html,body{height:auto!important;min-height:0!important;overflow:visible!importan
   <aside class="sidebar" id="sidebar" aria-label="Primary navigation">
     <div class="brand"><div class="brand-mark"><img src="../assets/Network_Toolkit_Icon.svg" width="36" height="36" alt="" draggable="false"></div><div><div class="brand-name">Network Toolkit</div><div class="brand-sub">Diagnostics workbench</div><span class="app-system-name" id="hostTop" tabindex="0">Local diagnostics</span></div></div>
     <div class="nav-scroll" id="navigation"></div>
-    <div class="sidebar-foot"><div class="engine-label" id="engineLabel"><span class="dot warn pulse"></span><span>Connecting to app</span></div><div class="engine-sub" id="engineSub">Desktop edition · v1.21.151</div><div class="app-utility-actions"><button type="button" class="btn small ghost" id="uxCommandLauncher" title="Search tools and commands (Ctrl+Shift+P)" aria-keyshortcuts="Control+Shift+P" aria-label="Search tools and commands" aria-haspopup="dialog">Search</button><button class="iconbtn" id="themeButton" data-action="theme" aria-label="Switch color theme" title="Switch color theme"></button><button class="iconbtn" id="settingsButton" data-action="settings" aria-label="App settings" title="App settings"></button><button type="button" class="iconbtn hidden" id="interfaceModeButton" data-icon="arrowSwap" aria-label="Switch to Native interface" aria-haspopup="dialog" title="Switch to Native interface" hidden></button><button type="button" class="iconbtn" id="uxHelpLauncher" title="Keyboard shortcuts and help (F1)" aria-keyshortcuts="F1" aria-label="Keyboard shortcuts and help">?</button><span class="pill" id="runningCount" hidden>0 running</span></div></div>
+    <div class="sidebar-foot"><div class="engine-label" id="engineLabel"><span class="dot warn pulse"></span><span>Connecting to app</span></div><div class="engine-sub" id="engineSub">Desktop edition · v1.21.152</div><div class="app-utility-actions"><button type="button" class="btn small ghost" id="uxCommandLauncher" title="Search tools and commands (Ctrl+Shift+P)" aria-keyshortcuts="Control+Shift+P" aria-label="Search tools and commands" aria-haspopup="dialog">Search</button><button class="iconbtn" id="themeButton" data-action="theme" aria-label="Switch color theme" title="Switch color theme"></button><button class="iconbtn" id="settingsButton" data-action="settings" aria-label="App settings" title="App settings"></button><button type="button" class="iconbtn hidden" id="interfaceModeButton" data-icon="arrowSwap" aria-label="Switch to Native interface" aria-haspopup="dialog" title="Switch to Native interface" hidden></button><button type="button" class="iconbtn" id="uxHelpLauncher" title="Keyboard shortcuts and help (F1)" aria-keyshortcuts="F1" aria-label="Keyboard shortcuts and help">?</button><span class="pill" id="runningCount" hidden>0 running</span></div></div>
   </aside>
   <main class="main">
     <span id="crumb" hidden>Overview</span>
@@ -558,7 +558,7 @@ html,body{height:auto!important;min-height:0!important;overflow:visible!importan
       </div>
       <div id="terminalWorkspace" class="hidden" role="region" aria-label="Terminal connections and output" tabindex="0"></div>
       </div>
-      <div class="app-foot"><span class="app-version">Network Toolkit 1.21.151 · Local network diagnostics</span><span id="footerStatus">No diagnostic has run.</span><span id="appNavigationFooterSlot"></span></div>
+      <div class="app-foot"><span class="app-version">Network Toolkit 1.21.152 · Local network diagnostics</span><span id="footerStatus">No diagnostic has run.</span><span id="appNavigationFooterSlot"></span></div>
     </div>
   </main>
 </div>
@@ -680,7 +680,7 @@ html,body{height:auto!important;min-height:0!important;overflow:visible!importan
 'use strict';
 const SESSION=/^[a-f0-9]{64}$/.test(window.__networkToolkitNativeSession||'')?window.__networkToolkitNativeSession:'__SESSION_TOKEN__';
 const OFFLINE=location.protocol==='file:' || !/^https?:$/.test(location.protocol) || SESSION==='__SESSION_'+'TOKEN__';
-const VERSION='1.21.151';
+const VERSION='1.21.152';
 const WINDOW_MODE='__WINDOW_MODE__';
 const TERMINAL_VIEW=(()=>{try{return JSON.parse('__TERMINAL_VIEW__')}catch{return null}})();
 const EDITOR_VIEW=(()=>{try{return JSON.parse('__EDITOR_VIEW__')}catch{return null}})();
@@ -779,12 +779,12 @@ function saveProblem(message,permanent=false){if(!message&&!saveProblemShown)ret
 function saveSucceeded(){saveRetry=0;savePermanent=false;clearTimeout(saveRetryTimer);saveRetryTimer=null;saveProblem('');}
 function saveFailed(error){const message=error?.message||String(error);savePermanent=savePermanentFailure(error);if(savePermanent){clearTimeout(saveRetryTimer);saveRetryTimer=null;saveProblem(message,true);}else retrySave(message);}
 function retrySave(message){if(shutDown||storageDeleting){saveProblem('');return;}saveProblem(message);if(saveRetryTimer!==null)return;const wait=Math.min(30000,1000*2**Math.min(saveRetry,5));saveRetry++;saveRetryTimer=setTimeout(async()=>{saveRetryTimer=null;if(shutDown||storageDeleting){saveProblem('');return;}const saved=await flushState();if(!saved&&!savePermanent&&saveRetryTimer===null){saveRetry=0;retrySave(lastStorageError||message);}},wait);}
-function closeApp(interfaceMode=""){
+function closeApp(interfaceMode="",closeActivities=false){
 clearWifiSecret(false);
 if(DETACHED_TERMINAL)return returnDetachedTerminal();
 if(EDITOR_WINDOW)return window.NetworkToolkitEditorWindows.beforeClose();
 if(closeRequest)return closeRequest;if(shutDown)return Promise.resolve(true);
-closeRequest=(async()=>{let prepared=false;try{if(!await window.NetworkToolkitEditorWindows.prepareMainClose())return false;prepared=true;if(!await saveBeforeClose(!!interfaceMode))return false;clearTimeout(saveTimer);saveTimer=null;if(OFFLINE)return false;const response=await api('/shutdown'+(interfaceMode?'?interface='+encodeURIComponent(interfaceMode):''),'POST');window.NetworkToolkitEditorWindows.commitMainClose();shutDown=true;online=false;clearTimeout(nextPoll);closeModal();updateEngine();$('#offlineBanner').innerHTML='<div class="notice info offline-banner">'+icon('power')+'<span>'+(response.detached?'This workspace has closed. Detached terminal sessions and editor windows remain live and can reopen it when returned.':'The app has stopped. You can close this window. Reopen the executable to start a new session.')+'</span></div>';toast(response.detached?'Workspace closed. Detached sessions remain live.':'App stopped.');return true}catch(err){toast(err.message,'error');return false}finally{if(!shutDown){if(prepared)await window.NetworkToolkitEditorWindows.cancelMainClose();closeRequest=null}}})();
+closeRequest=(async()=>{let prepared=false;try{if(!await window.NetworkToolkitEditorWindows.prepareMainClose())return false;prepared=true;if(!await saveBeforeClose(!!interfaceMode))return false;clearTimeout(saveTimer);saveTimer=null;if(OFFLINE)return false;const response=await api('/shutdown'+(interfaceMode?'?interface='+encodeURIComponent(interfaceMode):''),'POST',closeActivities?{closeActivities:true}:undefined);window.NetworkToolkitEditorWindows.commitMainClose();shutDown=true;online=false;clearTimeout(nextPoll);closeModal();updateEngine();$('#offlineBanner').innerHTML='<div class="notice info offline-banner">'+icon('power')+'<span>'+(response.detached?'This workspace has closed. Detached terminal sessions and editor windows remain live and can reopen it when returned.':'The app has stopped. You can close this window. Reopen the executable to start a new session.')+'</span></div>';toast(response.detached?'Workspace closed. Detached sessions remain live.':'App stopped.');return true}catch(err){toast(err.message,'error');return false}finally{if(!shutDown){if(prepared)await window.NetworkToolkitEditorWindows.cancelMainClose();closeRequest=null}}})();
 return closeRequest;
 }
 // Before the app stops, the user's last changes are saved. A save that is refused is tried again for about two seconds (the host window waits five for the page; the closing save asks the engine not to wait long for another app either); if it still fails the app does not stop silently: the user chooses to try again, to close anyway or to keep the app open. A save that can never succeed is tried once and asked about once per session. Nothing is asked when there is nothing that could be saved (settings never loaded, engine not connected). The prompts about unsaved documents come first and are not changed by this.
@@ -820,8 +820,8 @@ async function switchInterface(mode){
  if(mode!=='native'||!canSwitchInterface()||interfaceRestartBusy||OFFLINE||!online||shutDown)return false;
  interfaceRestartBusy=true;
  try{
-  const confirm=await window.NetworkToolkitDialogs.confirm({title:'Switch to Native?',acceptLabel:'Restart in Native',message:'Network Toolkit will restart in Native. Stop active work and export any results you want to keep before restarting.'});
-  return confirm?await closeApp(mode):false;
+  const choice=await window.NetworkToolkitDialogs.form({title:'Switch to Native?',acceptLabel:'Restart in Native',message:'Network Toolkit will restart in Native. Export any results or terminal output you want to keep.',body:'<label class="check"><input type="checkbox" name="closeActivities"> Close connections and stop safe diagnostic tools for me</label><p class="help-line">In-flight transfers, configuration changes, and unsaved work are still protected.</p>',read:form=>({closeActivities:form.elements.closeActivities.checked})});
+  return choice?await closeApp(mode,choice.closeActivities):false;
  }finally{interfaceRestartBusy=false;}
 }
 $('#interfaceModeButton').addEventListener('click',()=>void switchInterface('native'));

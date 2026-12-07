@@ -390,7 +390,7 @@ func (u *updater) installBlock() string {
 	return ""
 }
 
-func (u *updater) install(version string, done func()) {
+func (u *updater) install(version string, closeActivities bool, done func()) {
 	d := u.data
 	finish := func() {
 		u.busy = false
@@ -431,7 +431,7 @@ func (u *updater) install(version string, done func()) {
 			return
 		}
 		u.prepareInstall(func() {
-			u.installChecked(version, fail, finish)
+			u.installChecked(version, closeActivities, fail, finish)
 		})
 	})
 }
@@ -460,7 +460,7 @@ func (u *updater) installReview() (lost []string, kept int) {
 	return lost, kept
 }
 
-func (u *updater) installChecked(version string, fail func(string), finish func()) {
+func (u *updater) installChecked(version string, closeActivities bool, fail func(string), finish func()) {
 	if r := u.installBlock(); r != "" {
 		fail(r)
 		return
@@ -479,7 +479,7 @@ func (u *updater) installChecked(version string, fail func(string), finish func(
 			fail("The staged update changed. Refresh update status and try again.")
 			return
 		}
-		if len(cur.Busy) > 0 {
+		if len(cur.Busy) > 0 && !closeActivities {
 			fail("Finish or stop active operations first: " + strings.Join(cur.Busy, ", "))
 			return
 		}
@@ -491,7 +491,11 @@ func (u *updater) installChecked(version string, fail func(string), finish func(
 			return
 		}
 		app.Go(u.e.shell, func() (*updateStatus, error) {
-			return u.call("POST", "/api/updates/install", map[string]any{"confirm": true, "version": version}, 30*time.Second)
+			request := map[string]any{"confirm": true, "version": version}
+			if closeActivities {
+				request["closeActivities"] = true
+			}
+			return u.call("POST", "/api/updates/install", request, 30*time.Second)
 		}, func(res *updateStatus, err error) {
 			if err == nil && !res.Restarting {
 				err = fmt.Errorf("The app did not confirm a restart. Refresh status before trying again.")
@@ -1306,10 +1310,11 @@ func (u *updater) confirmInstall(version string) {
 	}
 	errL := &ui.Label{Size: 12, Tone: ui.ToneMuted, Wrap: true}
 	progress := stack(0)
+	closeWork := ui.NewCheckbox("Close connections and stop safe diagnostic tools for me", false, nil)
 	var confirm *ui.Button
 	confirm = ui.NewButton("Install and restart", "", ui.BtnPrimary, func() {
 		confirm.Disabled = true
-		u.install(version, func() {
+		u.install(version, closeWork.Checked, func() {
 			errL.Text = orText(u.err, u.message)
 			confirm.Disabled = u.data != nil && u.data.Installing
 		})
@@ -1317,7 +1322,7 @@ func (u *updater) confirmInstall(version string) {
 	})
 	body := stack(0, u.releaseNotesCard(version),
 		&ui.Label{Text: "Replace the current app with version " + version + " and restart?", Size: 13, Tone: ui.ToneText, Wrap: true},
-		u.openWorkNote(), progress, errL)
+		u.openWorkNote(), closeWork, helpLine("Export results and terminal output you want to keep. In-flight transfers and unsaved work are still protected."), progress, errL)
 	var dlg *ui.Dialog
 	dlg = ui.NewDialog("Install Network Toolkit "+version, body, ui.NewButton("Cancel", "", ui.BtnGhost, func() { dlg.Close() }), confirm)
 	dlg.Wide = true
