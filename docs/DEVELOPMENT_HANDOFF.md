@@ -1,3 +1,13 @@
+# Unreleased integration - Classic editor CSS invalidation guard (PR #178)
+
+Resumed the original PR on current main (cb0e6e3f). The obsolete graph-run-details styles were still present even though the control is no longer rendered. Removing them prevents their bare div selector after :has() from broadening Chromium's style invalidation work during editor input.
+
+The stylesheet guard and a traced 24-line comparison-editor fill detect the regression. The current main branch's trusted clipboard paste for larger comparison fixtures, exact-text checks, selection checks and peer-document checks are retained. The browser fixture has a focused --restyle-only mode so this performance guard can be checked without replaying unrelated layout cases.
+
+The pre-integration checkpoint used release metadata 1.21.134. The two Node stylesheet tests pass, and the same guard fails against current main on all three obsolete selectors. The focused browser trace passes on Chrome Headless Shell 151.0.7922.34 (24 lines, 132 updates, median 0 and maximum 2 restyled elements, no page or asset errors). Current main gives the same restyle counts with this browser, so this integration does not claim a newly measured speedup; the historical PR's timing measurements are not a fresh result. No owner files or network devices are used.
+
+---
+
 # 1.21.136 Beta 1 - Universal terminal highlighting
 
 PR 320 integrates the reviewed native and Classic highlighting changes with the 1.21.135 window placement release and PR 129. Synthetic regression coverage includes 17 configuration variants, quoted values, custom colors and remote ANSI output. Hosted release checks apply to the final integration commit.
