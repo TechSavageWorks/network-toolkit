@@ -66,6 +66,15 @@ async function shoot(browser, spec, theme) {
     }
     await page.waitForTimeout(900);
   }
+  if (process.env.GITHUB_ACTIONS && theme === 'dark' && ['page-overview', 'page-reports', 'page-sftp-server'].includes(spec.name)) {
+    const rows = await page.evaluate(() => Array.from(document.querySelectorAll('#pageContent *,#toolConfiguration *,#pageContent,#toolConfiguration')).flatMap(e => {
+      if (!(e instanceof HTMLElement)) return [];
+      const rect = e.getBoundingClientRect(), style = getComputedStyle(e);
+      if (!rect.width || !rect.height || rect.top >= 830 || rect.bottom <= 0) return [];
+      return [[e.tagName, e.id || e.className, [rect.x,rect.y,rect.width,rect.height].map(Math.round),style.padding,style.rowGap,e.childElementCount===0?e.textContent.trim().slice(0,30):'']];
+    }));
+    console.log('Classic layout ' + spec.name + ' ' + JSON.stringify(rows));
+  }
   await page.screenshot({path: path.join(out, spec.name + '-' + theme + '.png')});
   await context.close();
 }
