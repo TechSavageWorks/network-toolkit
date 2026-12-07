@@ -17,11 +17,14 @@ async function execute(c){
  if(c.action==='verify-cue-phase'){
   const phase=c.destination,want=phase.startsWith('held-');
   await wait(()=>Boolean(document.querySelector('.terminal-tab-drag-indicator'))===want,'cue visibility at '+phase);
-  const selected=!!document.querySelector('[data-rb-item="'+CSS.escape(activeCuePath)+'"]')?.classList.contains('selected');
   // Classic's existing focused file-pane Escape handler clears selection.
   // Require selection while held and on release; record the actual cancel
   // reference instead of imposing Native's retained-selection behavior on it.
-  if(selected!==(phase!=='escaped'&&phase!=='cancelled'))throw Error('Unexpected source selection at '+phase+': '+selected);
+  // Win32 mouse_event queues input asynchronously. A hidden cue at press
+  // does not prove that WebView2 has handled mouse-down yet. Wait for the
+  // expected selection using the same bounded observer as cue visibility.
+  const wantSelected=phase!=='escaped'&&phase!=='cancelled';
+  await wait(()=>!!document.querySelector('[data-rb-item="'+CSS.escape(activeCuePath)+'"]')?.classList.contains('selected')===wantSelected,'source selection at '+phase);
   if(phase==='released'){await wait(()=>[...ed().documents.values()].some(d=>d.path===activeCuePath&&!d.loading&&d.content==='SYNTHETIC DIRECT121 FILE\n'),'released file opened exactly');return execute({action:'verify-dirty'});}
   if([...ed().documents.values()].some(d=>d.path===activeCuePath))throw Error('Held/cancelled drag opened source at '+phase);
   return execute({action:'verify-dirty'});
