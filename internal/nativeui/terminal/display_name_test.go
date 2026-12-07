@@ -1,6 +1,7 @@
 package terminal
 
 import (
+	"encoding/json"
 	"testing"
 
 	ui "networktoolkit/internal/nativeui"
@@ -84,5 +85,147 @@ func TestNativeDisplayNameReadsStablePromptAndKeepsManualName(t *testing.T) {
 	h.Fire()
 	if name, _ := w.sessionLabels(s); name != "SW-TEST-01" {
 		t.Fatalf("a hidden prompt displaced the known name: %q", name)
+	}
+}
+
+func TestNativeDisplayNamesAcrossProfilesAndSnapshots(t *testing.T) {
+	w := NewWorkspace(app.NewShell(nil, "0.0.0"))
+	info := SessionInfo{ID: "a", Type: "ssh", Host: "192.0.2.28", Port: 22, Username: "netops", LabelSource: "default", State: "connected"}
+	s := w.upsert(info)
+	nameIs := func(want string) {
+		t.Helper()
+		name, sub := w.sessionLabels(s)
+		if name != want || (name != info.Host && sub != info.Host) {
+			t.Fatalf("label = %q / %q, want %q", name, sub, want)
+		}
+	}
+	set := func(key, raw string) {
+		t.Helper()
+		if err := w.store().Set(key, json.RawMessage(raw)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	nameIs(info.Host)
+	s.promptDisplayName = "LEARNED-1"
+	set("terminalRecent", `[{"id":"r","type":"ssh","host":"192.0.2.28","port":22,"username":"netops","name":"Rack recent","nameExplicit":true}]`)
+	nameIs("Rack recent")
+	set("terminalProfiles", `[{"id":"p","type":"ssh","host":"192.0.2.28","port":22,"username":"netops","name":"Rack saved","nameExplicit":true}]`)
+	nameIs("Rack saved")
+	info.ProfileID = "p"
+	w.upsert(info)
+	set("terminalProfiles", `[{"id":"p","type":"ssh","host":"192.0.2.28","port":22,"username":"netops","name":"192.0.2.28","nameExplicit":false}]`)
+	nameIs("LEARNED-1")
+	info.State = "disconnected"
+	w.upsert(info)
+	info.State = "connected"
+	w.upsert(info)
+	nameIs("LEARNED-1")
+
+	// Reuse the validated promptName field shared with Classic.
+	snap, err := w.capture(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wire struct {
+		PromptName string `json:"promptName"`
+	}
+	b, err := json.Marshal(snap)
+	if err != nil || json.Unmarshal(b, &wire) != nil || wire.PromptName != "LEARNED-1" {
+		t.Fatalf("missing wire name: %q", wire.PromptName)
+	}
+	var view app.ViewInfo
+	w.dv.view = &view
+	s.promptDisplayName = ""
+	if err := w.restore(s, snap); err != nil {
+		t.Fatal(err)
+	}
+	nameIs("LEARNED-1")
+	s.promptDisplayName = "IN-DETACHED-2"
+	w.saveDisplayName(s)
+	if w.rememberedDisplay(info) == "IN-DETACHED-2" {
+		t.Fatal("detached window wrote shared cache")
+	}
+	snap, err = w.capture(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.dv.view = nil
+	s.promptDisplayName = "LEARNED-1"
+	if err := w.restore(s, snap); err != nil {
+		t.Fatal(err)
+	}
+	w.saveDisplayName(s)
+	nameIs("IN-DETACHED-2")
+	if got := w.rememberedDisplay(info); got != "IN-DETACHED-2" {
+		t.Fatalf("returned label was not saved: %q", got)
+	}
+	snap.PromptName = "bad\nname"
+	if err := w.restore(s, snap); err != nil {
+		t.Fatal(err)
+	}
+	nameIs("IN-DETACHED-2")
+}
+
+type labelPaint struct {
+	nullCanvas
+	text map[string]struct{ x, y, size float64 }
+}
+
+func (c *labelPaint) Text(f ui.Font, _ ui.Color, x, y float64, value string) {
+	c.text[value] = struct{ x, y, size float64 }{x, y, f.Size}
+}
+
+func TestNativePaintsClassicTerminalLabels(t *testing.T) {
+	nativeuitest.LoadIcons(t)
+	// Same four identities and cursor lines as terminal-prompt-labels127.browser.cjs.
+	for _, theme := range []ui.Theme{ui.Dark, ui.Light} {
+		h := nativeuitest.NewHost()
+		h.Timers = true
+		w := NewWorkspace(app.NewShell(nil, "0.0.0"))
+		u := ui.NewUI(theme, h, w)
+		size := ui.Size{W: 1440, H: 950}
+		u.Resize(size)
+		infos := []SessionInfo{
+			{ID: "one", Type: "ssh", Host: "192.0.2.5", Port: 22, Username: "operator", State: "connected", ProfileID: "profile-one"},
+			{ID: "two", Type: "ssh", Host: "192.0.2.6", Port: 22, Username: "operator", State: "connected"},
+			{ID: "three", Type: "ssh", Host: "192.0.2.7", Port: 22, Username: "operator", State: "connected"},
+			{ID: "four", Type: "ssh", Host: "192.0.2.8", Port: 22, Username: "operator", State: "connected"},
+		}
+		if err := w.store().Set("terminalProfiles", json.RawMessage(`[{"id":"profile-one","type":"ssh","host":"192.0.2.5","port":22,"username":"operator","name":"Custom West"}]`)); err != nil {
+			t.Fatal(err)
+		}
+		lines := []string{"Ordinary synthetic output\r\n\x1b[32mEDGE-SW01(config-if)#\x1b[0m ", "7300# ", "\x1b[32moperator@LAB-PRINTER:~$\x1b[0m ", "Unrecognized ordinary output\r\n"}
+		batch := Batch{Sessions: infos}
+		for i, info := range infos {
+			batch.Events = append(batch.Events, Event{Seq: uint64(i + 1), SessionID: info.ID, Type: "output", Data: []byte(lines[i])})
+		}
+		w.apply(&batch)
+		h.Fire()
+		for _, mode := range []string{"single", "columns", "detached"} {
+			if mode == "columns" {
+				w.setLayout(Layout{Kind: mode, ColumnRatio: .5, RowRatio: .5})
+			}
+			if mode == "detached" {
+				w.dv.view = &app.ViewInfo{}
+				w.dv.workspace = true
+				w.applyViewMode()
+			}
+			u.Layout()
+			c := &labelPaint{text: make(map[string]struct{ x, y, size float64 })}
+			w.tabs.Paint(w.x, c)
+			for i, name := range []string{"Custom West", "7300", "LAB-PRINTER", "192.0.2.8"} {
+				label, ok := c.text[name]
+				if !ok {
+					t.Fatalf("%s %s: tab did not paint %q: %v", theme.Name, mode, name, c.text)
+				}
+				if name != infos[i].Host {
+					addr, ok := c.text[infos[i].Host]
+					if !ok || addr.x != label.x || addr.y <= label.y || addr.size >= label.size {
+						t.Fatalf("%s %s: address placement %v under %v", theme.Name, mode, addr, label)
+					}
+				}
+			}
+			nativeuitest.Render(t, u, size, "terminal-prompt-labels-"+mode+"-"+theme.Name)
+		}
 	}
 }

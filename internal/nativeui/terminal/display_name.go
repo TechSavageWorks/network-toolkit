@@ -1,6 +1,9 @@
 package terminal
 
 import (
+	"bytes"
+	"encoding/json"
+	"unicode/utf8"
 	"regexp"
 	"strconv"
 	"strings"
@@ -234,52 +237,142 @@ func (w *Workspace) observeDisplayPrompt(s *session) {
 			return
 		}
 		s.promptDisplayName = name
-		if !w.detached() {
-			var cache []promptDisplayEntry
-			w.store().Get("terminalPromptNames", &cache)
-			cache = normalizedPromptDisplays(append([]promptDisplayEntry{promptDisplay(s.info, name)}, cache...))
-			if err := w.store().Set("terminalPromptNames", cache); err != nil {
-				// The label still belongs to this live tab even if it cannot be saved.
-				w.shell.Toast("The device name could not be saved.", "error")
-			}
-		}
+		s.outRev++ // Include a newly learned name in the next detached checkpoint.
+		w.saveDisplayName(s)
 		w.sync()
 	})
 }
 
-func (w *Workspace) sessionLabels(s *session) (string, string) {
-	name, sub := tabLabels(s.info)
-	if s.promptDisplayName == "" {
-		return name, sub
+// The home window owns the settings write. A detached window carries the name
+// in the existing terminal snapshot until home successfully accepts ownership.
+func (w *Workspace) saveDisplayName(s *session) {
+	name := validDisplayHost(s.promptDisplayName)
+	if w.detached() || name == "" || w.rememberedDisplay(s.info) == name {
+		return
 	}
-	_, supported := promptDisplay(s.info, "").key()
-	if !supported {
-		return name, sub
+	var cache []promptDisplayEntry
+	w.store().Get("terminalPromptNames", &cache)
+	entry := promptDisplay(s.info, name)
+	if _, ok := entry.key(); !ok {
+		return
 	}
-	info := s.info
-	if info.ManualName != "" || info.NameExplicit || info.LabelSource == "manual" {
-		return name, sub
+	cache = normalizedPromptDisplays(append([]promptDisplayEntry{entry}, cache...))
+	if err := w.store().Set("terminalPromptNames", cache); err != nil {
+		w.shell.Toast("The device name could not be saved.", "error")
+	}
+}
+
+// Decode only the display fields, and only when Saved or Recent actually changes.
+// Tab layout may request these labels several times during a single paint.
+type displayProfile struct {
+	ID string
+	Name string
+	NameExplicit *bool
+	LabelSource string
+	Type, Host, Username, SerialPort string
+	Port int
+}
+
+func (p displayProfile) info() SessionInfo {
+	return SessionInfo{Type: p.Type, Host: p.Host, Port: p.Port, Username: p.Username, SerialPort: p.SerialPort}
+}
+
+type displayProfileList struct {
+	raw json.RawMessage
+	items []displayProfile
+}
+
+func (l *displayProfileList) read(raw json.RawMessage) []displayProfile {
+	if !bytes.Equal(raw, l.raw) {
+		l.raw = raw
+		l.items = nil
+		_ = json.Unmarshal(raw, &l.items)
+	}
+	return l.items
+}
+
+func manualDisplayName(value string, explicit *bool, source string, info SessionInfo) string {
+	name := strings.TrimSpace(value)
+	if name == "" || utf8.RuneCountInString(name) > 100 || strings.IndexFunc(value, unicode.IsControl) >= 0 {
+		return ""
+	}
+	if (explicit != nil && *explicit) || source == "manual" {
+		return name
+	}
+	if explicit != nil || source == "default" {
+		return ""
 	}
 	endpoint := info.Host
 	if info.Type == "serial" {
 		endpoint = info.SerialPort
 	}
-	port := promptDisplay(info, "").Port
 	address := endpoint
 	if strings.Contains(address, ":") {
 		address = "[" + address + "]"
 	}
-	defaults := []string{"", endpoint, address, address + ":" + strconv.Itoa(port), endpoint + ":" + strconv.Itoa(port),
-		info.Type + " " + address + ":" + strconv.Itoa(port), "Serial " + endpoint, ProtocolLabel(info.Type), "Terminal"}
-	generated := info.LabelSource == "default"
-	for _, d := range defaults {
-		generated = generated || strings.EqualFold(strings.TrimSpace(info.Label), d)
+	port := strconv.Itoa(promptDisplay(info, "").Port)
+	for _, fallback := range []string{endpoint, address, address + ":" + port, endpoint + ":" + port, info.Type + " " + address + ":" + port, "Serial " + endpoint, ProtocolLabel(info.Type), "Terminal"} {
+		if strings.EqualFold(name, fallback) {
+			return ""
+		}
 	}
-	if !generated {
-		return name, sub
+	return name
+}
+
+func (w *Workspace) sessionLabels(s *session) (string, string) {
+	info := s.info
+	key, ok := promptDisplay(info, "").key()
+	if !ok {
+		return tabLabels(info)
 	}
-	if s.promptDisplayName == endpoint {
-		endpoint = ""
+	profiles := w.displayProfiles.read(w.store().Raw("terminalProfiles"))
+	var profile *displayProfile
+	for i := range profiles {
+		p := &profiles[i]
+		if info.ProfileID != "" {
+			if p.ID == info.ProfileID {
+				profile = p
+				break
+			}
+		} else if k, valid := promptDisplay(p.info(), "").key(); valid && k == key {
+			if profile != nil {
+				profile = nil // Multiple profiles share this connection.
+				break
+			}
+			profile = p
+		}
 	}
-	return s.promptDisplayName, endpoint
+	name := ""
+	if profile != nil {
+		name = manualDisplayName(profile.Name, profile.NameExplicit, profile.LabelSource, profile.info())
+	} else if info.ProfileID == "" || w.detached() || info.LabelSource == "manual" {
+		label := info.ManualName
+		if label == "" {
+			label = info.Label
+		}
+		var explicit *bool
+		if info.NameExplicit || info.LabelSource != "" {
+			explicit = &info.NameExplicit
+		}
+		name = manualDisplayName(label, explicit, info.LabelSource, info)
+	}
+	if name == "" && profile == nil && info.ProfileID == "" {
+		for _, p := range w.displayRecent.read(w.store().Raw("terminalRecent")) {
+			if k, valid := promptDisplay(p.info(), "").key(); valid && k == key {
+				name = manualDisplayName(p.Name, p.NameExplicit, p.LabelSource, p.info())
+				break
+			}
+		}
+	}
+	address := info.Host
+	if info.Type == "serial" {
+		address = info.SerialPort
+	}
+	if name == "" {
+		name = s.promptDisplayName
+	}
+	if name == "" || name == address {
+		return address, ""
+	}
+	return name, address
 }

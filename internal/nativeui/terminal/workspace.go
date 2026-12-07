@@ -52,6 +52,7 @@ type Workspace struct {
 	api      API
 	feed     *Feed
 	x        *ui.Ctx
+	displayProfiles, displayRecent displayProfileList
 	sessions map[string]*session
 	order    []string
 	active   string
