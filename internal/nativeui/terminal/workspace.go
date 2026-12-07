@@ -514,10 +514,12 @@ func (w *Workspace) upsert(info SessionInfo) *session {
 		s.view.OnResize = func(cols, rows int) { w.resized(id, cols, rows) }
 		s.view.OnKey = func(x *ui.Ctx, e *ui.Event) bool { return w.shortcut(x, e) }
 		s.view.OnContext = func(x *ui.Ctx, at ui.Point, shift bool) { w.rightClick(x, at, shift) }
+		s.view.CopyOnClick = w.interaction().CopyOnClick
+		s.view.OnCopyValue = func(text, label string) { w.copyConsoleValue(s.view, text, label) }
 		s.view.OnSelect = func(text string) {
 			w.syncConsole()
-			if w.interaction().CopyOnSelect && text != "" && w.x != nil && w.x.Host != nil {
-				w.x.Host.SetClipboardText(text)
+			if w.interaction().CopyOnSelect {
+				w.copyConsoleValue(s.view, text, "Selection")
 			}
 		}
 		s.view.OnZoom = func(step int) { w.zoom(step) }
@@ -828,9 +830,7 @@ func (w *Workspace) copySelection() {
 	if s == nil || w.x == nil || w.x.Host == nil {
 		return
 	}
-	if t := s.view.SelectionText(); t != "" {
-		w.x.Host.SetClipboardText(t)
-	}
+	w.copyConsoleValue(s.view, s.view.SelectionText(), "Selection")
 }
 
 func (w *Workspace) pasteClipboard() {
@@ -928,13 +928,44 @@ func (w *Workspace) rightClick(x *ui.Ctx, at ui.Point, shift bool) {
 		w.pasteClipboard()
 		return
 	}
+	line, col, ok := s.view.copyCell(at)
+	row := copySnapshot{}
+	value := copySnapshot{}
+	if ok {
+		row = s.view.copyLine(line)
+		value = s.view.copyToken(line, col, row)
+	}
+	copyFrom := func(snapshot copySnapshot) func() {
+		return func() {
+			if w.sessions[s.info.ID] != s || !s.view.copyStillCurrent(snapshot) {
+				w.toast("The terminal output changed. Choose the line or value again.")
+				return
+			}
+			w.copyConsoleValue(s.view, snapshot.text, snapshot.label)
+		}
+	}
 	ui.OpenMenu(x, ui.Rect{X: at.X, Y: at.Y}, []ui.MenuItem{
-		{Text: "Copy", Icon: "copy", Hint: "Ctrl+Shift+C", Disabled: !s.view.HasSelection(), Action: w.copySelection},
+		{Text: "Copy selection", Icon: "copy", Hint: "Ctrl+Shift+C", Disabled: !s.view.HasSelection(), Action: w.copySelection},
+		{Text: "Copy line", Icon: "copy", Disabled: row.text == "", Action: copyFrom(row)},
+		{Text: "Copy highlighted value", Icon: "copy", Disabled: value.text == "", Action: copyFrom(value)},
 		{Text: "Paste", Icon: "clipboard", Hint: "Ctrl+V", Disabled: s.info.State != "connected", Action: w.pasteClipboard},
 		{Divider: true},
+		{Text: "Scroll to top", Icon: "arrowUp", Action: s.view.ScrollToTop},
+		{Text: "Scroll to bottom", Icon: "arrowDown", Action: s.view.ScrollToBottom},
 		{Text: "Select all", Icon: "selectAll", Action: func() { s.view.SelectAll() }},
 		{Text: "Clear scrollback", Icon: "trash", Action: w.clearScrollback},
-	}, 200)
+	}, 224)
+}
+
+func (w *Workspace) copyConsoleValue(view *View, text, label string) {
+	if text == "" || w.x == nil || w.x.Host == nil {
+		return
+	}
+	if w.x.Host.SetClipboardText(text) {
+		view.showCopyFeedback(w.x, label)
+	} else {
+		w.toast("Copy is unavailable. Select the text and use Ctrl+Shift+C.")
+	}
 }
 
 func (w *Workspace) zoom(step int) {
@@ -1154,6 +1185,12 @@ func (w *Workspace) setInteraction(fn func(p *Interaction)) {
 		raw[k] = v
 	}
 	_ = w.store().Set("terminalInteraction", raw)
+	for _, s := range w.sessions {
+		s.view.CopyOnClick = p.CopyOnClick
+	}
+	if w.x != nil {
+		w.x.Invalidate()
+	}
 }
 
 // Behavior is terminalBehavior.
