@@ -258,7 +258,8 @@
     return response.json();
   }
   try {
-    await wait(() => globalThis.__networkToolkitStartupState === 1 && editor() && windows(), 'real app startup', 35000);
+    // The Go fixture injects the same bounded startup allowance as the host.
+    await wait(() => globalThis.__networkToolkitStartupState === 1 && editor() && windows(), 'real app startup', __NETWORK_TOOLKIT_EDITOR_STARTUP_LIMIT__);
     if (!location.pathname.startsWith('/editor-view/')) {
       const button = document.querySelector('#navigation [data-page="editor"]');
       if (!button) throw Error('Main editor navigation control absent');
