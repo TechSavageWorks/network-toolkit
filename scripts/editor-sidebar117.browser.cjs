@@ -120,8 +120,9 @@ async function compactSidebar(){
    assert(await sidebar.evaluate(el=>getComputedStyle(el.parentElement).position==='absolute' ||
      getComputedStyle(el.closest('.nt-editor-files-shell')).position==='absolute'));
    assert.equal(await page.locator('.nt-editor-files-resize').isVisible(),false);
-   const names=await page.locator('[data-ed-doc-uid]').allTextContents();
-   assert(names.some(name=>name.includes('first.cfg'))&&names.some(name=>name.includes('second.cfg')));
+   for(const filename of ['first.cfg','second.cfg']){
+    await sidebar.getByRole('option',{name:filename,exact:true}).waitFor({state:'visible'});
+   }
    await page.screenshot({path:path.join(out,'editor-compact-docs-'+theme+'.png')});
    const row=page.locator('[data-ed-doc-uid]').first();
    await row.focus();await page.keyboard.press('Enter');
