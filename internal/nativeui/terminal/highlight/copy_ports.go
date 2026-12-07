@@ -59,7 +59,7 @@ func CopyPorts(text string, previous func(int) string) []Hit {
 		return Hit{}, false
 	}
 	separator := false
-	for offset := 1; offset <= 24; offset++ {
+	for offset := 1; offset <= 96; offset++ {
 		row := previous(offset)
 		if len(row) > 512 || !isASCII(row) || strings.TrimSpace(row) == "" {
 			break

@@ -388,7 +388,7 @@
       }
       return null;
     };
-    for (let offset = 1; offset <= 24; offset++) {
+    for (let offset = 1; offset <= 96; offset++) {
       const row = previous(offset);
       if (!row?.trim() || row.length > 512 || /[^\x00-\x7f]/.test(row)) break;
       if (!/[0-9]/.test(row)) {

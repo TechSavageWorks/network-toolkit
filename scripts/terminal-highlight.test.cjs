@@ -428,3 +428,13 @@ test('vendor-neutral port copy uses clear columns or labels, never bare IDs', as
   for (const i of [0,1,4,5,7,10,11,12,13,14,15]) assert.deepEqual(Array.from(ports(i)),[],rows[i]);
  } finally { h.dispose(); }
 });
+
+test('port recognition retains the header at the end of a 48-port switch table', async () => {
+ const h = harness({underlines:true},{cols:96,rows:60});
+ try {
+  const rows = ['LocalPort | ChassisId','----------+---------------',
+   ...Array.from({length:48},(_,i)=>('A'+(i+1)).padEnd(12)+'001122-aabbcc')];
+  await h.write(rows.join('\r\n'));
+  assert.equal(h.controller.tokensAtRow(49).find(t => t.kind==='port-value')?.text,'A48');
+ } finally { h.dispose(); }
+});
