@@ -203,6 +203,8 @@ jobs:
           GOTOOLCHAIN: local
         run: |
           $env:NTK_NATIVE_TRANSFER_TEST_EXE = Join-Path $env:RUNNER_TEMP 'ntk-native-transfer-fixture.test.exe'
+          go test -mod=vendor ./internal/nativeui/app ./internal/nativeui/terminal -run 'TestSharedFile|TestTransferExplorerDrop|TestTransferDragBetweenPanes|TestTransferPaneDragsToExplorer|TestSFTPExplorerDrop' -count=1 -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           go test -mod=vendor -c -o $env:NTK_NATIVE_TRANSFER_TEST_EXE ./internal/nativeui/app
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           go test -mod=vendor ./cmd/network-toolkit -run '^TestExplorerToNativeSFTP$' -count=1 -timeout=2m -v

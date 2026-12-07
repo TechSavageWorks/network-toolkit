@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -91,6 +92,38 @@ func fakeTransferEngine(t *testing.T) (*httptest.Server, func() []map[string]any
 		}
 		return st
 	}
+	h.HandleFunc("/api/transfer/drop-upload", func(w http.ResponseWriter, r *http.Request) {
+		reader, err := r.MultipartReader()
+		if err != nil {
+			http.Error(w, err.Error(), 400)
+			return
+		}
+		meta, err := reader.NextPart()
+		if err != nil || meta.FormName() != "destination" {
+			http.Error(w, "missing destination", 400)
+			return
+		}
+		var dest map[string]any
+		if err := json.NewDecoder(meta).Decode(&dest); err != nil {
+			http.Error(w, err.Error(), 400)
+			return
+		}
+		part, err := reader.NextPart()
+		if err != nil || part.FormName() != "file" {
+			http.Error(w, "missing file", 400)
+			return
+		}
+		data, err := io.ReadAll(part)
+		if err != nil {
+			http.Error(w, err.Error(), 400)
+			return
+		}
+		dest["action"], dest["bytes"] = "drop-upload", string(data)
+		mu.Lock()
+		posts = append(posts, dest)
+		mu.Unlock()
+		write(w, map[string]any{"ok": true})
+	})
 	h.HandleFunc("/api/transfer/server", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
 			mu.Lock()
