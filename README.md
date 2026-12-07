@@ -119,6 +119,14 @@ Expand a screenshot title to view the image here. All captures use fictional exa
 </details>
 
 <details>
+<summary><b>Recover preserved update files</b></summary>
+
+<img src="docs/images/update-cleanup-dark.png" alt="Native Updates settings with Retry cleanup and Show file in folder controls in the dark theme" width="900">
+<img src="docs/images/update-cleanup-light.png" alt="The same update cleanup recovery controls in the light theme" width="900">
+
+</details>
+
+<details>
 <summary><b>Packet capture explained in plain words</b></summary>
 
 <img src="docs/images/packet-capture.png" alt="Packet capture result saying 2 problems found, a step-by-step check showing that Remote Desktop on 192.0.2.12 refused the connection, and plain explanations of a missing DNS name and the refused connection" width="900">

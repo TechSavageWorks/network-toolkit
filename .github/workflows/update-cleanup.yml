@@ -8,6 +8,7 @@ on:
       - internal/nativeui/tools/updater*.go
       - web/assets/app-updater.js
       - scripts/app-updater.test.cjs
+      - scripts/update-cleanup.browser.cjs
 permissions:
   contents: read
 concurrency:
@@ -45,6 +46,14 @@ jobs:
       - name: Verify Classic recovery controls and updater behavior
         if: success() || failure()
         run: node --test scripts/app-updater.test.cjs
+      - name: Exercise the visible Classic recovery controls in Windows Edge
+        if: success() || failure()
+        env:
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/cleanup-controls
+        run: |
+          npm install --prefix "$env:RUNNER_TEMP/cleanup-browser" --no-audit --no-fund playwright@1.62.1
+          $env:PLAYWRIGHT_MODULE = "$env:RUNNER_TEMP/cleanup-browser/node_modules/playwright"
+          node scripts/update-cleanup.browser.cjs
       - uses: actions/upload-artifact@v7
         if: always()
         with:
