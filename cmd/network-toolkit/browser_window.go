@@ -113,10 +113,13 @@ func setAppBrowserZoom(zoom float64) { appBrowserZoom.Store(int64(math.Round(zoo
 func browserUIZoom() float64 { return float64(appBrowserZoom.Load()) / 1000 }
 
 // nativeInterfaceChosen decides, once at start, whether the Windows main
-// window opens the native interface: NETWORK_TOOLKIT_WINDOW wins, otherwise
-// the saved interfaceMode ("classic" opens today's web interface). A missing
-// or unreadable settings file is the native interface.
+// window opens Native: a launch override wins, then a valid saved choice.
+// Toolkit defaults to Classic; standalone apps retain their Native default.
 func (a *application) nativeInterfaceChosen() bool {
+	return a.nativeInterfaceChosenWithDefault(false)
+}
+
+func (a *application) nativeInterfaceChosenWithDefault(defaultNative bool) bool {
 	switch windowModeChoice() {
 	case "native":
 		return true
@@ -125,13 +128,13 @@ func (a *application) nativeInterfaceChosen() bool {
 	}
 	settings, err := readRootSettings(a.sharedSettingsPath())
 	if err != nil || settings == nil || settings.members == nil {
-		return true
+		return defaultNative
 	}
 	var mode string
-	if json.Unmarshal(settings.members["interfaceMode"], &mode) != nil {
-		return true
+	if json.Unmarshal(settings.members["interfaceMode"], &mode) != nil || !validInterfaceMode(mode) {
+		return defaultNative
 	}
-	return mode != "classic"
+	return mode == "native"
 }
 
 // savedUIScale reads the page's saved Interface size from the shared settings

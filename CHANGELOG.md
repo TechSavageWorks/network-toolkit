@@ -1,5 +1,6 @@
-## 1.21.156 - Clearer Native file drop targets
+## 1.21.156 - Classic startup default and clearer Native file drop targets
 
+- Toolkit on Windows starts in Classic if no interface choice is saved. Existing choices and the mode switch are unchanged.
 - In Native, drop desktop files onto the visible Editor or File Transfer pane, including the folder address area and empty file lists. Transfers still use the open folder and show review before copying.
 - When dragging files from Windows Explorer over an eligible Native destination, it highlights and shows Copy. The highlight clears when you leave the target or cancel.
 

@@ -13,12 +13,18 @@ import (
 	"unsafe"
 )
 
-// TestNativeMainWindow starts the real app the way a user does, with no
-// NETWORK_TOOLKIT_WINDOW: the main window must be the native interface (a
-// top-level "Network Toolkit" window of the app's own process, no WebView2
-// child), and it must keep running.
+// TestClassicMainWindow starts the actual app with no saved mode or override.
+func TestClassicMainWindow(t *testing.T) {
+	startWindowsInterface(t, "Network Toolkit", "", "", false)
+}
+
+// TestNativeMainWindow verifies that a launch override wins over a saved choice.
 func TestNativeMainWindow(t *testing.T) {
-	startNativeWindow(t, "Network Toolkit")
+	startWindowsInterface(t, "Network Toolkit", "native", "classic", true)
+}
+
+func TestNativeMainWindowKeepsSavedChoice(t *testing.T) {
+	startWindowsInterface(t, "Network Toolkit", "", "native", true)
 }
 
 // TestNativeStandaloneEditorWindow starts the standalone Text Editor
@@ -37,7 +43,7 @@ func TestNativeStandaloneTerminal(t *testing.T) {
 // (WM_CLOSE, the title bar's X): the app must end. Until the window told the
 // engine (/api/shutdown) it reopened at once instead.
 func TestNativeMainWindowCloses(t *testing.T) {
-	w := startNativeWindow(t, "Network Toolkit")
+	w := startWindowsInterface(t, "Network Toolkit", "native", "", true)
 	w.closeAndWait(t)
 }
 
@@ -74,18 +80,31 @@ func (w nativeWindowRun) closeAndWait(t *testing.T) {
 
 func startNativeWindow(t *testing.T, want string, args ...string) nativeWindowRun {
 	if os.Getenv("NETWORK_TOOLKIT_NATIVE_MAIN_TEST") != "1" {
-		t.Skip("set NETWORK_TOOLKIT_NATIVE_MAIN_TEST=1 to start the native main window")
+		t.Skip("set NETWORK_TOOLKIT_NATIVE_MAIN_TEST=1 to start the Windows app")
 	}
 	work := t.TempDir()
 	app := filepath.Join(work, "Network_Toolkit.exe")
 	if out, err := exec.Command("go", "build", "-mod=vendor", "-o", app, ".").CombinedOutput(); err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
 	}
-	cmd := exec.Command(app, append([]string{"--data-dir", filepath.Join(work, "data")}, args...)...)
+	dataDir := filepath.Join(work, "data")
+	settingsPath := filepath.Join(dataDir, "Network_Toolkit.settings.json")
+	if savedMode != "" {
+		if err := os.MkdirAll(dataDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(settingsPath, []byte(`{"interfaceMode":"`+savedMode+`"}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.Command(app, append([]string{"--data-dir", dataDir}, args...)...)
 	for _, kv := range os.Environ() {
 		if !strings.HasPrefix(strings.ToUpper(kv), "NETWORK_TOOLKIT_WINDOW=") {
 			cmd.Env = append(cmd.Env, kv)
 		}
+	}
+	if override != "" {
+		cmd.Env = append(cmd.Env, "NETWORK_TOOLKIT_WINDOW="+override)
 	}
 	logFile, err := os.Create(filepath.Join(work, "app.log"))
 	if err != nil {
@@ -139,16 +158,44 @@ func startNativeWindow(t *testing.T, want string, args ...string) nativeWindowRu
 	if hwnd == 0 {
 		t.Fatalf("no visible %q window of the app's process within 60 s\n%s", want, appLog())
 	}
-	// The WebView2 host puts its browser in a child window of this class; the
-	// native interface draws itself and has none.
+	wantClass := "NetworkToolkit.WebView2.Window"
+	if native {
+		wantClass = "NetworkToolkitNativeWindow"
+	}
+	var class [128]uint16
+	user32.NewProc("GetClassNameW").Call(hwnd, uintptr(unsafe.Pointer(&class[0])), uintptr(len(class)))
+	if got := syscall.UTF16ToString(class[:]); got != wantClass {
+		t.Fatalf("window class = %q, want %q\n%s", got, wantClass, appLog())
+	}
 	webviewClass, _ := syscall.UTF16PtrFromString("Chrome_WidgetWin_0")
-	if child, _, _ := findChild.Call(hwnd, 0, uintptr(unsafe.Pointer(webviewClass)), 0); child != 0 {
-		t.Fatalf("the main window hosts WebView2; want the native interface\n%s", appLog())
+	deadline = time.Now().Add(30 * time.Second)
+	for {
+		child, _, _ := findChild.Call(hwnd, 0, uintptr(unsafe.Pointer(webviewClass)), 0)
+		if (child == 0) == native {
+			break
+		}
+		if native || time.Now().After(deadline) {
+			t.Fatalf("unexpected WebView2 child %v for window class %q\n%s", child, wantClass, appLog())
+		}
+		select {
+		case <-exited:
+			t.Fatalf("the app ended before WebView2 initialized\n%s", appLog())
+		case <-time.After(100 * time.Millisecond):
+		}
 	}
 	select {
 	case <-exited:
 		t.Fatalf("the app ended after its window opened\n%s", appLog())
 	case <-time.After(5 * time.Second):
 	}
+	settings, err := readRootSettings(settingsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	value, present := settings.state("interfaceMode")["interfaceMode"]
+	if present != (savedMode != "") || (present && value != savedMode) {
+		t.Fatalf("launch changed saved choice to %v (present=%v); want %q", value, present, savedMode)
+	}
+	t.Logf("%s started as %q; saved preference %q left intact", want, wantClass, savedMode)
 	return nativeWindowRun{hwnd: hwnd, pid: cmd.Process.Pid, exited: exited, log: appLog}
 }
