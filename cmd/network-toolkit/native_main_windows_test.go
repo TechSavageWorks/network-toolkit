@@ -4,9 +4,11 @@ package main
 
 import (
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"testing"
@@ -29,13 +31,12 @@ func TestClassicMainWindow(t *testing.T) {
 		return
 	}
 	t.Log("WebView2 Runtime available; checking the actual no-override embedded Classic launch")
-	if !t.Run("default", func(t *testing.T) {
+	t.Run("default", func(t *testing.T) {
 		startWindowsInterface(t, "Network Toolkit", "", "", false)
-	}) {
-		t.Run("explicit WebView2 control", func(t *testing.T) {
-			startWindowsInterface(t, "Network Toolkit", "webview2", "", false)
-		})
-	}
+	})
+	t.Run("explicit WebView2 control", func(t *testing.T) {
+		startWindowsInterface(t, "Network Toolkit", "webview2", "", false)
+	})
 }
 
 // TestNativeMainWindow verifies that a launch override wins over a saved choice.
@@ -174,22 +175,22 @@ func startWindowsInterface(t *testing.T, want, override, savedMode string, nativ
 			t.Fatalf("the app ended before its window opened\n%s", appLog())
 		default:
 		}
-		nextOwned := func(class *uint16) uintptr {
-			h, _, _ := findWindow.Call(uintptr(unsafe.Pointer(class)), uintptr(unsafe.Pointer(title)))
+		nextOwned := func(class, caption *uint16) uintptr {
+			h, _, _ := findWindow.Call(uintptr(unsafe.Pointer(class)), uintptr(unsafe.Pointer(caption)))
 			for h != 0 {
 				var pid uint32
 				threadProcess.Call(h, uintptr(unsafe.Pointer(&pid)))
 				if int(pid) == cmd.Process.Pid {
 					return h
 				}
-				h, _, _ = findChild.Call(0, h, uintptr(unsafe.Pointer(class)), uintptr(unsafe.Pointer(title)))
+				h, _, _ = findChild.Call(0, h, uintptr(unsafe.Pointer(class)), uintptr(unsafe.Pointer(caption)))
 			}
 			return 0
 		}
-		if fatal := nextOwned(fatalClass); fatal != 0 {
+		if fatal := nextOwned(fatalClass, title); fatal != 0 {
 			t.Fatalf("app reported an early native launch error: %s\n%s", startupWindowDetails(cmd.Process.Pid), appLog())
 		}
-		if h := nextOwned(classPtr); h != 0 {
+		if h := nextOwned(classPtr, nil); h != 0 {
 			if v, _, _ := visible.Call(h); v != 0 {
 				hwnd = h
 				break
@@ -205,15 +206,45 @@ func startWindowsInterface(t *testing.T, want, override, savedMode string, nativ
 	if got := syscall.UTF16ToString(class[:]); got != wantClass {
 		t.Fatalf("window class = %q, want %q\n%s", got, wantClass, appLog())
 	}
-	webviewClass, _ := syscall.UTF16PtrFromString("Chrome_WidgetWin_0")
+	var caption [128]uint16
+	user32.NewProc("GetWindowTextW").Call(hwnd, uintptr(unsafe.Pointer(&caption[0])), uintptr(len(caption)))
+	if got := syscall.UTF16ToString(caption[:]); got != want {
+		t.Fatalf("visible app caption = %q, want %q: %s", got, want, startupWindowDetails(cmd.Process.Pid))
+	}
+	childClass := user32.NewProc("GetClassNameW")
+	hasChromiumChild := false
+	inspectChild := syscall.NewCallback(func(child, _ uintptr) uintptr {
+		var name [128]uint16
+		childClass.Call(child, uintptr(unsafe.Pointer(&name[0])), uintptr(len(name)))
+		switch syscall.UTF16ToString(name[:]) {
+		case "Chrome_WidgetWin_0", "Chrome_RenderWidgetHostHWND":
+			hasChromiumChild = true
+			return 0
+		}
+		return 1
+	})
 	deadline = time.Now().Add(30 * time.Second)
 	for {
-		child, _, _ := findChild.Call(hwnd, 0, uintptr(unsafe.Pointer(webviewClass)), 0)
-		if (child == 0) == native {
+		hasChromiumChild = false
+		user32.NewProc("EnumChildWindows").Call(hwnd, inspectChild, 0)
+		hydrated := strings.Contains(appLog(), "Classic WebView2 workspace ready")
+		if native && !hasChromiumChild || !native && hasChromiumChild && hydrated {
+			if !native {
+				addr := regexp.MustCompile(`(?m)^http://(127\.0\.0\.1:[0-9]+)\r?$`).FindStringSubmatch(appLog())
+				if len(addr) != 2 {
+					t.Fatalf("hydrated Classic did not report the isolated loopback listener\n%s", appLog())
+				}
+				conn, err := net.DialTimeout("tcp", addr[1], 2*time.Second)
+				if err != nil {
+					t.Fatalf("hydrated Classic lost its loopback listener: %v", err)
+				}
+				_ = conn.Close()
+				t.Log("Visible titled Classic host, live Chromium descendant, completed document startup probe and responsive loopback listener")
+			}
 			break
 		}
 		if native || time.Now().After(deadline) {
-			t.Fatalf("unexpected WebView2 child %v for window class %q\n%s", child, wantClass, appLog())
+			t.Fatalf("window class %q: Chromium descendant=%v, Classic document hydrated=%v\n%s", wantClass, hasChromiumChild, hydrated, appLog())
 		}
 		select {
 		case <-exited:

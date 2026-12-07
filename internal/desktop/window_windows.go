@@ -809,7 +809,10 @@ func windowProcedure(hwnd uintptr, message uint32, wparam, lparam uintptr) uintp
 			w := pending.(*hostWindow)
 			w.hwnd = hwnd
 			wndWindows.Store(hwnd, w)
-			return 1
+			// Install our instance before default processing, but let
+			// Windows initialize the Unicode caption supplied at creation.
+			result, _, _ := wndDefWindowProc.Call(hwnd, uintptr(message), wparam, lparam)
+			return result
 		}
 	}
 	value, found := wndWindows.Load(hwnd)
