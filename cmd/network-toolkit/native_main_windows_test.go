@@ -14,32 +14,26 @@ import (
 	"testing"
 	"time"
 	"unsafe"
-
-	"networktoolkit/internal/desktop"
 )
 
-// TestClassicMainWindow starts the actual app with a saved Classic choice.
-func TestClassicMainWindow(t *testing.T) {
-	if os.Getenv("NETWORK_TOOLKIT_NATIVE_MAIN_TEST") != "1" {
-		t.Skip("set NETWORK_TOOLKIT_NATIVE_MAIN_TEST=1 to start the Windows app")
-	}
-	// Same installed-runtime probe as the app. Server images with no
-	// usable Runtime should open Classic in an isolated Edge app window.
-	if !desktop.WebViewRuntimeAvailable() {
-		t.Log("WebView2 Runtime unavailable; checking the saved Classic browser launch")
-		testWindowsBrowserWindow(t, "", "classic")
-		return
-	}
-	t.Log("WebView2 Runtime available; checking the saved embedded Classic launch")
+// TestSavedClassicChoiceOpensNative starts the actual app as a copy that last
+// ran Classic would: the saved choice and an old launch override are ignored
+// and the native window opens (Classic is gone, owner 2026-12-08). The saved
+// value is left as it is, so an older version reading the file still works.
+func TestSavedClassicChoiceOpensNative(t *testing.T) {
 	t.Run("saved Classic", func(t *testing.T) {
-		startWindowsInterface(t, "Network Toolkit", "", "classic", false)
+		startWindowsInterface(t, "Network Toolkit", "", "classic", true)
 	})
-	t.Run("explicit WebView2 control", func(t *testing.T) {
-		startWindowsInterface(t, "Network Toolkit", "webview2", "", false)
+	t.Run("old WebView2 override", func(t *testing.T) {
+		startWindowsInterface(t, "Network Toolkit", "webview2", "", true)
+	})
+	t.Run("old browser override", func(t *testing.T) {
+		startWindowsInterface(t, "Network Toolkit", "browser", "", true)
 	})
 }
 
-// TestNativeMainWindow verifies the Native default and launch override.
+// TestNativeMainWindow verifies the native window with and without the old
+// launch override.
 func TestNativeMainWindow(t *testing.T) {
 	t.Run("default", func(t *testing.T) {
 		startWindowsInterface(t, "Network Toolkit", "", "", true)

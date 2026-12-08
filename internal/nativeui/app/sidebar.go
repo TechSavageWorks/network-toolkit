@@ -31,23 +31,22 @@ type sidebarState struct {
 	backdrop  *drawerBackdrop
 	// navSlot is #appNavigationSlot: Show navigation and Search, shown in
 	// the heading (or the footer) of a narrow window.
-	navSlot    *nativeui.Box
-	menuBtn    *nativeui.IconButton
-	footBox    *nativeui.Box
-	engineDot  *nativeui.Fixed
-	engineTxt  *nativeui.Label
-	engineSub  *nativeui.Label
-	running    *nativeui.Label
-	utility    *nativeui.Box
-	search     *nativeui.Button
-	modeButton *nativeui.IconButton
-	hostname   string
-	badges     map[string]string
-	online     int // 0 connecting, 1 connected, 2 disconnected
-	collapsed  bool
-	narrow     bool
-	drawer     bool
-	shortWin   bool
+	navSlot   *nativeui.Box
+	menuBtn   *nativeui.IconButton
+	footBox   *nativeui.Box
+	engineDot *nativeui.Fixed
+	engineTxt *nativeui.Label
+	engineSub *nativeui.Label
+	running   *nativeui.Label
+	utility   *nativeui.Box
+	search    *nativeui.Button
+	hostname  string
+	badges    map[string]string
+	online    int // 0 connecting, 1 connected, 2 disconnected
+	collapsed bool
+	narrow    bool
+	drawer    bool
+	shortWin  bool
 	// placedRail is the collapse placeChrome last applied.
 	placedRail bool
 }
@@ -164,12 +163,10 @@ func (s *Shell) buildSidebar() {
 	settings := nativeui.NewIconButton("settings", "App settings", call(&s.OnSettings))
 	help := nativeui.NewIconButton("", "Keyboard shortcuts and help (F1)", call(&s.OnHelp))
 	help.Glyph = "?"
-	s.modeButton = nativeui.NewIconButton("arrowSwap", "Switch to Classic interface", call(&s.OnInterfaceSwitch))
-	s.modeButton.Hidden = true
-	for _, b := range []*nativeui.IconButton{theme.IconButton, settings, s.modeButton, help} {
+	for _, b := range []*nativeui.IconButton{theme.IconButton, settings, help} {
 		b.Size, b.Radius = 26, 6
 	}
-	s.utility = &nativeui.Box{Node: nativeui.Node{Children: []nativeui.Widget{search, theme, settings, s.modeButton, help, nativeui.Spacer(), s.running}}, Axis: nativeui.AxisRow, Gap: 5, Align: nativeui.AlignCenter}
+	s.utility = &nativeui.Box{Node: nativeui.Node{Children: []nativeui.Widget{search, theme, settings, help, nativeui.Spacer(), s.running}}, Axis: nativeui.AxisRow, Gap: 5, Align: nativeui.AlignCenter}
 	engineRow := nativeui.HBox(7, s.engineDot, s.engineTxt)
 	engineRow.Align = nativeui.AlignCenter
 	engineRow.StyleFn = func(*nativeui.Ctx) nativeui.Style {
@@ -343,9 +340,6 @@ func (s *Shell) placeChrome() {
 // lays the shell out.
 func (s *Shell) Layout(x *nativeui.Ctx, r nativeui.Rect) {
 	s.toastStack().ctx = x
-	if s.modeButton != nil {
-		s.modeButton.Hidden = s.OnInterfaceRestart == nil || s.OnInterfaceSwitch == nil
-	}
 	if s.side == nil {
 		s.Box.Layout(x, r)
 		return

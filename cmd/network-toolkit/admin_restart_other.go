@@ -20,7 +20,3 @@ func waitAdminParent(int, time.Duration, string) error {
 func (a *application) launchPlainRestart() (string, error) {
 	return "", errors.New("Restarting is available on Windows only.")
 }
-
-func (a *application) launchInterfaceRestart() (string, error) {
-	return "", errors.New("Switching interfaces is available on Windows only.")
-}

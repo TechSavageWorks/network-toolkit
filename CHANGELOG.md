@@ -1,3 +1,7 @@
+## 1.21.160 - Native only
+
+- Windows always opens the Native interface. Classic, the interface switch and the WebView2 install are gone, and a copy that last used Classic opens Native with all its settings and data.
+
 ## 1.21.159 - Outbound copy notice
 
 - Native: the in-app copy notice stays visible through the Windows drag to Explorer and clears on copy, cancel, unavailable or error. Windows keeps its own Copy/no-drop cursor.

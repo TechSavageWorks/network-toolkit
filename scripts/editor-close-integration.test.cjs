@@ -6,13 +6,3 @@ test('actual main close cancellation never reaches shutdown or discards tabs',as
 test('actual failed shutdown restores prepared editor rather than committing discard',async()=>{const {c,calls}=fixture({fail:true});assert.equal(await c.closeApp(),false);assert.deepEqual(calls,['prepare','save-settings','/shutdown','restore']);assert.equal(c.shutDown,false);assert.equal(c.online,true);});
 test('actual successful shutdown commits only after confirmed response',async()=>{const {c,calls}=fixture();assert.equal(await c.closeApp(),true);assert.deepEqual(calls,['prepare','save-settings','/shutdown','commit']);assert.equal(c.shutDown,true);});
 test('private editor close returns documents without main shutdown or state writes',async()=>{const {c,calls}=fixture({context:{EDITOR_WINDOW:true}});assert.equal(await c.closeApp(),false);assert.deepEqual(calls,['child-return']);});
-
-test('Classic-to-Native restart uses the guarded close and does not commit when the engine refuses it',async()=>{
- const ok=fixture();
- assert.equal(await ok.c.closeApp('native'),true);
- assert.deepEqual(ok.calls,['prepare','save-settings','/shutdown?interface=native','commit']);
- const refused=fixture({fail:true});
- assert.equal(await refused.c.closeApp('native'),false);
- assert.deepEqual(refused.calls,['prepare','save-settings','/shutdown?interface=native','restore']);
- assert.equal(refused.c.shutDown,false);
-});

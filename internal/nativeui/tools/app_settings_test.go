@@ -182,123 +182,33 @@ func TestSharedAccentNativeWindow(t *testing.T) {
 	}
 }
 
-func TestNativeInterfaceSwitchConfirmsBeforeRequestingRestart(t *testing.T) {
-	h := newSVGHarness(t, fakeEngine(t, settingsRoutes()))
+// Classic is gone (owner, 2026-12-08): App settings and the sidebar offer no
+// interface switch.
+func TestNoInterfaceSwitch(t *testing.T) {
+	h := newHarness(t, fakeEngine(t, settingsRoutes()))
+	h.shell.Show("overview")
 	e := envOf(h.shell)
-	h.shell.Show("subnet")
 	h.pump(func() bool { h.painted(); return lastCtx != nil && e.app.State.Loaded() })
-	var requested []string
-	var closeRequested []bool
-	h.shell.OnInterfaceRestart = func(mode string, closeActivities bool) {
-		requested = append(requested, mode)
-		closeRequested = append(closeRequested, closeActivities)
-	}
 	e.openAppSettings("general")
 	t.Cleanup(func() {
 		if openSettings != nil {
 			openSettings.dlg.Close()
 		}
 	})
-	var field *ui.Select
-	ui.Walk(openSettings.sections["general"], func(w ui.Widget) bool {
-		if selectBox, ok := w.(*ui.Select); ok && len(selectBox.Options) == 2 && selectBox.Options[0].Value == "native" {
-			field = selectBox
-			return false
-		}
-		return true
-	})
-	if field == nil || field.Disabled {
-		t.Fatal("Native interface selector unavailable")
-	}
-	dialog := func() *ui.Dialog {
-		t.Helper()
-		all := h.ui.Overlays()
-		d, ok := all[len(all)-1].Widget.(*ui.Dialog)
-		if !ok || d.Title != "Switch to Classic?" {
-			t.Fatal("no switch confirmation appeared")
-		}
-		return d
-	}
-	e.app.State.Set("utilityTab", "mac")
-	field.Value = "classic"
-	field.OnChange("classic")
-	dialog().Foot[0].(*ui.Button).OnClick()
-	if len(requested) != 0 || field.Value != "native" {
-		t.Fatal("Cancel changed the interface or launched the app")
-	}
-	if h.shell.Active != "subnet" || e.app.State.String("activePage", "") != "subnet" || e.app.State.String("utilityTab", "") != "mac" {
-		t.Fatal("Cancel changed the current tool, its saved route, or its subview")
-	}
-	field.OnChange("classic")
-	d := dialog()
-	var checkbox *ui.Checkbox
-	ui.Walk(d, func(w ui.Widget) bool {
-		if c, ok := w.(*ui.Checkbox); ok && strings.Contains(c.Text, "Close connections") {
-			checkbox = c
-			return false
-		}
-		return true
-	})
-	if checkbox == nil || checkbox.Checked {
-		t.Fatal("closing activities must be unchecked for each restart")
-	}
-	checkbox.Checked = true
-	d.Foot[1].(*ui.Button).OnClick()
-	h.pump(func() bool { return len(requested) == 1 })
-	if requested[0] != "classic" || len(closeRequested) != 1 || !closeRequested[0] {
-		t.Fatalf("restart chose %q and close options %v", requested[0], closeRequested)
-	}
-}
-
-func TestNativeFooterInterfaceSwitchUsesSharedConfirmation(t *testing.T) {
-	h := newHarness(t, fakeEngine(t, settingsRoutes()))
-	h.shell.Show("overview")
-	e := envOf(h.shell)
-	h.pump(func() bool { h.painted(); return lastCtx != nil && e.app.State.Loaded() })
-	var requested []string
-	h.shell.OnInterfaceRestart = func(mode string, closeActivities bool) {
-		if closeActivities {
-			t.Error("footer restart opted in without checking the box")
-		}
-		requested = append(requested, mode)
-	}
-	var button *ui.IconButton
-	h.painted()
 	ui.Walk(h.shell, func(w ui.Widget) bool {
-		if b, ok := w.(*ui.IconButton); ok && b.Label == "Switch to Classic interface" {
-			button = b
-			return false
+		if b, ok := w.(*ui.IconButton); ok && strings.Contains(b.Label, "Classic") {
+			t.Fatalf("sidebar still offers %q", b.Label)
 		}
 		return true
 	})
-	if button == nil || button.Hidden || button.Bounds.W == 0 {
-		t.Fatal("sidebar switch not visible")
-	}
-	activate := func() {
-		p := ui.Point{X: button.Bounds.X + button.Bounds.W/2, Y: button.Bounds.Y + button.Bounds.H/2}
-		h.ui.Dispatch(&ui.Event{Kind: ui.MouseDown, Button: ui.ButtonLeft, Pos: p})
-		h.ui.Dispatch(&ui.Event{Kind: ui.MouseUp, Button: ui.ButtonLeft, Pos: p})
-	}
-	confirmation := func() *ui.Dialog {
-		t.Helper()
-		for _, ov := range h.ui.Overlays() {
-			if d, ok := ov.Widget.(*ui.Dialog); ok && d.Title == "Switch to Classic?" {
-				return d
+	ui.Walk(openSettings.sections["general"], func(w ui.Widget) bool {
+		if sel, ok := w.(*ui.Select); ok {
+			for _, o := range sel.Options {
+				if o.Value == "classic" {
+					t.Fatal("App settings still offers Classic")
+				}
 			}
 		}
-		t.Fatal("sidebar did not open the restart confirmation")
-		return nil
-	}
-	activate()
-	confirmation().Foot[0].(*ui.Button).OnClick()
-	if len(requested) != 0 || openSettings != nil && openSettings.e == e {
-		t.Fatal("cancel changed mode or opened Settings")
-	}
-	h.painted()
-	activate()
-	confirmation().Foot[1].(*ui.Button).OnClick()
-	h.pump(func() bool { return len(requested) == 1 })
-	if requested[0] != "classic" {
-		t.Fatalf("unexpected restart mode: %v", requested)
-	}
+		return true
+	})
 }

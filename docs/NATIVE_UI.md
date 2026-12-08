@@ -1,8 +1,8 @@
 # Native interface
 
-Owner decision (2026-12-05): the whole app gets a native Windows interface that does not need WebView2 or Edge, replicates the current visual and functional design exactly, and ships in one release. The web interface stays as the fallback for one release; the Linux edition keeps it.
+Owner decision (2026-12-05): the whole app gets a native Windows interface that does not need WebView2 or Edge, replicates the current visual and functional design exactly, and ships in one release. The Linux edition keeps the web interface.
 
-Starting with Stable 1.21.156, the main Windows Toolkit window starts in Classic when no interface choice is saved. The sidebar switch and **App settings → Appearance → Interface** still restart in the selected mode. Detached windows follow their owner, and the separate Terminal and Text Editor retain their Native default without a saved choice. Launch overrides (`NETWORK_TOOLKIT_WINDOW=native`, `webview2`, or `browser`) still win, and the web window is the fallback if Native cannot open.
+Classic is gone (owner, 2026-12-08): every Windows window is native, there is no interface switch, and a saved Classic choice or an old `NETWORK_TOOLKIT_WINDOW` value is ignored. A native window that cannot open shows the error instead of a web fallback. The web interface stays the Linux edition's.
 
 ## Structure
 - `internal/nativeui`: platform-neutral controls drawn on a `Canvas`, replicating the CSS of `web/index.html` (theme tokens, `.btn`, `.iconbtn`, inputs, `.select`, menus, `.tabs`, tables, `.modal`, `.notice`, `.panel`, scrolling, tooltips). Layout is a flex `Box`. Icons are the page's own `const paths` table, parsed at start. Tests use a recording canvas and run on Linux.

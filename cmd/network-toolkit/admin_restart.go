@@ -49,19 +49,9 @@ var (
 func waitAdminReopenIfRequested() error {
 	args, err := prepareAdminReopen(os.Args, waitAdminParent)
 	if err == nil {
-		os.Args = interfaceReopenArgs(args)
+		os.Args = args
 	}
 	return err
-}
-
-func interfaceReopenArgs(args []string) []string {
-	if len(args) > 1 && args[1] == interfaceReopenArg {
-		// A Native parent sets its own mode in the environment for detached
-		// windows. An explicit interface restart uses the saved choice instead.
-		_ = os.Unsetenv("NETWORK_TOOLKIT_WINDOW")
-		return append(args[:1], args[2:]...)
-	}
-	return args
 }
 
 func prepareAdminReopen(args []string, wait func(int, time.Duration, string) error) ([]string, error) {

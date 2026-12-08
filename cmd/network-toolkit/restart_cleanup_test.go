@@ -16,14 +16,14 @@ func TestRestartCleanupStopsOnlyOptedInSafeWork(t *testing.T) {
 		a.jobs["safe"].Status = "cancelled"
 		a.mu.Unlock()
 	}}
-	if err := a.stageInterfaceRestart("classic", func() error { t.Fatal("restart with no opt-in"); return nil }); err == nil || called {
-		t.Fatal("ordinary restart must not stop safe work")
+	if busy := a.workspaceRestartBusy(); len(busy) == 0 || called {
+		t.Fatal("a running diagnostic must block an ordinary restart without being stopped")
 	}
 	if err := a.closeActivitiesForRestart(context.Background(), false); err != nil || !called {
 		t.Fatalf("opt-in did not stop diagnostic: %v", err)
 	}
-	if err := a.stageInterfaceRestart("classic", func() error { return nil }); err != nil {
-		t.Fatalf("stopped diagnostic still blocks restart: %v", err)
+	if busy := a.workspaceRestartBusy(); len(busy) != 0 {
+		t.Fatalf("stopped diagnostic still blocks restart: %v", busy)
 	}
 }
 

@@ -5,7 +5,6 @@ package main
 import (
 	"context"
 	"log"
-	"os"
 	"strings"
 	"syscall"
 	"unsafe"
@@ -45,50 +44,19 @@ func runLifecycle(ctx context.Context, url, sessionToken string, stop context.Ca
 			}
 		}
 	}
-	if appLaunchGate != nil {
-		finish, ready := start(desktop.StartupClassic)
-		opened := ctx.Err() == nil && runBrowserWindow(ctx, url, stop, dataDir, activate, onClosing, ready)
-		finish()
-		if opened || ctx.Err() != nil {
-			return
-		}
+	if !nativeWindowChosen(title) {
+		platform.NotifyFatal("Unable to open Network Toolkit: unknown window " + title + ".")
+		return
 	}
-	if nativeWindowChosen(title) {
-		finish, ready := start(desktop.StartupNative)
-		if ctx.Err() != nil {
-			finish()
-			return
-		}
-		err := runNativeWindow(ctx, url, sessionToken, dataDir, title, stop, ready)
+	finish, ready := start(desktop.StartupNative)
+	if ctx.Err() != nil {
 		finish()
-		if err == nil || ctx.Err() != nil {
-			return
-		}
-		// The native window could not open: show Classic instead, with its
-		// own splash, and let detached windows follow it.
-		_ = os.Unsetenv("NETWORK_TOOLKIT_WINDOW")
+		return
 	}
-	err := desktop.Run(ctx, desktop.Config{
-		Title:                title,
-		IconResource:         icon,
-		MinWidth:             minimumDesktopWidth(title),
-		MinHeight:            minimumDesktopHeight(title),
-		RequireCloseApproval: mainEditorCloseApproval(title),
-		URL:                  url,
-		SessionToken:         sessionToken,
-		DataDir:              dataDir,
-		Stop:                 stop,
-		Activate:             activate,
-		OnClosing:            onClosing,
-		OnReady: func() {
-			// OnReady runs only after the visible embedded window's
-			// own application document has completed its startup probe.
-			log.Print("Classic WebView2 workspace ready")
-			onReady()
-		},
-		InstallRuntime:       appWebViewInstall,
-	})
-	if err != nil {
+	err := runNativeWindow(ctx, url, sessionToken, dataDir, title, stop, ready)
+	finish()
+	if err != nil && ctx.Err() == nil {
+		log.Print("Native window: ", err)
 		platform.NotifyFatal("Unable to open Network Toolkit.\n\n" + err.Error())
 	}
 }
@@ -115,10 +83,14 @@ func detachedDesktopTitle(title string) bool {
 	return strings.Contains(strings.ToLower(title), "terminal") || strings.Contains(strings.ToLower(title), "editor")
 }
 func minimumDesktopWidth(title string) int32 {
-	if detachedDesktopTitle(title) { return 640 }
+	if detachedDesktopTitle(title) {
+		return 640
+	}
 	return 960
 }
 func minimumDesktopHeight(title string) int32 {
-	if detachedDesktopTitle(title) { return 400 }
+	if detachedDesktopTitle(title) {
+		return 400
+	}
 	return 600
 }

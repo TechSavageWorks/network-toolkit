@@ -27,9 +27,6 @@ concurrency:
 # sizes. The automatic size is covered by internal/desktop/ui_scale_test.go.
 env:
   NETWORK_TOOLKIT_UI_SCALE: '1'
-  # WebView2 fixtures explicitly exercise Classic. Startup fixtures clear this
-  # override and set their own renderer cases.
-  NETWORK_TOOLKIT_WINDOW: webview2
   # The owner's self-hosted runner can run a job as a different Windows account
   # from the one that owns its checkout, and Git then refuses the repository
   # ("dubious ownership"), which fails every `go build` that stamps VCS data.
@@ -51,16 +48,16 @@ env:
 # Quick gate (every push and pull request, so every merge and release): check
 # (vet, unit tests, the build and a packaging rehearsal), dependency-security,
 # and windows-browser-window (the real app started on Windows: the native main
-# window and the browser-window fallback). Everything else is the full suite,
+# window). Everything else is the full suite,
 # which runs nightly on main and on any branch through workflow_dispatch
 # (owner request, 2026-12-06: quicker releases with fewer tests per release).
 jobs:
   hosted-overflow:
     uses: TechSavageWorks/.github/.github/workflows/pick-runners.yml@2fef18d93f0c5da21a1e097c52fff62430148153
     with:
-      jobs: native-terminal130 windows-browser-window native-editor128-diagnostic native-terminal129 native-terminal127 windows-setup
+      jobs: windows-browser-window windows-setup
       use-server: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.repository == 'TechSavageWorks/network-toolkit' && 'true' || 'false' }}
-      hosted-only: ${{ format('{0} {1} {2} {3} {4} {5}', !contains(fromJSON(vars.NTK_SERVER2025_JOBS || '[]'), 'native-terminal130') && 'native-terminal130' || '__enabled__', !contains(fromJSON(vars.NTK_SERVER2025_JOBS || '[]'), 'windows-browser-window') && 'windows-browser-window' || '__enabled__', !contains(fromJSON(vars.NTK_SERVER2025_JOBS || '[]'), 'native-editor128-diagnostic') && 'native-editor128-diagnostic' || '__enabled__', !contains(fromJSON(vars.NTK_SERVER2025_JOBS || '[]'), 'native-terminal129') && 'native-terminal129' || '__enabled__', !contains(fromJSON(vars.NTK_SERVER2025_JOBS || '[]'), 'native-terminal127') && 'native-terminal127' || '__enabled__', !contains(fromJSON(vars.NTK_SERVER2025_JOBS || '[]'), 'windows-setup') && 'windows-setup' || '__enabled__') }}
+      hosted-only: ${{ format('{0} {1}', !contains(fromJSON(vars.NTK_SERVER2025_JOBS || '[]'), 'windows-browser-window') && 'windows-browser-window' || '__enabled__', !contains(fromJSON(vars.NTK_SERVER2025_JOBS || '[]'), 'windows-setup') && 'windows-setup' || '__enabled__') }}
     secrets: inherit
   browser-reliability145:
     # Full suite: nightly and manual runs only.
@@ -102,36 +99,6 @@ jobs:
         with:
           name: reliability145-browser-checks
           path: ${{ runner.temp }}/ntk-reliability145-results
-          if-no-files-found: error
-          retention-days: 14
-  native-terminal130:
-    needs: hosted-overflow
-    # Full suite: nightly and manual runs only.
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: ${{ fromJSON(needs.hosted-overflow.outputs.runners)['native-terminal130'] }}
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-          cache: false
-      - name: Verify real native automatic profile saves protocol labels and persistence
-        env:
-          GOTOOLCHAIN: local
-          NETWORK_TOOLKIT_NATIVE_PROFILE130: '1'
-          NETWORK_TOOLKIT_NATIVE_TERMINAL_SELECTION: '1'
-          TOOLKIT_NATIVE_TIMING_LABEL: 130-profiles
-          TOOLKIT_NATIVE_TEST_OUTPUT: ${{ runner.temp }}/network-toolkit-native130
-        run: go test -mod=vendor ./cmd/network-toolkit -run '^TestNativeTerminalProfiles130InstalledWebView2$' -count=1 -timeout=6m -v
-      - name: Retain native130 automatic profile evidence
-        uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: native-terminal130-checks
-          path: ${{ runner.temp }}/network-toolkit-native130
           if-no-files-found: error
           retention-days: 14
   browser-terminal130:
@@ -180,10 +147,9 @@ jobs:
           retention-days: 14
   windows-browser-window:
     needs: hosted-overflow
-    # Quick gate: start both interfaces in the actual app, including the
-    # Native default. Windows without the WebView2 Runtime (Windows
-    # Server) opens the interface in an Edge or Chrome app window, checked
-    # with a stand-in browser.
+    # Quick gate: start the actual app on Windows. It always opens the native
+    # window (Classic is gone, owner 2026-12-08), also for a copy that saved
+    # Classic or an old NETWORK_TOOLKIT_WINDOW override.
     runs-on: ${{ fromJSON(needs.hosted-overflow.outputs.runners)['windows-browser-window'] }}
     timeout-minutes: 10
     steps:
@@ -194,20 +160,11 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - name: Open the interface in a browser window without WebView2
-        env:
-          GOTOOLCHAIN: local
-          NETWORK_TOOLKIT_BROWSER_WINDOW_TEST: '1'
-        run: go test -mod=vendor ./cmd/network-toolkit -run '^TestWindowsBrowserWindow$' -count=1 -timeout=8m -v
-      - name: Start Native by default and verify saved choices
+      - name: Start the native window, also for a saved Classic choice
         env:
           GOTOOLCHAIN: local
           NETWORK_TOOLKIT_NATIVE_MAIN_TEST: '1'
-        run: go test -mod=vendor ./cmd/network-toolkit -run '^TestClassicMainWindow$|^TestNativeMainWindow(Closes|KeepsSavedChoice)?$|^TestNativeStandaloneEditorCloses$' -count=1 -timeout=8m -v
-      - name: Check Windows replacement waits and opens the chosen interface
-        env:
-          GOTOOLCHAIN: local
-        run: go test -mod=vendor ./cmd/network-toolkit -run '^TestInterfaceRestartWaitingChildUsesChosenRenderer$' -count=1 -timeout=2m -v
+        run: go test -mod=vendor ./cmd/network-toolkit -run '^TestSavedClassicChoiceOpensNative$|^TestNativeMainWindow(Closes|KeepsSavedChoice)?$|^TestNativeStandaloneEditorCloses$' -count=1 -timeout=8m -v
       - name: Draw and measure native text (fonts and widths as the Classic page)
         env:
           GOTOOLCHAIN: local
@@ -238,83 +195,6 @@ jobs:
         run: go test -mod=vendor ./cmd/network-toolkit -run '^TestTerminalShellExplicitApprovalAndLateCancellation$' -count=1 -timeout=45s -v
       # Pull requests use the hosted Windows desktop. Keep this focused
       # startup/ownership check off potentially noninteractive self-hosted runs.
-      - name: Verify editor readiness and acknowledged window transfers
-        if: github.event_name == 'pull_request'
-        env:
-          GOTOOLCHAIN: local
-          NETWORK_TOOLKIT_NATIVE_EDITOR_TEST: '1'
-          NETWORK_TOOLKIT_NATIVE_PERFORMANCE114: '1'
-          NETWORK_TOOLKIT_NATIVE_PERFORMANCE_BYTES: '1048576'
-          TOOLKIT_NATIVE_TEST_OUTPUT: ${{ runner.temp }}/ntk-editor-startup-checks
-        run: go test -mod=vendor ./cmd/network-toolkit -run '^TestNativeEditorTransferInstalledWebView2$' -count=1 -timeout=6m -v
-      - name: Retain editor startup and ownership evidence
-        if: always() && github.event_name == 'pull_request'
-        uses: actions/upload-artifact@v7
-        with:
-          name: editor-startup-checks
-          path: ${{ runner.temp }}/ntk-editor-startup-checks
-          if-no-files-found: error
-          retention-days: 7
-  native-editor128-diagnostic:
-    needs: hosted-overflow
-    # Full suite: nightly and manual runs only.
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: ${{ fromJSON(needs.hosted-overflow.outputs.runners)['native-editor128-diagnostic'] }}
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-          cache: false
-      - name: Observe actual native editor gestures and original ACK gates
-        env:
-          GOTOOLCHAIN: local
-          NETWORK_TOOLKIT_NATIVE_EDITOR_TEST: '1'
-          TOOLKIT_NATIVE_TEST_OUTPUT: ${{ runner.temp }}/network-toolkit-editor128-diagnostic
-        run: go test -mod=vendor ./cmd/network-toolkit -run '^TestNativeEditor(TransferInstalledWebView2|Diagnostic128SanitizedBrokerObserver)$' -count=1 -timeout=6m -v
-      - name: Retain bounded sanitized native editor diagnostics
-        uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: native-editor128-diagnostic
-          path: ${{ runner.temp }}/network-toolkit-editor128-diagnostic
-          if-no-files-found: error
-          retention-days: 14
-  native-terminal129:
-    needs: hosted-overflow
-    # Full suite: nightly and manual runs only.
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: ${{ fromJSON(needs.hosted-overflow.outputs.runners)['native-terminal129'] }}
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-          cache: false
-      - name: Verify continuous native pane resize and real Telnet window-size packets
-        env:
-          GOTOOLCHAIN: local
-          NETWORK_TOOLKIT_NATIVE_TERMINAL_TEST: '1'
-          NETWORK_TOOLKIT_NATIVE_TERMINAL_GESTURES: '1'
-          NETWORK_TOOLKIT_NATIVE_TERMINAL_SELECTION: '1'
-          NETWORK_TOOLKIT_NATIVE_RESIZE129: '1'
-          TOOLKIT_NATIVE_TIMING_LABEL: 129-resize
-          TOOLKIT_NATIVE_TEST_OUTPUT: ${{ runner.temp }}/network-toolkit-native129
-        run: go test -mod=vendor ./cmd/network-toolkit -run '^TestNativeTerminalTransferInstalledWebView2$' -count=1 -timeout=8m -v
-      - name: Retain native129 pane geometry and transport evidence
-        uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: native-terminal129-checks
-          path: ${{ runner.temp }}/network-toolkit-native129
-          if-no-files-found: error
-          retention-days: 14
   browser-terminal129:
     # Full suite: nightly and manual runs only.
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
@@ -343,47 +223,6 @@ jobs:
         with:
           name: terminal-resize129-checks
           path: ${{ runner.temp }}/ntk-resize129-results
-          if-no-files-found: error
-          retention-days: 14
-  native-terminal127:
-    needs: hosted-overflow
-    # Full suite: nightly and manual runs only.
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: ${{ fromJSON(needs.hosted-overflow.outputs.runners)['native-terminal127'] }}
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-          cache: false
-      - name: Verify127 native learned labels and preserved terminal transfers
-        env:
-          GOTOOLCHAIN: local
-          NETWORK_TOOLKIT_NATIVE_TERMINAL_TEST: '1'
-          NETWORK_TOOLKIT_NATIVE_TERMINAL_GESTURES: '1'
-          NETWORK_TOOLKIT_NATIVE_TERMINAL_SELECTION: '1'
-          TOOLKIT_NATIVE_TIMING_LABEL: 127-focused
-          TOOLKIT_NATIVE_TEST_OUTPUT: ${{ runner.temp }}/network-toolkit-native127
-        run: go test -mod=vendor ./cmd/network-toolkit -run '^TestNativeTerminalTransferInstalledWebView2$' -count=1 -timeout=6m -v
-      - name: Render the Native prompt-label fixtures beside the Classic captures
-        env:
-          GOTOOLCHAIN: local
-          NTK_PREVIEW_GDI: '1'
-          NTK_PREVIEW: ${{ runner.temp }}/network-toolkit-native127/prompt-labels
-        run: |
-          New-Item -ItemType Directory -Force -Path $env:NTK_PREVIEW | Out-Null
-          go test -mod=vendor ./internal/nativeui/terminal -run '^TestNativePaintsClassicTerminalLabels$' -count=1 -v
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if (@(Get-ChildItem -LiteralPath $env:NTK_PREVIEW -Filter '*.png').Count -ne 6) { throw 'The six native GDI label captures are missing.' }
-      - name: Retain native127 terminal acceptance evidence
-        uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: native-terminal127-checks
-          path: ${{ runner.temp }}/network-toolkit-native127
           if-no-files-found: error
           retention-days: 14
   browser-terminal127:
@@ -804,22 +643,14 @@ jobs:
         run: go test -mod=vendor ./internal/nativeui/editor -run '^TestNativeDetachedEdit' -count=1
       - name: Embed Windows icon and version resources
         run: python3 scripts/build_windows_resources.py
-      # A stand-in for Microsoft's WebView2 online installer, so the programs
-      # and Setup carry it as in a release (webview_bootstrapper_embed_windows.go,
-      # windows.nsi). It is not a runnable program: should a runner ever lack the
-      # runtime, both install paths fail to start it and say so.
-      - name: Make a stand-in for the WebView2 online installer
-        run: mkdir -p build && { printf 'MZ'; head -c 4094 /dev/zero; } > build/webview2-bootstrapper-standin.exe
       - name: Build Windows x64 GUI application and Linux x86_64/aarch64 programs
-        env:
-          NTK_WEBVIEW2_BOOTSTRAPPER: build/webview2-bootstrapper-standin.exe
         run: sh ./build.sh
       - name: Install the Windows setup compiler
         run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends nsis
       - name: Rehearse release packaging (Windows assets and Linux archives)
         run: |
           REVIEW_VERSION=$(node -p "require('./package.json').version")
-          python3 scripts/github_release.py package --tag "v${REVIEW_VERSION}" --exe build/Network_Toolkit.exe --editor-exe build/Network_Toolkit_TextEditor.exe --terminal-exe build/Network_Toolkit_Terminal.exe --linux-x86-64 build/linux-amd64/network-toolkit --linux-aarch64 build/linux-arm64/network-toolkit --webview2-bootstrapper build/webview2-bootstrapper-standin.exe
+          python3 scripts/github_release.py package --tag "v${REVIEW_VERSION}" --exe build/Network_Toolkit.exe --editor-exe build/Network_Toolkit_TextEditor.exe --terminal-exe build/Network_Toolkit_Terminal.exe --linux-x86-64 build/linux-amd64/network-toolkit --linux-aarch64 build/linux-arm64/network-toolkit
           python3 scripts/github_release.py verify --tag "v${REVIEW_VERSION}"
       - uses: actions/upload-artifact@v7
         with:
@@ -955,10 +786,6 @@ jobs:
         run: |
           go test -mod=vendor ./internal/nativeui/... -count=1
           go test -mod=vendor ./cmd/network-toolkit -run '^TestClassicMainWindow$|^TestNative(MainWindow|MainWindowCloses|MainWindowKeepsSavedChoice|StandaloneEditorWindow|StandaloneEditorCloses|StandaloneTerminal)$' -count=1 -timeout=12m -v
-      - name: Verify the WebView2 installer signature check against Windows' own answers
-        env:
-          GOTOOLCHAIN: local
-        run: go test -mod=vendor ./cmd/network-toolkit -run '^TestWebView' -count=1 -v
       - name: Verify the DPAPI-protected Terminal instance record and peer send between the standalone apps
         env:
           GOTOOLCHAIN: local
@@ -1026,7 +853,7 @@ jobs:
         env:
           GOTOOLCHAIN: local
         run: go test -mod=vendor ./cmd/network-toolkit -run '^Test(Shared|EditorSession|KnownHosts)' -count=1 -v -timeout=10m
-      - name: Verify real WebView2 private bootstrap
+      - name: Verify native credential confirmation and vault dialogs
         env:
           GOTOOLCHAIN: local
           NETWORK_TOOLKIT_NATIVE_SECURITY_TEST: '1'
@@ -1066,115 +893,11 @@ jobs:
         env:
           GOTOOLCHAIN: local
         run: go test -mod=vendor ./cmd/network-toolkit ./internal/desktop -run '^TestExplorerDirect121|^TestNativeDeferred121' -count=1 -v
-      - name: Reproduce published122 Terminal export Save dialog safely
-        if: success() || failure()
-        env:
-          GOTOOLCHAIN: local
-          NETWORK_TOOLKIT_NATIVE_TERMINAL_SFTP123_TEST: '1'
-          NETWORK_TOOLKIT_NATIVE_TERMINAL_SFTP123_PHASE: baseline122
-          TOOLKIT_NATIVE_TEST_OUTPUT: ${{ runner.temp }}/network-toolkit-terminal-sftp123-baseline
-        run: |
-          $tokens = $null; $parseErrors = $null
-          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path scripts/native-terminal-sftp123.ps1), [ref]$tokens, [ref]$parseErrors) | Out-Null
-          if ($parseErrors.Count) { $parseErrors | Format-List; exit 1 }
-          git fetch --no-tags --depth=1 origin 60b02cae25c1bfaf14d0c15a038706d193c99a37
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if ((git rev-parse FETCH_HEAD).Trim() -ne '60b02cae25c1bfaf14d0c15a038706d193c99a37') { throw 'Published122 baseline changed' }
-          $baseline = Join-Path $env:RUNNER_TEMP 'network-toolkit-terminal-sftp122-baseline'
-          # A self-hosted runner keeps the checkout's .git between runs but empties
-          # RUNNER_TEMP, so forget worktrees whose folder is gone before adding it.
-          git worktree prune
-          git worktree add --detach $baseline 60b02cae25c1bfaf14d0c15a038706d193c99a37
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          foreach ($file in @('cmd/network-toolkit/terminal_sftp123_windows_test.go', 'scripts/native-terminal-sftp123.ps1', 'scripts/terminal-sftp123-native-driver.js')) {
-            Copy-Item -LiteralPath $file -Destination (Join-Path $baseline $file)
-          }
-          Push-Location $baseline
-          try {
-            go test -mod=vendor ./cmd/network-toolkit -run '^TestNativeTerminalSFTP123InstalledWebView2$' -count=1 -timeout=8m -v
-            $testExit = $LASTEXITCODE
-          } finally {
-            Pop-Location
-            git worktree remove --force $baseline
-          }
-          exit $testExit
       - name: Verify Terminal own-session copy boundaries and real main/workspace file drags
         if: success() || failure()
         env:
           GOTOOLCHAIN: local
-          NETWORK_TOOLKIT_NATIVE_TERMINAL_SFTP123_TEST: '1'
-          NETWORK_TOOLKIT_NATIVE_TERMINAL_SFTP123_PHASE: candidate123
-          TOOLKIT_NATIVE_TEST_OUTPUT: ${{ runner.temp }}/network-toolkit-terminal-sftp123-candidate
-        run: |
-          go test -mod=vendor ./cmd/network-toolkit -run '^TestTerminalSFTP123' -count=1 -v
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          go test -mod=vendor ./cmd/network-toolkit -run '^TestNativeTerminalSFTP123InstalledWebView2$' -count=1 -timeout=8m -v
-      - name: Retain focused123 Terminal SFTP native evidence
-        uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: terminal-sftp123-native-checks
-          path: |
-            ${{ runner.temp }}/network-toolkit-terminal-sftp123-baseline
-            ${{ runner.temp }}/network-toolkit-terminal-sftp123-candidate
-          if-no-files-found: error
-          retention-days: 14
-      - name: Verify direct SFTP row copies to real Windows Explorer
-        if: success() || failure()
-        env:
-          GOTOOLCHAIN: local
-          NETWORK_TOOLKIT_NATIVE_SFTP121_TEST: '1'
-          TOOLKIT_NATIVE_TEST_OUTPUT: ${{ runner.temp }}/network-toolkit-native-sftp121
-        run: go test -mod=vendor ./cmd/network-toolkit -run '^TestNativeSFTPDirect121InstalledWebView2$' -count=1 -timeout=8m -v
-      - name: Retain focused121 native SFTP copy evidence
-        uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: native-sftp121-checks
-          path: ${{ runner.temp }}/network-toolkit-native-sftp121
-          if-no-files-found: error
-          retention-days: 14
-      - name: Verify native detached editor local files with no main window
-        env:
-          GOTOOLCHAIN: local
-          NETWORK_TOOLKIT_NATIVE_LOCAL119_TEST: '1'
-          TOOLKIT_NATIVE_TEST_OUTPUT: ${{ runner.temp }}/network-toolkit-native-local119
-        run: go test -mod=vendor ./cmd/network-toolkit -run '^TestNativeEditorLocal119InstalledWebView2$' -count=1 -timeout=3m -v
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: native-editor-local119-checks
-          path: ${{ runner.temp }}/network-toolkit-native-local119
-          if-no-files-found: error
-          retention-days: 14
-      - name: Verify real Windows Explorer file drops into native WebView2
-        env:
-          GOTOOLCHAIN: local
-          NETWORK_TOOLKIT_NATIVE_EXPLORER_TEST: '1'
-          TOOLKIT_NATIVE_TEST_OUTPUT: ${{ runner.temp }}/network-toolkit-native107
-        run: go test -mod=vendor ./internal/desktop -run TestNativeExplorerDropInstalledWebView2 -count=1 -v
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: native-explorer107-checks
-          path: ${{ runner.temp }}/network-toolkit-native107
-          if-no-files-found: error
-          retention-days: 7
-      - name: Verify native editor dirty-close consent and acknowledged two-window moves
-        env:
-          GOTOOLCHAIN: local
-          NETWORK_TOOLKIT_NATIVE_EDITOR_TEST: '1'
-          TOOLKIT_NATIVE_TEST_OUTPUT: ${{ runner.temp }}/network-toolkit-native-editor108
-        # TestNativeEditorTransferInstalledWebView2 in this same mode runs in the
-        # dedicated native-editor128-diagnostic job; it is not repeated here.
-        run: go test -mod=vendor ./internal/desktop -run '^TestNativeEditorClose(ApprovalInstalledWebView2|ScriptUsesExplicitAction)$' -count=1 -timeout=3m -v
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: native-editor108-checks
-          path: ${{ runner.temp }}/network-toolkit-native-editor108
-          if-no-files-found: error
-          retention-days: 7
+        run: go test -mod=vendor ./cmd/network-toolkit -run '^TestTerminalSFTP123' -count=1 -v
       - name: Verify actual Explorer files folders cancellation and junction confinement
         env:
           GOTOOLCHAIN: local
@@ -1186,24 +909,6 @@ jobs:
         with:
           name: native-files114-checks
           path: ${{ runner.temp }}/network-toolkit-native-files114
-          if-no-files-found: error
-          retention-days: 7
-      # The names/gestures/selection Terminal transfer scenario (same environment,
-      # label 127-focused) runs in the dedicated native-terminal127 job; the
-      # resize variant runs in native-terminal129. Neither is repeated here.
-      - name: Verify native4MiB editor handoff state and timings
-        env:
-          GOTOOLCHAIN: local
-          NETWORK_TOOLKIT_NATIVE_EDITOR_TEST: '1'
-          NETWORK_TOOLKIT_NATIVE_PERFORMANCE114: '1'
-          NETWORK_TOOLKIT_NATIVE_PERFORMANCE_BYTES: '4194304'
-          TOOLKIT_NATIVE_TEST_OUTPUT: ${{ runner.temp }}/network-toolkit-native-transfer114/editor
-        run: go test -mod=vendor ./cmd/network-toolkit -run '^TestNativeEditorTransferInstalledWebView2$' -count=1 -timeout=6m -v
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: native-transfer114-checks
-          path: ${{ runner.temp }}/network-toolkit-native-transfer114
           if-no-files-found: error
           retention-days: 7
       - name: Test visible Windows installer progress
