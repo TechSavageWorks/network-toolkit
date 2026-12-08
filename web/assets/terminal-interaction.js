@@ -424,6 +424,12 @@
     }
     // Console control keys belong to the device, including Ctrl+W, Ctrl+R,
     // Ctrl+D and Ctrl+Z. Suppress the browser action and send exactly once.
+    // Ctrl+Shift+P is the app palette chord: it never reaches the device as
+    // Ctrl+P (the Native terminal matches this), and plain Ctrl+P still does.
+    if (event.ctrlKey && event.shiftKey && !event.metaKey && !event.altKey && key === 'p') {
+      event.preventDefault(); event.stopPropagation();
+      return false;
+    }
     if (event.ctrlKey && !event.metaKey && !event.altKey) {
       const code = key.length === 1 && /^[a-z]$/.test(key) ? key.charCodeAt(0) & 31 :
         ({' ':0,'@':0,'[':27,'\\':28,']':29,'^':30,'_':31,'?':127})[key];

@@ -64,7 +64,7 @@ const fixtureLabelPolicy=(()=>{const scope={window:{}};vm.runInNewContext(fs.rea
   for(let i=0;i<sessions.length;i++){
    const tab=target.locator('[data-terminal-tab="'+sessions[i].id+'"]');
    assert.equal(await tab.locator('.terminal-device-label').innerText(),expected[i],mode+' '+theme);
-   const width=await tab.evaluate(el=>el.getBoundingClientRect().width);
+   const width=await tab.evaluate(el=>(el.closest('.terminal-tab')||el).getBoundingClientRect().width);
    assert(width>=200&&width<=255,'Classic terminal tab outside its width range: '+width);
   }
   if(out)await target.screenshot({path:path.join(out,'terminal-prompt-labels-'+mode+'-'+theme+'.png')});
