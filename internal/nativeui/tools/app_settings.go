@@ -268,6 +268,7 @@ func (s *settingsDialog) selectSection(name string) {
 	s.active = key
 	for k, sec := range s.sections {
 		sec.Hidden = k != key
+		sec.StyleFn = nil
 		sec.Style.Padding, sec.Style.Border = ui.Insets{}, ui.Transparent
 	}
 	for k, b := range s.buttons {
@@ -297,9 +298,7 @@ func sectionText(w ui.Widget) string {
 			b.WriteString(v.Text + " ")
 		case *ui.Select:
 			for _, o := range v.Options {
-				if o.Value == v.Value {
-					b.WriteString(o.Text + " ")
-				}
+				b.WriteString(o.Text + " ")
 			}
 		case *noticeW:
 			b.WriteString(v.label.Text + " ")
@@ -357,12 +356,19 @@ func (s *settingsDialog) buildGeneral() {
 	label.SetValue(e.app.State.String("reportLabel", ""))
 	label.Height, label.FontSize, label.Clear = 32, 13, true
 	// The page lists Interface first in General (#settingsInterfaceMode).
-	mode := ui.NewSelect([]ui.Option{{Value: "native", Text: "Native"}, {Value: "classic", Text: "Classic"}}, e.interfaceMode(), func(v string) {
-		e.app.State.Set("interfaceMode", v)
+	var mode *ui.Select
+	mode = ui.NewSelect([]ui.Option{{Value: "native", Text: "Native"}, {Value: "classic", Text: "Classic"}}, "native", func(v string) {
+		// The running interface does not change unless the restart completes.
+		mode.Value = "native"
+		if v == "classic" {
+			e.confirmInterfaceRestart(v, s.dlg.Close)
+		}
 	})
+	mode.Disabled = e.shell.OnInterfaceRestart == nil
 	mode.FixedW = 120
 	kids := []ui.Widget{
-		settingRow("Interface", "Native draws the app directly with Windows and needs neither WebView2 nor a browser. Classic is the previous screen, which uses WebView2 or a browser window. A change applies the next time Network Toolkit starts.", mode),
+		settingRow("Interface", "Native draws the app directly with Windows and needs neither WebView2 nor a browser. Classic is the previous screen, which uses WebView2 or a browser window. Switching interfaces restarts Network Toolkit.", mode),
+		s.uiScaleRow(),
 		formField("Default report label", label, ""),
 		settingsNotice(notice("", "info", "", "Preferences, saved targets, and connection profiles are stored in the app data folder. Diagnostic results stay in the current session until you export them.")),
 	}
@@ -422,12 +428,30 @@ func (e *env) applyAccent(preview string) {
 	lastCtx.UI.SetTheme(t)
 }
 
-// interfaceMode is the saved choice of the main window's interface.
-func (e *env) interfaceMode() string {
-	if e.app.State.String("interfaceMode", "native") == "classic" {
-		return "classic"
+// confirmInterfaceRestart uses the Editor's restart safeguards. The
+// engine additionally guards active connections and detached windows.
+func (e *env) confirmInterfaceRestart(mode string, closeOrigin func()) {
+	if e.shell.OnInterfaceRestart == nil || lastCtx == nil || mode != "classic" {
+		return
 	}
-	return "native"
+	closeWork := ui.NewCheckbox("Close connections and stop safe diagnostic tools for me", false, nil)
+	var dlg *ui.Dialog
+	restart := ui.NewButton("Restart in Classic", "refresh", ui.BtnPrimary, func() {
+		dlg.Close()
+		if closeOrigin != nil {
+			closeOrigin()
+		}
+		review := (&updater{e: e})
+		review.prepareInstall(func() {
+			if reason := review.installBlock(); reason != "" {
+				e.shell.Toast(strings.NewReplacer("before installing", "before switching interfaces", "Installation was not started", "Network Toolkit did not restart").Replace(reason), "error")
+				return
+			}
+			e.shell.OnInterfaceRestart(mode, closeWork.Checked)
+		})
+	})
+	dlg = ui.NewDialog("Switch to Classic?", stack(8, &ui.Label{Text: "Network Toolkit will restart in Classic. Export any results or terminal output you want to keep.", Size: 13, Tone: ui.ToneText, Wrap: true, LineHeight: 1.5}, closeWork, helpLine("In-flight transfers, configuration changes, and unsaved work are still protected.")), ui.NewButton("Cancel", "", ui.BtnGhost, func() { dlg.Close() }), restart)
+	dlg.Show(lastCtx)
 }
 
 func (s *settingsDialog) buildAppearance() {
@@ -444,7 +468,7 @@ func (s *settingsDialog) buildAppearance() {
 	accent := s.accentPicker()
 	sec := s.sections["appearance"]
 	sec.Children = append(sec.Children, settingRow("Appearance", "Choose a neutral dark or light interface.", theme),
-		s.uiScaleRow(), accent, s.timeSettings())
+		accent, s.timeSettings())
 }
 
 var accentControls struct {

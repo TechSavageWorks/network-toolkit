@@ -43,6 +43,7 @@ type transferPage struct {
 	resetB  *ui.Button
 	slot    *ui.Box
 	clients map[string]*rbClient
+	clip    *rbClip
 	views   map[string]*rbView
 	servers map[string]ui.Widget
 
@@ -54,7 +55,8 @@ func newTransferPage(s *Shell) *transferPage {
 	p := &transferPage{shell: s, protoB: map[string]*ui.Button{}, modeB: map[string]*ui.Button{}, clients: map[string]*rbClient{}, views: map[string]*rbView{}, servers: map[string]ui.Widget{}, localModes: map[string]string{}}
 	p.Axis, p.Gap, p.Align = ui.AxisColumn, 8, ui.AlignStretch
 	p.Grow = 1
-	if s.Engine != nil {
+	p.store = s.workspaceState
+	if p.store == nil && s.Engine != nil {
 		p.store = appstate.Of(s.Engine, s.Post).State
 	}
 	p.proto = "sftp"
@@ -97,6 +99,29 @@ func newTransferPage(s *Shell) *transferPage {
 	return p
 }
 
+// OpenTransferProtocol selects an explicit protocol link. Opening the general
+// File Transfer navigation entry keeps the protocol the user last selected.
+func (s *Shell) OpenTransferProtocol(protocol string) {
+	client := protocol == "sshbrowser"
+	if client {
+		protocol = "sftp"
+	}
+	if _, ok := transferInfo[protocol]; !ok {
+		return
+	}
+	s.Show("sftp")
+	p, ok := s.built["sftp"].(*transferPage)
+	if !ok {
+		return
+	}
+	if p.proto != protocol {
+		p.setProtocol(protocol)
+	}
+	if client && p.mode(protocol) != "client" {
+		p.setMode("client")
+	}
+}
+
 // transferTopButton is the page's top row .btn.small there: 12 px text,
 // padding 5px 10px, 32 px high, a 6 px gap.
 func transferTopButton(b *ui.Button) {
@@ -123,6 +148,7 @@ func (p *transferPage) setProtocol(k string) {
 	if p.store != nil {
 		p.store.Set("fileTransferProtocol", k)
 	}
+	p.shell.rememberWorkspacePage()
 	p.show()
 	p.layout()
 }
@@ -329,7 +355,16 @@ func (ps *rbPanes) update() {
 	ps.remote.update()
 }
 
-func (ps *rbPanes) Measure(_ *ui.Ctx, avail ui.Size) ui.Size { return ui.Size{W: avail.W, H: 260} }
+func (ps *rbPanes) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
+	if math.IsInf(avail.W, 1) {
+		return ui.Size{W: avail.W, H: 260}
+	}
+	available := math.Max(0, avail.W-8)
+	left := math.Round(available * ps.v.c.cfg.Split / 100)
+	local := ui.MeasureOf(x, ps.local, ui.Size{W: left, H: math.Inf(1)})
+	remote := ui.MeasureOf(x, ps.remote, ui.Size{W: available - left, H: math.Inf(1)})
+	return ui.Size{W: avail.W, H: math.Max(260, math.Max(local.H, remote.H))}
+}
 func (ps *rbPanes) Layout(x *ui.Ctx, r ui.Rect) {
 	ps.Bounds = r
 	const sw = 8.0
@@ -402,6 +437,36 @@ func (pv *rbPaneView) Layout(x *ui.Ctx, r ui.Rect) {
 	pv.Box.Layout(x, r)
 }
 
+// Classic attaches file drop to the visible pane, not only its rows. A drop
+// on the address bar or on an empty folder is still a copy to the open folder.
+func (pv *rbPaneView) FileDropInterest() (bool, bool) {
+	c, p := pv.v.c, pv.p
+	available := c.page.x != nil && !c.busy && !c.connecting && p.loaded && !p.loading && p.path != ""
+	if p.side == "remote" {
+		available = available && c.k == "ssh" && c.connected
+	}
+	return true, available
+}
+
+func (pv *rbPaneView) Event(x *ui.Ctx, e *ui.Event) bool {
+	if e.Kind != ui.FileDrop || !x.PointerWithin(pv, e.Pos) {
+		return false
+	}
+	if pv.p.side == "remote" {
+		// Classic refuses direct Explorer drops onto FTP/FTPS because that
+		// path cannot guarantee atomic collision handling. The explicit
+		// file picker and client operations are unchanged.
+		if pv.v.c.k != "ssh" {
+			pv.v.c.setNote("Explorer uploads to FTP/FTPS cannot guarantee safe atomic collision handling. Use SFTP or the explicit FTP transfer controls.", "error")
+			return true
+		}
+		pv.v.uploadPaths(e.Files, true)
+	} else {
+		pv.v.copyLocalDrops(e.Files)
+	}
+	return true
+}
+
 func newRBPaneView(v *rbView, p *rbPane) *rbPaneView {
 	pv := &rbPaneView{v: v, p: p}
 	pv.Axis, pv.Gap, pv.Align = ui.AxisColumn, 6, ui.AlignStretch
@@ -453,7 +518,7 @@ func newRBPaneView(v *rbView, p *rbPane) *rbPaneView {
 	pv.filter.Clear = true
 	pv.filter.Label = "Filter " + title + " files"
 	pv.filter.FontSize, pv.filter.Height = 12, 30
-	pv.list = &fileList{pane: p}
+	pv.list = &fileList{pane: p, dropTarget: pv}
 	pv.list.Focusable, pv.list.Grow = true, 1
 	pv.list.Label = title + " file list"
 	pv.list.OnOpen = func(e rbEntry) {
@@ -466,6 +531,17 @@ func newRBPaneView(v *rbView, p *rbPane) *rbPaneView {
 	}
 	pv.list.OnMenu = func(at ui.Rect) { v.menu(p.side, at) }
 	pv.list.DragOut = func(at ui.Point) *explorerOut { return c.dragOut(p.side, at) }
+	// The cue can check current source state without calling the drop closure
+	// (calling it would start real review/copy work).
+	pv.list.DragCheck = func() func() bool {
+		epoch, request, folder := c.epoch, p.request, p.path
+		identity := c.identity()
+		return func() bool {
+			return !c.busy && !c.connecting && c.epoch == epoch && p.request == request && p.path == folder &&
+				(p.side == "local" || c.connected && c.identity() == identity)
+		}
+	}
+	pv.list.DragAcross = func() func(*ui.Ctx, ui.Point) bool { return c.paneDrop(p.side) }
 	pv.list.OnSelect = func() { c.active = p.side; pv.update() }
 	pv.list.OnKey = func(k ui.Key, ctrl bool) bool {
 		c.active = p.side
@@ -670,7 +746,7 @@ func (d *dragBar) Measure(*ui.Ctx, ui.Size) ui.Size {
 	if d.vertical {
 		return ui.Size{W: 6, H: 20}
 	}
-	return ui.Size{W: 20, H: 6}
+	return ui.Size{W: 20, H: 8} // .transfer-activity-splitter{flex:0 0 8px}
 }
 func (d *dragBar) Layout(_ *ui.Ctx, r ui.Rect) {
 	d.Bounds = r
@@ -684,15 +760,24 @@ func (d *dragBar) Layout(_ *ui.Ctx, r ui.Rect) {
 }
 func (d *dragBar) Paint(x *ui.Ctx, c ui.Canvas) {
 	col := x.Theme.Line
-	if d.dragging || x.Hovered(d) || x.FocusVisible(d) {
+	active := d.dragging || x.Hovered(d) || x.FocusVisible(d)
+	if active {
 		col = x.Theme.Accent
 	}
 	r := d.Bounds
 	if d.vertical {
 		c.FillRoundRect(ui.Rect{X: r.X + r.W/2 - 1, Y: r.Y + r.H/2 - 14, W: 2, H: 28}, 1, col)
-	} else {
-		c.FillRoundRect(ui.Rect{X: r.X + r.W/2 - 20, Y: r.Y + r.H/2 - 1, W: 40, H: 2}, 1, col)
+		return
 	}
+	// .transfer-activity-splitter: an 8 px box (1 px border, 5 px corners,
+	// panel2) with a 44×2 grip 2 px inside its top border.
+	bg, border, grip := x.Theme.Panel2, x.Theme.Border, x.Theme.Muted
+	if active {
+		bg, border, grip = x.Theme.AccentBg, x.Theme.Accent, x.Theme.Accent
+	}
+	c.FillRoundRect(r, 5, bg)
+	c.StrokeRoundRect(ui.Rect{X: r.X + 0.5, Y: r.Y + 0.5, W: r.W - 1, H: r.H - 1}, 4.5, 1, border)
+	c.FillRoundRect(ui.Rect{X: r.X + r.W/2 - 22, Y: r.Y + 3, W: 44, H: 2}, 1, grip)
 }
 func (d *dragBar) pos(p ui.Point) float64 {
 	if d.vertical {

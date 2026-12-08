@@ -2,11 +2,45 @@
 (async()=>{'use strict';const errors=[],sleep=ms=>new Promise(r=>setTimeout(r,ms));addEventListener('error',e=>errors.push(e.message));addEventListener('unhandledrejection',e=>errors.push(String(e.reason?.message||e.reason)));
 const wait=async(fn,label)=>{const end=Date.now()+18000;while(Date.now()<end){const value=fn();if(value)return value;await sleep(30);}throw Error('SFTP121 timeout: '+label);};
 const ed=()=>NetworkToolkitFileEditor,win=()=>NetworkToolkitEditorWindows,browser=()=>NetworkToolkitRemoteBrowser,rect=e=>{const r=e.getBoundingClientRect();return {left:r.left,top:r.top,width:r.width,height:r.height};};
-let original=null,lastSourceHit=null;
+let original=null,lastSourceHit=null,activeCuePath='/one.txt';
 const fields=['uid','id','path','source','content','original','saved','dirty','undo','redo','view','compareView','frozen','saving','binding'];
 function snapshot(){const host=document.querySelector('[data-ed-text]'),rows=[...document.querySelectorAll('[data-rb-rows="remote"] [data-rb-item]')];return {documents:[...ed().documents.values()].map(d=>Object.fromEntries(fields.map(k=>[k,d[k]]))),active:ed().active?.uid||'',window:win().state,startup:globalThis.__networkToolkitStartupState,nativeCapability:/^[a-f0-9]{64}$/.test(globalThis.__networkToolkitNativeSession||''),location:location.pathname,geometry:{width:innerWidth,height:innerHeight,editor:host?rect(host):null,tabs:rows.filter(r=>r.getClientRects().length).map(r=>({uid:r.dataset.rbItem,...rect(r.querySelector('td')||r)}))},errors:[...errors],sourceHit:lastSourceHit};}
 async function execute(c){
  if(c.action==='snapshot')return snapshot();
+ if(c.action==='cue-plan'){
+  activeCuePath=c.destination||'/one.txt';
+  setTheme(activeCuePath==='/one.txt'?'light':'dark');
+  const state=await execute({action:'row',destination:activeCuePath});
+  const b=state.geometry.editor;
+  return {...state,diagnostic:{source:lastSourceHit.point,first:{x:b.left+60,y:b.top+60},second:{x:b.left+120,y:b.top+120}}};
+ }
+ if(c.action==='verify-cue-phase'){
+  const phase=c.destination,want=phase.startsWith('held-');
+  await wait(()=>Boolean(document.querySelector('.terminal-tab-drag-indicator'))===want,'cue visibility at '+phase);
+  // Classic's existing focused file-pane Escape handler clears selection.
+  // Require selection while held and on release; record the actual cancel
+  // reference instead of imposing Native's retained-selection behavior on it.
+  // Win32 mouse_event queues input asynchronously. A hidden cue at press
+  // does not prove that WebView2 has handled mouse-down yet. Wait for the
+  // expected selection using the same bounded observer as cue visibility.
+  const wantSelected=phase!=='escaped'&&phase!=='cancelled';
+  await wait(()=>!!document.querySelector('[data-rb-item="'+CSS.escape(activeCuePath)+'"]')?.classList.contains('selected')===wantSelected,'source selection at '+phase);
+  if(phase==='released'){await wait(()=>[...ed().documents.values()].some(d=>d.path===activeCuePath&&!d.loading&&d.content==='SYNTHETIC DIRECT121 FILE\n'),'released file opened exactly');return execute({action:'verify-dirty'});}
+  if([...ed().documents.values()].some(d=>d.path===activeCuePath))throw Error('Held/cancelled drag opened source at '+phase);
+  return execute({action:'verify-dirty'});
+ }
+ if(c.action==='verify-cue-cleared'){
+  await wait(()=>!document.querySelector('.terminal-tab-drag-indicator'),'copy cue and source notice cleared after cancellation');
+  // OLE consumes one Escape; it must not clear the source selection as a
+  // second keypress in the file pane would.
+  const row=document.querySelector('[data-rb-item="/one.txt"]');
+  if(!row?.classList.contains('selected'))throw Error('Source selection was not retained after OLE cancellation');
+  return execute({action:'verify-dirty'});
+ }
+ if(c.action==='setup-local-cue'){
+  NetworkToolkitEditorFiles.selectPanel('files');document.querySelector('[data-editor-files-side="local"]').click();
+  await browser().load('ssh','local',c.destination,true);return snapshot();
+ }
  if(c.action==='setup-sftp'){
   if(!ed().documents.size)await ed().newDocument();const d=ed().active,ta=document.querySelector('[data-ed-text]');ta.value='SYNTHETIC DIRTY SFTP121 '+(win().state.self?'CHILD':'MAIN');ta.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:ta.value}));ta.value+='\nSECOND EDIT';ta.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:'\nSECOND EDIT'}));ta.setSelectionRange(2,12);d.view={...(d.view||{}),start:2,end:12};original={doc:d,content:d.content,undo:JSON.stringify(d.undo)};
   const host=document.querySelector('[data-ed-files-sidebar]');if(host.hidden)document.querySelector('[data-editor-files-reopen]').click();NetworkToolkitEditorFiles.selectPanel('connections');

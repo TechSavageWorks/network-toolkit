@@ -2,7 +2,7 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),{test}=require('node:test');
 global.self=global;const {Terminal}=require('../web/assets/xterm.js');
 function harness(options,dimensions={},runtime={}){
- const timers=new Map(),decorations=[],refreshes=[],frames=[],painted=new Map();let next=0,clock=0,renders=0;const context={setTimeout:fn=>{timers.set(++next,fn);return next;},clearTimeout:id=>timers.delete(id),performance:{now:()=>clock+=runtime.clockStep||0}};
+ const timers=new Map(),decorations=[],refreshes=[],frames=[],painted=new Map();let next=0,clock=0,renders=0;const context={TextEncoder,setTimeout:fn=>{timers.set(++next,fn);return next;},clearTimeout:id=>timers.delete(id),performance:{now:()=>clock+=runtime.clockStep||0}};
  vm.createContext(context);
  for(const name of ['terminal-shell-syntax.js','terminal-syntax-rules.js','terminal-highlight.js'])vm.runInContext(fs.readFileSync(name==='terminal-highlight.js'&&process.env.TOOLKIT_HIGHLIGHT_SOURCE?process.env.TOOLKIT_HIGHLIGHT_SOURCE:require.resolve('../web/assets/'+name),'utf8'),context);
  const term=new Terminal({cols:80,rows:8,scrollback:100,allowProposedApi:true,...dimensions});Object.defineProperty(term,'element',{value:{getClientRects:()=>[{}]}});
@@ -371,4 +371,91 @@ test('a keyword rule set colors terminal output with the scheme colors and under
  assert(!h.decorations.filter(d=>!d.disposed).some(d=>d.options.foregroundColor==='#ff6060'),'old rule-set colors remained');
  assert(h.controller.tokensAtRow(0).some(token=>token.kind==='address'),'device highlighting did not return');
  h.dispose();
+});
+
+test('copy targets include the whole LLDP MAC, SysName, VLAN name and prompt hostname', async () => {
+ const h = harness({underlines: true});
+ try {
+  const lines = [
+   'LocalPort | ChassisId      PortId PortDescr SysName',
+   '----------+-------------------------------------------',
+   'A3          001122-aabbcc  22     22        LAB CABINET 2',
+   '',
+   'VLAN Name               Status    Ports',
+   '10   Staff Wireless     active    Eth1',
+   'Lab-Access-01(config)# show vlan',
+   'System Name: \x1b[8mNOT COPIED\x1b[0m',
+  ];
+  await h.write(lines.join('\r\n'));
+  const value = (row, word) => h.controller.tokenAt(lines[row].indexOf(word) + 1, row)?.text;
+  assert.equal(value(2, '001122-aabbcc'), '001122-aabbcc');
+  assert.equal(value(2, 'LAB CABINET 2'), 'LAB CABINET 2');
+  assert.equal(value(5, 'Staff Wireless'), 'Staff Wireless');
+  assert.notEqual(value(5, 'active'), 'Staff Wireless');
+  assert.equal(value(6, 'Lab-Access-01'), 'Lab-Access-01');
+  assert.notEqual(value(6, 'config'), 'Lab-Access-01');
+  assert.equal(h.controller.tokensAtRow(7).some(t => t.kind === 'system-name'), false);
+ } finally { h.dispose(); }
+});
+
+test('vendor-neutral port copy uses clear columns or labels, never bare IDs', async () => {
+ const rows = [
+  'LocalPort | ChassisId      PortId PortDescr SysName',
+  '----------+-------------------------------------------',
+  'A3          001122-aabbcc  22     22        LAB SW',
+  'B21         001122-aabbdd  Gi1/0/3 23       LAB SW2',
+  '',
+  'Interface               Status    VLAN',
+  'xe-0/0/0:0               up        42',
+  '',
+  'Source Port: 49152  Destination Port: 443',
+  'Remote Interface = X0',
+  'Port: 99999',
+  'Firmware build 12345',
+  'Port Description: port7',
+  'Port: \x1b[8mA9\x1b[0m',
+  'LocalPort',
+  '---------',
+  'C2',
+ ];
+ const h = harness({underlines:true},{cols:100,rows:24});
+ try {
+  await h.write(rows.join('\r\n'));
+  const ports = row => h.controller.tokensAtRow(row).filter(t => t.kind === 'port-value').map(t=>t.text);
+  for (const [i,want] of [[2,['A3','22']],[3,['B21','Gi1/0/3']],[6,['xe-0/0/0:0']],[8,['49152','443']],[9,['X0']],[16,['C2']]]) {
+   assert.deepEqual(Array.from(ports(i)),want,rows[i]);
+  }
+  for (const i of [0,1,4,5,7,10,11,12,13,14,15]) assert.deepEqual(Array.from(ports(i)),[],rows[i]);
+ } finally { h.dispose(); }
+});
+
+test('port recognition retains the header at the end of a 48-port switch table', async () => {
+ const h = harness({underlines:true},{cols:96,rows:60});
+ try {
+  const rows = ['LocalPort | ChassisId','----------+---------------',
+   ...Array.from({length:48},(_,i)=>('A'+(i+1)).padEnd(12)+'001122-aabbcc')];
+  await h.write(rows.join('\r\n'));
+  assert.equal(h.controller.tokensAtRow(49).find(t => t.kind==='port-value')?.text,'A48');
+ } finally { h.dispose(); }
+});
+
+test('VLAN names and valid IDs are separate contextual copy targets', async () => {
+ const h = harness({underlines:true},{cols:96,rows:25});
+ const rows = [
+  'VLAN', '------------------------', 'DEFAULT_VLAN', 'Storage - Lab', 'Guest_WiFi',
+  '',
+  'VLAN Name               Status    Ports', '20   Staff Wireless     active    Eth1',
+  '',
+  'VLAN ID: 100', 'VLAN ID: 4095', 'vlan 42', 'plain 9001', 'VLAN: \x1b[8mHidden Staff\x1b[0m',
+  '',
+  'VLAN                     | IP Address', 'VOICE_NET                | 192.0.2.1',
+ ];
+ try {
+  await h.write(rows.join('\r\n'));
+  const vlan = row => [...new Set(h.controller.tokensAtRow(row).filter(t=>t.kind.startsWith('vlan-')).map(t=>t.kind+':'+t.text))];
+  for(const [i,want] of [[2,['vlan-name:DEFAULT_VLAN']],[3,['vlan-name:Storage - Lab']],[4,['vlan-name:Guest_WiFi']],[7,['vlan-id:20','vlan-name:Staff Wireless']],[9,['vlan-id:100']],[11,['vlan-id:42']],[16,['vlan-name:VOICE_NET']]]) {
+   assert.deepEqual(vlan(i).sort(),want.sort(),rows[i]);
+  }
+  for(const i of [0,1,5,6,8,10,12,13,14,15]) assert.deepEqual(vlan(i),[],rows[i]);
+ } finally { h.dispose(); }
 });

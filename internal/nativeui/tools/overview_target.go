@@ -30,7 +30,7 @@ func newOverviewTarget(e *env) *overviewTarget {
 	o.input.Label = "Current target"
 	o.input.SetValue(e.currentTarget(tool))
 	o.input.OnEnter = o.start
-	field := ui.VBox(5, fieldLabel("Current target", 11), o.input)
+	field := ui.VBox(6, fieldLabel("Current target", 11), o.input)
 	field.Align, field.Grow = ui.AlignStretch, 1
 	save := newXbtn("", "bookmark", "iconbtn", 13, 6, 40, func() { e.saveCurrentTarget(tool) })
 	save.IconOnly, save.IconSz, save.MinW = true, 16, 40
@@ -43,10 +43,13 @@ func newOverviewTarget(e *env) *overviewTarget {
 	o.run.IconSz = 18
 	entry := ui.HBox(10, field, save, hintBox, o.run)
 	entry.Align = ui.AlignEnd
-	o.w = ui.VBox(16, entry, o.config.sourceControl())
+	// .diagnostic-source-control: 9 px above it, a 32 px select (the
+	// diagnostic pages' is 33 px).
+	o.w = ui.VBox(9, entry, o.config.sourceControl())
+	o.config.source.Height = 32
 	o.w.Align = ui.AlignStretch
 	o.w.StyleFn = func(x *ui.Ctx) ui.Style {
-		return ui.Style{Padding: ui.Sym(14, 16), Background: x.Theme.Panel, Border: x.Theme.Border, BorderW: 1, Radius: 9}
+		return ui.Style{Padding: withBorder(ui.Sym(14, 16)), Background: x.Theme.Panel, Border: x.Theme.Border, BorderW: 1, Radius: 9}
 	}
 	e.app.State.Subscribe("target", o.sync)
 	e.app.State.Subscribe("diagnosticSource", o.config.syncSource)

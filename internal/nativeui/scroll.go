@@ -93,9 +93,9 @@ func (s *Scroll) Paint(x *Ctx, c Canvas) {
 	}
 	c.PopClip()
 	if t := s.thumb(); !t.Empty() && (!s.HoverBar || s.drag || hoveredWithin(x, s)) {
-		col := x.Theme.Border
-		if s.drag || x.Hovered(s) && t.Contains(Point{}) {
-			col = x.Theme.Faint
+		col := x.Theme.Faint
+		if s.drag || x.Hovered(s) && t.Contains(x.Pointer()) {
+			col = x.Theme.Muted
 		}
 		c.FillRoundRect(t, 3, col)
 	}

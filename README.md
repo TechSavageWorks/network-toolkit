@@ -49,14 +49,16 @@ Network Toolkit is for network and systems administrators who want their everyda
 
 ### Connect and transfer
 
-- **Terminal:** connect with SSH, Telnet and supported serial terminals, using saved connections, multiple tabs and macros. Macros run ordered command lists, including multiline Command + Enter steps.
+- **Terminal:** connect with SSH, Telnet and supported serial terminals, using saved connections, multiple tabs and macros. Macros run ordered command lists, including multiline Command + Enter steps. Native and Classic share your terminal context-menu choices. The console bar shows which controls need an open session.
 - **Password manager:** save usernames with passwords or SSH keys in an encrypted vault, with or without a master password; a strength gauge helps you choose one. Save a device's password before you ever connect to it; its SSH host key is checked on the first connection, and a saved password can also answer a Telnet device's login prompts. Each approval prompt can be turned off in Password manager.
-- **File Transfer:** browse, transfer and host files over SFTP, FTP/FTPS and TFTP from one page.
+- **File Transfer:** browse, transfer and host files over SFTP, FTP/FTPS and TFTP from one page. In the Native Windows client, drag Explorer items onto the remote file list or drag between the local and remote lists. Review the destination before copying.
 
 <details>
 <summary><b>More about the Terminal</b></summary>
 
-- Native terminal highlights the row under the pointer. Click a highlighted address, interface or status value to copy it. A brief Copied notice appears in the pane where the copy succeeded.
+- Native terminal highlights the row under the pointer. Click a highlighted address, interface or status value to copy it. Both Native and Classic show a “Click to copy” hint beside the pointer over a copyable value and a themed confirmation in the pane after copying.
+- Terminal tabs show a recognized device name above its address. Names you set in Saved or Recent take priority. The name follows the session across reconnects and separate windows.
+- When a session disconnects, the **Start a terminal** screen lets you **Reconnect** or press **R**. Choose **View output** to see the previous console output.
 - Switch prompts use the full terminal area from the moment you connect or reconnect, including in split panes.
 - The SFTP tab appears for recognized file servers or devices that have successfully offered SFTP. Use Browse SFTP to check an unknown SSH device when needed; connecting never starts that check automatically.
 - Password authentication can reuse a saved password for a standard SSH login-password challenge, including ESXi; MFA and password changes still ask you.
@@ -80,10 +82,17 @@ See the [Terminal guide](docs/guide/terminal.md).
 - **Windows defaults:** with the Windows setup you can make it your default app for text, configuration, script and source files, or pick it under **Open with** for any other file. You can also make it **replace Windows Notepad** system-wide (the way the Notepad Replacer app does, with administrator approval and a one-click undo), or just set it as the Windows default for text files from **App settings → Editor**.
 - **Picks up where you left off:** like Notepad, it reopens the files and unsaved changes you had open last time.
 - **Text size and drag-out:** hold Ctrl and roll the mouse wheel over the text to change its size. Drag a tab's file icon out of the window to save a copy of it on the desktop or in a folder, or to upload it on a web page.
+- **File row copy cue:** while dragging a Files row inside the Native app, a compact hint follows the pointer and clears on Escape or release, matching the Classic copy cue.
+- In a narrow Text Editor window, Docs, Connect and Files open over the document. Widen the window to restore your sidebar layout.
 - **Document Map and Document List:** like Notepad++, a **Document Map** at the right edge shows the whole document and the part on screen (drag its edge to widen it; wide enough, a short document shows its text), and the **Document List** in the sidebar lists the open documents. **More** → **View** chooses which of the sidebar's Docs, Connect and Files buttons it shows, or none for the full width.
+- **Keep a separate copy:** in the Text Editor choose **More → Save copy** to export the current text without changing the open tab or clearing its unsaved edits.
 - **Tools menu:** splits lines at a text such as `&`, joins, sorts and de-duplicates lines, decodes and encodes Base64, URL, hex and HTML text and formats JSON and XML, on files of any size. Each tool explains itself with a tiny example, and Base64 decode can decode the part before a few extra characters at the end, so a one-line encoded settings file becomes readable in three steps (see the [Text Editor guide](docs/guide/editor.md#make-a-one-line-encoded-settings-file-readable)).
 - **Find window:** a Notepad++-style window (Ctrl+F, Ctrl+H, Ctrl+M) finds, counts, replaces and marks text with Normal, Extended (`\n`, `\t`) and regular expression modes, in the selection, the document or all open documents. **Find All** lists every match in a Search results panel at the bottom of the editor, even millions of them, and bookmarks (Ctrl+F2, F2) mark lines to come back to.
-- **Works with the Terminal:** send selected commands to a Terminal session and bring terminal output back into a document.
+- Detached Text Editor windows keep their own sidebar layout. Changing the panel, width or dock in one leaves the main editor layout in place.
+- Choose **More > Text colors** to adjust the editor background, normal text and syntax colors in either interface.
+- **Works with the Terminal:** send selected commands to a Terminal session and bring terminal output back into a document. In a detached SFTP workspace, Edit opens the selected file in the main Text Editor on the same SSH connection.
+- **Move between editor windows:** detach documents into a connected window, or hand eligible local files and drafts to an already open standalone Text Editor. Native and Classic keep unsaved text and supported undo history, and retain the original tab if the destination cannot confirm it.
+- Compare two open documents by their tab names and paths, including files with the same name in different folders.
 - **Compare:** marks moved blocks, uses gray spacers to keep matching lines aligned, and can highlight the changed portions of paired lines. It keeps FortiOS policies with matching IDs and UUIDs aligned across inserted blocks.
 - Related right-click commands are grouped in submenus, and Word Wrap works in large files.
 
@@ -100,42 +109,139 @@ See the [Text Editor guide](docs/guide/editor.md).
 
 ## Screenshots
 
-<sub>All screenshots show the real interface with fictional example data (documentation addresses such as 192.0.2.x and example.com).</sub>
-
-<table>
-  <tr>
-    <td width="50%" align="center"><b>Packet capture explained in plain words</b><br><img src="docs/images/packet-capture.png" alt="Packet capture result saying 2 problems found, a step-by-step check showing that Remote Desktop on 192.0.2.12 refused the connection, and plain explanations of a missing DNS name and the refused connection"></td>
-    <td width="50%" align="center"><b>SSH and serial tabs with readable switch configurations</b><br><img src="docs/images/terminal.png" alt="Terminal with three session tabs showing switch configuration commands, options and values in distinct colors, and a sidebar of saved connections"></td>
-  </tr>
-  <tr>
-    <td align="center"><b>Compare two device configurations with a change map</b><br><img src="docs/images/text-editor-compare.png" alt="Text Editor comparing two switch configurations side by side with added lines highlighted and a change map"></td>
-    <td align="center"><b>SFTP client with local and remote files (light theme)</b><br><img src="docs/images/file-transfer.png" alt="File Transfer connected to an SFTP server, with local and remote file lists and transfer activity"></td>
-  </tr>
-</table>
+Expand a screenshot title to view the image here. All captures use fictional example data.
 
 <details>
-<summary><b>More screenshots</b></summary>
+<summary><b>Copy cue while dragging an Editor file row</b></summary>
+
+<img src="docs/images/native-editor-copy-cue.png" alt="Native Editor Files row held over the document with the pointer-following Copy files cue visible" width="900">
+
+</details>
+
+<details>
+<summary><b>Recover preserved update files</b></summary>
+
+<img src="docs/images/update-cleanup-dark.png" alt="Native Updates settings with Retry cleanup and Show file in folder controls in the dark theme" width="900">
+<img src="docs/images/update-cleanup-light.png" alt="The same update cleanup recovery controls in the light theme" width="900">
+
+</details>
+
+<details>
+<summary><b>Packet capture explained in plain words</b></summary>
+
+<img src="docs/images/packet-capture.png" alt="Packet capture result saying 2 problems found, a step-by-step check showing that Remote Desktop on 192.0.2.12 refused the connection, and plain explanations of a missing DNS name and the refused connection" width="900">
+
+</details>
+
+<details>
+<summary><b>SSH and serial tabs with readable switch configurations</b></summary>
+
+<img src="docs/images/terminal.png" alt="Terminal with three session tabs showing switch configuration commands, options and values in distinct colors, and a sidebar of saved connections" width="900">
+
+</details>
+
+<details>
+<summary><b>Compare two device configurations with a change map</b></summary>
+
+<img src="docs/images/text-editor-compare.png" alt="Text Editor comparing two switch configurations side by side with added lines highlighted and a change map" width="900">
+
+</details>
+
+<details>
+<summary><b>SFTP client with local and remote files (light theme)</b></summary>
+
+<img src="docs/images/file-transfer.png" alt="File Transfer connected to an SFTP server, with local and remote file lists and transfer activity" width="900">
+
+</details>
 
 ### Test a target
 
-<table>
-  <tr><td width="50%"><b>Trace route with hop hostnames and probe times</b><br><img src="docs/images/trace-route.png" alt="Trace route results listing eight hops with hostnames, round-trip times and one hop without a reply" width="440"></td><td width="50%"><b>DNS lookup across common record types</b><br><img src="docs/images/dns-lookup.png" alt="DNS lookup results with A, AAAA, CAA, MX and NS records and their TTLs" width="440"></td></tr>
-  <tr><td width="50%"><b>TCP port checks: open, refused and timed out</b><br><img src="docs/images/tcp-ports.png" alt="TCP ports results showing open, closed and timed-out ports with connect times" width="440"></td><td width="50%"><b>Connection monitor with a ten-minute response-time graph</b><br><img src="docs/images/connection-monitor.png" alt="Connection monitor graph of 600 TCP connection samples with loss and timing statistics" width="440"></td></tr>
-</table>
+<details>
+<summary><b>Trace route with hop hostnames and probe times</b></summary>
+
+<img src="docs/images/trace-route.png" alt="Trace route results listing eight hops with hostnames, round-trip times and one hop without a reply" width="900">
+
+</details>
+
+<details>
+<summary><b>DNS lookup across common record types</b></summary>
+
+<img src="docs/images/dns-lookup.png" alt="DNS lookup results with A, AAAA, CAA, MX and NS records and their TTLs" width="900">
+
+</details>
+
+<details>
+<summary><b>TCP port checks: open, refused and timed out</b></summary>
+
+<img src="docs/images/tcp-ports.png" alt="TCP ports results showing open, closed and timed-out ports with connect times" width="900">
+
+</details>
+
+<details>
+<summary><b>Connection monitor with a ten-minute response-time graph</b></summary>
+
+<img src="docs/images/connection-monitor.png" alt="Connection monitor graph of 600 TCP connection samples with loss and timing statistics" width="900">
+
+</details>
 
 ### Test a website and mail server
 
-<table>
-  <tr><td width="50%"><b>HTTP check with redirects, TLS and timing (light theme)</b><br><img src="docs/images/website-http.png" alt="HTTP check results with status 200, total time, TLS details and a redirect from HTTP to HTTPS" width="440"></td><td width="50%"><b>TLS certificate validation and chain</b><br><img src="docs/images/website-tls.png" alt="TLS certificate results showing a passed validation, TLS 1.3 and the certificate chain" width="440"></td></tr>
-  <tr><td width="50%"><b>SMTP test from connection to test message</b><br><img src="docs/images/smtp-test.png" alt="SMTP test results listing each stage, including STARTTLS and authentication, as passed" width="440"></td><td width="50%"><b>Network discovery with hostnames, vendors and open ports</b><br><img src="docs/images/network-discovery.png" alt="Network discovery of a /25 network listing responding devices with MAC addresses, vendors and open TCP ports" width="440"></td></tr>
-</table>
+<details>
+<summary><b>HTTP check with redirects, TLS and timing (light theme)</b></summary>
+
+<img src="docs/images/website-http.png" alt="HTTP check results with status 200, total time, TLS details and a redirect from HTTP to HTTPS" width="900">
+
+</details>
+
+<details>
+<summary><b>TLS certificate validation and chain</b></summary>
+
+<img src="docs/images/website-tls.png" alt="TLS certificate results showing a passed validation, TLS 1.3 and the certificate chain" width="900">
+
+</details>
+
+<details>
+<summary><b>SMTP test from connection to test message</b></summary>
+
+<img src="docs/images/smtp-test.png" alt="SMTP test results listing each stage, including STARTTLS and authentication, as passed" width="900">
+
+</details>
+
+<details>
+<summary><b>Network discovery with hostnames, vendors and open ports</b></summary>
+
+<img src="docs/images/network-discovery.png" alt="Network discovery of a /25 network listing responding devices with MAC addresses, vendors and open TCP ports" width="900">
+
+</details>
 
 ### Local network, utilities and settings
 
-<table>
-  <tr><td width="50%"><b>IP configuration with public IP and IPv4 settings</b><br><img src="docs/images/local-network.png" alt="Local network IP configuration showing the current adapter settings and an IPv4 settings editor" width="440"></td><td width="50%"><b>Review hosts file changes before saving</b><br><img src="docs/images/hosts-file-review.png" alt="Review hosts file changes dialog showing one changed line before saving" width="440"></td></tr>
-  <tr><td width="50%"><b>IPv4 subnet calculator (light theme)</b><br><img src="docs/images/network-utilities.png" alt="IPv4 subnet calculator showing network, broadcast, usable range and masks for a /26" width="440"></td><td width="50%"><b>Update checks in App settings</b><br><img src="docs/images/settings-updates.png" alt="App settings Updates section with automatic and beta update options and the latest stable release" width="440"></td></tr>
-</table>
+<details>
+<summary><b>IP configuration with public IP and IPv4 settings</b></summary>
+
+<img src="docs/images/local-network.png" alt="Local network IP configuration showing the current adapter settings and an IPv4 settings editor" width="900">
+
+</details>
+
+<details>
+<summary><b>Review hosts file changes before saving</b></summary>
+
+<img src="docs/images/hosts-file-review.png" alt="Review hosts file changes dialog showing one changed line before saving" width="900">
+
+</details>
+
+<details>
+<summary><b>IPv4 subnet calculator (light theme)</b></summary>
+
+<img src="docs/images/network-utilities.png" alt="IPv4 subnet calculator showing network, broadcast, usable range and masks for a /26" width="900">
+
+</details>
+
+<details>
+<summary><b>Update checks in App settings</b></summary>
+
+<img src="docs/images/settings-updates.png" alt="App settings Updates section with automatic and beta update options and the latest stable release" width="900">
+
 </details>
 
 ## Download
@@ -194,6 +300,7 @@ On Linux (beta), extract the `.tar.gz`, run **`./network-toolkit`** from its fol
 
 | Keys | What they do |
 | --- | --- |
+| F1 / Ctrl+Shift+P | Open Help or search commands outside a focused terminal, including while a status notice is visible. A focused terminal sends F1 and Ctrl+Shift+P to the device unless a terminal binding handles them. |
 | Ctrl+F / Ctrl+H / Ctrl+M | Text Editor: open the Find window on Find, Replace or Mark |
 | F3 / Shift+F3 | Text Editor: find next / previous |
 | Ctrl+F2 | Text Editor: bookmark the line (again to remove it) |
@@ -216,9 +323,13 @@ Use scanning, configuration, capture and connection features only on networks an
 
 ## Updates and settings
 
+If update cleanup is pending, **Show file in folder** selects the preserved file and **Retry cleanup** tries again. Automatic retries are limited; the current app and rollback copy are kept.
+
 Use **Check for updates** to check manually; automatic checks run while enabled. Beta updates are available only after opting in to the beta channel. Downloading and installing an update requires explicit approval, and packages are verified against `SHA256SUMS` before installation. Your saved profiles, settings and credential vault are kept. An update does not run Setup: if an older Setup offered the Text Editor for only some file types, **App settings → Updates** offers to run this version's Setup once ([details](docs/guide/settings-and-updates.md#updates)).
 
-Open **App settings** to search General, Appearance, Terminal, Editor, Graphs, Transfers, Network, Updates and Confirmations. On small or low-resolution displays the window scales down automatically; choose your own **Interface size** (50% to 125%) under **App settings → General**. Diagnostic results stay in the current session until you export them. See the [change history](CHANGELOG.md) for what each release changed.
+On Windows, choose **App settings → General → Interface** to switch between Native and Classic. Toolkit restarts in the mode you confirm.
+
+Open **App settings** to search General, Appearance, Terminal, Editor, Graphs, Transfers, Network, Updates and Confirmations. Settings search includes available choices, such as 24-hour time. Command search opens the Hosts file editor or a specific file transfer protocol. On small or low-resolution displays the window scales down automatically; choose your own **Interface size** (50% to 125%) under **App settings → General**. Diagnostic results stay in the current session until you export them. See the [change history](CHANGELOG.md) for what each release changed.
 
 | What | Where |
 | --- | --- |

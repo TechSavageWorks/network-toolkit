@@ -18,12 +18,17 @@ import (
 // Server without the WebView2 Runtime (owner report on v1.21.72), with a
 // stand-in for Edge: the window is a dedicated app window opened through a
 // one-time loopback link, only that window gets the token, pop-out windows are
-// off, and closing the window stops the app. Hosted runners have WebView2, so
-// NETWORK_TOOLKIT_WINDOW=browser chooses the browser window here.
+// off, and closing the window stops the app. The explicit browser override
+// verifies that route regardless of whether WebView2 is installed.
 func TestWindowsBrowserWindow(t *testing.T) {
 	if os.Getenv("NETWORK_TOOLKIT_BROWSER_WINDOW_TEST") != "1" {
 		t.Skip("set NETWORK_TOOLKIT_BROWSER_WINDOW_TEST=1 to run the app with a stand-in browser")
 	}
+	testWindowsBrowserWindow(t, "browser")
+}
+
+func testWindowsBrowserWindow(t *testing.T, override string) {
+	t.Helper()
 	work := t.TempDir()
 	app, standin := filepath.Join(work, "Network_Toolkit.exe"), filepath.Join(work, "browser", "msedge.exe")
 	for _, build := range [][2]string{{app, "."}, {standin, "./testdata/browser-window-standin"}} {
@@ -33,7 +38,7 @@ func TestWindowsBrowserWindow(t *testing.T) {
 		}
 	}
 	cmd := exec.Command(app, "--data-dir", filepath.Join(work, "data"))
-	cmd.Env = append(os.Environ(), "NETWORK_TOOLKIT_WINDOW=browser", "NETWORK_TOOLKIT_BROWSER="+standin)
+	cmd.Env = append(os.Environ(), "NETWORK_TOOLKIT_WINDOW="+override, "NETWORK_TOOLKIT_BROWSER="+standin)
 	// The app's output goes to a file, never a pipe: a pipe kept open by a
 	// process the app started would hold cmd.Wait, and with it the cleanup,
 	// until the test binary's own deadline hid the real failure (CI on v1.21.73).
@@ -116,6 +121,14 @@ func TestWindowsBrowserWindow(t *testing.T) {
 			t.Errorf("%s without the window's cookie (or a used link) must be refused without a token: %d", address, response.StatusCode)
 		}
 	}
+	settings, err := readRootSettings(filepath.Join(work, "data", "Network_Toolkit.settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, present := settings.members["interfaceMode"]; present {
+		t.Fatal("the browser launch wrote an interface preference")
+	}
+	t.Logf("real Toolkit startup opened a Classic browser window (launch override %q); settings left intact", override)
 	// Closing the window: the stand-in exits and stops polling; the app stops.
 	if err := os.WriteFile(filepath.Join(work, "browser", "close"), nil, 0o600); err != nil {
 		t.Fatal(err)

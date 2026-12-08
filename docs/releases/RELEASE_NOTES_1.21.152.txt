@@ -1,0 +1,9 @@
+Network Toolkit 1.21.152
+
+What's New
+- In Native and Classic, choose whether Toolkit should close its terminal and idle file connections and stop eligible diagnostics before restarting. The option is off by default.
+- Active transfers, unsaved work, and other work that cannot safely be interrupted still block restart.
+
+Additional details
+- Works for both mode switching and installing a staged update. Ordinary Quit is unchanged.
+- This full release is available on the Stable update channel.

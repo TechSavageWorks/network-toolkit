@@ -31,21 +31,23 @@ type sidebarState struct {
 	backdrop  *drawerBackdrop
 	// navSlot is #appNavigationSlot: Show navigation and Search, shown in
 	// the heading (or the footer) of a narrow window.
-	navSlot   *nativeui.Box
-	menuBtn   *nativeui.IconButton
-	footBox   *nativeui.Box
-	engineDot *nativeui.Fixed
-	engineTxt *nativeui.Label
-	engineSub *nativeui.Label
-	running   *nativeui.Label
-	utility   *nativeui.Box
-	hostname  string
-	badges    map[string]string
-	online    int // 0 connecting, 1 connected, 2 disconnected
-	collapsed bool
-	narrow    bool
-	drawer    bool
-	shortWin  bool
+	navSlot    *nativeui.Box
+	menuBtn    *nativeui.IconButton
+	footBox    *nativeui.Box
+	engineDot  *nativeui.Fixed
+	engineTxt  *nativeui.Label
+	engineSub  *nativeui.Label
+	running    *nativeui.Label
+	utility    *nativeui.Box
+	search     *nativeui.Button
+	modeButton *nativeui.IconButton
+	hostname   string
+	badges     map[string]string
+	online     int // 0 connecting, 1 connected, 2 disconnected
+	collapsed  bool
+	narrow     bool
+	drawer     bool
+	shortWin   bool
 	// placedRail is the collapse placeChrome last applied.
 	placedRail bool
 }
@@ -155,15 +157,19 @@ func (s *Shell) buildSidebar() {
 	}
 	search := nativeui.NewButton("Search", "", nativeui.BtnGhost, call(&s.OnSearch))
 	search.Small, search.FontSize = true, 12
-	search.Tooltip = "Search tools and commands (Ctrl+Shift+P)"
+	search.Label, search.Tooltip = "Search tools and commands", "Search tools and commands (Ctrl+Shift+P)"
+	search.PreserveTextWidth = true
+	s.search = search
 	theme := &themeButton{IconButton: nativeui.NewIconButton("moon", "Switch color theme", call(&s.OnTheme))}
 	settings := nativeui.NewIconButton("settings", "App settings", call(&s.OnSettings))
 	help := nativeui.NewIconButton("", "Keyboard shortcuts and help (F1)", call(&s.OnHelp))
 	help.Glyph = "?"
-	for _, b := range []*nativeui.IconButton{theme.IconButton, settings, help} {
+	s.modeButton = nativeui.NewIconButton("arrowSwap", "Switch to Classic interface", call(&s.OnInterfaceSwitch))
+	s.modeButton.Hidden = true
+	for _, b := range []*nativeui.IconButton{theme.IconButton, settings, s.modeButton, help} {
 		b.Size, b.Radius = 26, 6
 	}
-	s.utility = &nativeui.Box{Node: nativeui.Node{Children: []nativeui.Widget{search, theme, settings, help, nativeui.Spacer(), s.running}}, Axis: nativeui.AxisRow, Gap: 5, Align: nativeui.AlignCenter}
+	s.utility = &nativeui.Box{Node: nativeui.Node{Children: []nativeui.Widget{search, theme, settings, s.modeButton, help, nativeui.Spacer(), s.running}}, Axis: nativeui.AxisRow, Gap: 5, Align: nativeui.AlignCenter}
 	engineRow := nativeui.HBox(7, s.engineDot, s.engineTxt)
 	engineRow.Align = nativeui.AlignCenter
 	engineRow.StyleFn = func(*nativeui.Ctx) nativeui.Style {
@@ -210,6 +216,7 @@ func (s *Shell) connectState() {
 		return
 	}
 	a := appstate.Of(s.Engine, s.Post)
+	s.connectWorkspaceNavigation(a.State)
 	ever := false
 	update := func() {
 		jobs := a.Jobs.List()
@@ -303,10 +310,12 @@ func (s *Shell) placeChrome() {
 		// visibility:hidden keeps its line.
 		s.engineSub.ColorFn = func(*nativeui.Ctx) nativeui.Color { return nativeui.Color{} }
 	}
-	s.utility.Wrap = rail
+	s.utility.Wrap = true
 	s.utility.Justify = nativeui.AlignStart
 	s.utility.Gap = 5
+	s.search.IconOnly, s.search.Icon = rail, ""
 	if rail {
+		s.search.Icon = "search"
 		s.utility.Justify, s.utility.Gap = nativeui.AlignCenter, 3
 	}
 	s.engineDot.FixedW, s.engineDot.FixedH = 6, 6
@@ -334,6 +343,9 @@ func (s *Shell) placeChrome() {
 // lays the shell out.
 func (s *Shell) Layout(x *nativeui.Ctx, r nativeui.Rect) {
 	s.toastStack().ctx = x
+	if s.modeButton != nil {
+		s.modeButton.Hidden = s.OnInterfaceRestart == nil || s.OnInterfaceSwitch == nil
+	}
 	if s.side == nil {
 		s.Box.Layout(x, r)
 		return
@@ -384,13 +396,18 @@ func (b *navButton) active() bool {
 }
 
 func (b *navButton) open() {
-	id := b.item.ID
+	b.shell.OpenNavigation(b.item.ID)
+}
+
+// OpenNavigation follows the same saved destination for sidebar and
+// command-palette entries representing a group of tools.
+func (s *Shell) OpenNavigation(id string) {
 	if fn := navOpen[id]; fn != nil {
-		if p := fn(); p != "" {
+		if p := fn(s); p != "" {
 			id = p
 		}
 	}
-	b.shell.Show(id)
+	s.Show(id)
 }
 
 func (b *navButton) Measure(*nativeui.Ctx, nativeui.Size) nativeui.Size {

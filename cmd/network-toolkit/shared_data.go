@@ -102,7 +102,7 @@ var sharedDataKeys = []sharedKey{
 	{Name: "colorPickerPreferences", Kind: sharedMap, Live: true}, // recent and saved colors
 	{Name: "diagnosticColors", Kind: sharedMap, Live: true},       // good / warning / bad colors
 	{Name: "resultTimePreferences", Kind: sharedMap},              // 12/24-hour clock and time zone
-	{Name: "interfaceMode", Kind: sharedValue},                    // Windows main window: "native" (default) or "classic" (native_window_windows.go)
+	{Name: "interfaceMode", Kind: sharedValue},                    // Windows interface selection; set by a deliberate mode switch
 
 	// Terminal settings (Appearance, Features, Mouse & keyboard, confirmations).
 	{Name: "terminalAppearance", Kind: sharedMap, Live: true},

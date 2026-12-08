@@ -24,7 +24,7 @@ func init() {
 		Build:       func(s *app.Shell) ui.Widget { return pageScroll(newProfilesPage(envOf(s)).root) },
 		Actions: func(s *app.Shell) ui.Widget {
 			e := envOf(s)
-			add := newXbtn("Add target", "plus", "primary", 12, 10, 30, func() { e.profileDialog("") })
+			add := newXbtn("Add target", "plus", "primary", 12, 10, 32, func() { e.profileDialog("") })
 			add.Gap = 6
 			return add
 		},

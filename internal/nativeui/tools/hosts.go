@@ -22,6 +22,7 @@ import (
 // Windows' approval stay in the engine).
 
 func init() {
+	app.SetNavMember("hosts", "local")
 	app.Register("hosts", app.Page{
 		Title:      "Hosts file",
 		FullBleed:  true,

@@ -10,12 +10,14 @@
 .nt-terminal-copy-tools button[hidden]{display:none}
 .nt-terminal-copy-hover .nt-terminal-copy-tools,.nt-terminal-copy-tools:focus-within{opacity:1}
 .nt-terminal-copy-hover .nt-terminal-copy-tools button,.nt-terminal-copy-tools:focus-within button{pointer-events:auto}
-.nt-terminal-copy-token-hover .xterm-screen{cursor:copy}
-.nt-terminal-copy-hint{position:absolute;z-index:13;display:none;max-width:190px;padding:3px 6px;border-radius:4px;background:var(--panel,#152238);color:var(--text,#e7eefb);border:1px solid var(--line,#34465f);box-shadow:0 1px 5px #0003;font:11px/1.35 "Segoe UI",sans-serif;pointer-events:none;user-select:none}
+.nt-terminal-copy-token-hover .xterm-screen{cursor:default}
+.nt-terminal-copy-hint{position:absolute;z-index:13;display:none;box-sizing:border-box;height:17px;padding:1px 4px;border-radius:4px;background:var(--panel,#152238);color:var(--text,#e7eefb);border:1px solid var(--border,#34465f);font:10px/13px "Segoe UI",sans-serif;pointer-events:none;user-select:none}
 .nt-terminal-copy-hint.visible{display:block}
 .nt-terminal-copy-status{position:absolute;right:6px;bottom:5px;z-index:14;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;pointer-events:none}
-.nt-terminal-copy-confirmed .nt-terminal-copy-status{width:auto;height:auto;max-width:calc(100% - 12px);overflow:hidden;clip-path:none;text-overflow:ellipsis;padding:3px 7px;border:1px solid var(--line,#34465f);border-radius:5px;background:var(--panel,#152238);color:var(--text,#e7eefb);font:11px/1.4 "Segoe UI",sans-serif;box-shadow:0 1px 5px #0003}
+.nt-terminal-copy-confirmed .nt-terminal-copy-status{right:8px;bottom:8px;display:flex;align-items:center;gap:7px;box-sizing:border-box;width:auto;height:32px;max-width:calc(100% - 16px);overflow:hidden;clip-path:none;padding:0 10px 0 8px;border:1px solid var(--border);border-radius:8px;background:var(--panel);color:var(--text);font:600 12px/1.4 "Segoe UI",sans-serif;box-shadow:0 2px 8px #0002}
+.nt-terminal-copy-confirmed .nt-terminal-copy-status::before{content:"";flex:0 0 16px;height:16px;border-radius:50%;background:color-mix(in srgb,var(--good) 16%,transparent)}
+.nt-terminal-copy-confirmed .nt-terminal-copy-status::after{content:"";position:absolute;left:12px;top:11px;width:8px;height:4px;border-left:2px solid var(--good);border-bottom:2px solid var(--good);transform:rotate(-45deg)}
 @media (prefers-reduced-motion:reduce){.nt-terminal-copy-tools{transition:none}}
 /* Copy line is available from the context menu. Output has no hover buttons. */
-.nt-terminal-copy-tools,.nt-terminal-copy-hint{display:none!important;pointer-events:none!important}
+.nt-terminal-copy-tools{display:none!important;pointer-events:none!important}
 .nt-terminal-copy-row-highlight{border:0}

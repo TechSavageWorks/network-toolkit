@@ -63,7 +63,7 @@ func utf16z(s string) *uint16 {
 	return &b[0]
 }
 
-func runPicker(save bool, suggest string) (string, error) {
+func runPicker(save bool, suggest, title string) (string, error) {
 	buf := make([]uint16, 32768)
 	if suggest != "" {
 		copy(buf, utf16.Encode([]rune(suggest)))
@@ -74,8 +74,10 @@ func runPicker(save bool, suggest string) (string, error) {
 	o.Size = uint32(unsafe.Sizeof(o))
 	proc := pGetOpenFileNameW
 	if save {
-		o.Flags |= ofnOverwritePrompt
-		o.Title = utf16z("Save as")
+		if title == "Save as" {
+			o.Flags |= ofnOverwritePrompt
+		}
+		o.Title = utf16z(title)
 		if dir := filepath.Dir(suggest); suggest != "" && filepath.IsAbs(suggest) {
 			o.InitialDir = utf16z(dir)
 			name := utf16.Encode([]rune(filepath.Base(suggest)))
@@ -102,5 +104,7 @@ func runPicker(save bool, suggest string) (string, error) {
 	return path, nil
 }
 
-func openFileDialog() (string, error)               { return runPicker(false, "") }
-func saveFileDialog(suggest string) (string, error) { return runPicker(true, suggest) }
+func openFileDialog() (string, error)               { return runPicker(false, "", "") }
+func saveFileDialog(suggest string) (string, error) { return runPicker(true, suggest, "Save as") }
+
+func saveCopyDialog(suggest string) (string, error) { return runPicker(true, suggest, "Save copy") }

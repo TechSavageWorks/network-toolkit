@@ -23,29 +23,31 @@ type Editor struct {
 	docs   []*Document
 	active *Document
 
-	labels   bool // toolbar shows text (More → View → Toolbar buttons)
-	toolbar  *ui.Box
-	buttons  map[string]*toolButton
-	options  *ui.Box
-	eol      *ui.Select
-	indent   *ui.Select
-	wrap     *ui.Checkbox
-	syntax   *ui.Checkbox
-	language *ui.Select
-	encoding *ui.Select
-	bom      *ui.Checkbox
-	fontSize *ui.TextField
-	palette  *ui.Select
-	tabs     *ui.TabStrip
-	view     *View
-	empty    *blankView
-	body     *ui.Box // the document area: tabs, the text or the empty state
-	sidebar  *edSidebar
-	docMap   *docMap
-	work     *ui.Box // .nt-editor-workspace: the sidebar, the document area and the map
-	message  *ui.Label
-	position *ui.Label
-	size     *ui.Label
+	labels      bool // toolbar shows text (More → View → Toolbar buttons)
+	toolbar     *ui.Box
+	buttons     map[string]*toolButton
+	options     *ui.Box
+	eol         *ui.Select
+	indent      *ui.Select
+	wrap        *ui.Checkbox
+	syntax      *ui.Checkbox
+	language    *ui.Select
+	encoding    *ui.Select
+	bom         *ui.Checkbox
+	fontSize    *ui.TextField
+	palette     *ui.Select
+	colorPanel  *ui.Scroll
+	colorInputs map[string]editorColorInput
+	tabs        *ui.TabStrip
+	view        *View
+	empty       *blankView
+	body        *ui.Box // the document area: tabs, the text or the empty state
+	sidebar     *edSidebar
+	docMap      *docMap
+	work        *ui.Box // .nt-editor-workspace: the sidebar, the document area and the map
+	message     *ui.Label
+	position    *ui.Label
+	size        *ui.Label
 
 	// Preferences (editorPreferences).
 	wordWrap   bool
@@ -89,7 +91,9 @@ type Editor struct {
 	savedRows []savedRequest
 	savedBar  ui.Widget
 	// dragAPI and tabDrag: a tab dragged out as a file (tabdrag.go).
-	dragAPI *tabDragAPI
+	dragAPI      *tabDragAPI
+	fileDropBusy bool
+	imports      map[*Document]func()
 	// away is the tab being dragged away from its strip (tabmove.go).
 	away    *tabAway
 	tabDrag *tabDrag
@@ -101,12 +105,14 @@ type Editor struct {
 	// restore) and names the documents it kept; they are not asked about.
 	keepForClose func() map[*Document]bool
 	// win moves documents between editor windows (nil without a shell).
-	win  *windowSync
-	main *ui.Box
+	win      *windowSync
+	main     *ui.Box
+	handover *documentHandover
 
 	// dialogs abstract the native file pickers (tests replace them).
 	pickOpen func() (string, error)
 	pickSave func(suggest string) (string, error)
+	pickCopy func(suggest string) (string, error)
 }
 
 // errCancelled is a closed file picker.
@@ -114,7 +120,7 @@ var errCancelled = errors.New("cancelled")
 
 // New makes the editor over a backend; post runs a function on the window thread.
 func NewEditor(b Backend, post func(func())) *Editor {
-	e := &Editor{backend: b, post: post, buttons: map[string]*toolButton{}, highlight: true, askOnClose: true, paletteName: "auto", customColors: map[string]string{}, pickOpen: openFileDialog, pickSave: saveFileDialog}
+	e := &Editor{backend: b, post: post, buttons: map[string]*toolButton{}, highlight: true, askOnClose: true, paletteName: "auto", customColors: map[string]string{}, pickOpen: openFileDialog, pickSave: saveFileDialog, pickCopy: saveCopyDialog}
 	e.Grow = 1
 	e.Label = "Network Toolkit text editor"
 	e.buildToolbar()
@@ -131,7 +137,7 @@ func NewEditor(b Backend, post func(func())) *Editor {
 	e.docMap = newDocMap(e)
 	e.work = &ui.Box{Node: ui.Node{Grow: 1, Shrink: true}, Axis: ui.AxisRow, Align: ui.AlignStretch}
 	e.placeWorkspace()
-	e.message = ui.Text("Ready", 10, ui.WeightNormal, ui.ToneMuted)
+	e.message = ui.Text("Ready to open a document.", 10, ui.WeightNormal, ui.ToneMuted)
 	e.message.Grow = 1
 	e.message.Shrink = true
 	e.position = ui.Text("", 10, ui.WeightNormal, ui.ToneMuted)
@@ -140,7 +146,8 @@ func NewEditor(b Backend, post func(func())) *Editor {
 	status.StyleFn = func(x *ui.Ctx) ui.Style {
 		return ui.Style{Padding: ui.Sym(6, 12), Border: x.Theme.Border, BorderW: 1, BorderSides: ui.Sides(true, false, false, false)}
 	}
-	e.main = &ui.Box{Node: ui.Node{Children: []ui.Widget{e.toolbar, e.options, e.tools.wrap, e.work, e.find.results, status}}, Axis: ui.AxisColumn, Align: ui.AlignStretch}
+	e.buildColorPanel()
+	e.main = &ui.Box{Node: ui.Node{Children: []ui.Widget{e.toolbar, e.options, e.colorPanel, e.tools.wrap, e.work, e.find.results, status}}, Axis: ui.AxisColumn, Align: ui.AlignStretch}
 	e.main.StyleFn = func(x *ui.Ctx) ui.Style {
 		return ui.Style{Background: x.Theme.Panel, Border: x.Theme.Border, BorderW: 1, Radius: 8, Padding: ui.Uniform(1)}
 	}
@@ -154,6 +161,14 @@ func NewEditor(b Backend, post func(func())) *Editor {
 func (e *Editor) placeWorkspace() {
 	off := !e.mapOn || e.cmp != nil
 	e.docMap.Hidden, e.docMap.resize.Hidden = off, off
+	if e.sidebar.drawer() {
+		e.work.Children = []ui.Widget{e.body, e.docMap.resize, e.docMap}
+		e.Children = []ui.Widget{e.main, e.sidebar, e.find.win}
+		return
+	}
+	if e.main != nil {
+		e.Children = []ui.Widget{e.main, e.find.win}
+	}
 	if e.sidebar.prefs.Dock == "right" {
 		e.work.Children = []ui.Widget{e.body, e.docMap.resize, e.docMap, e.sidebar}
 	} else {
@@ -239,7 +254,7 @@ func (e *Editor) buildOptions() {
 		langs = append(langs, ui.Option{Value: l.ID, Text: l.Label})
 	}
 	e.language = optSelect(langs, "", 215, func(v string) {
-		if d := e.active; d != nil {
+		if d := e.active; d != nil && !d.frozen {
 			d.Language = v
 			if v != "" {
 				d.Language = syntax.Valid(v)
@@ -258,7 +273,14 @@ func (e *Editor) buildOptions() {
 	e.fontSize.SetValue("13")
 	e.fontSize.FixedW, e.fontSize.Height, e.fontSize.FontSize = 50, 26, 11
 	e.fontSize.Tooltip = "Hold Ctrl and use the mouse wheel over editor text to zoom"
-	e.palette = optSelect(opts("auto", "Follow app", "dark", "Dark", "light", "Light", "pastel", "Pastel", "forest", "Forest", "highContrast", "High contrast", "custom", "Custom"), "auto", 102, func(v string) { e.paletteName = v; e.keepPreferences() })
+	e.palette = optSelect(opts("auto", "Follow app", "dark", "Dark", "light", "Light", "pastel", "Pastel", "forest", "Forest", "highContrast", "High contrast", "custom", "Custom"), "auto", 102, func(v string) {
+		e.paletteName = v
+		if v == "custom" {
+			e.colorPanel.Hidden = false
+			e.relayout()
+		}
+		e.keepPreferences()
+	})
 	e.options = &ui.Box{Node: ui.Node{Children: []ui.Widget{
 		optLabel("Line endings", e.eol), optLabel("Indent", e.indent), e.wrap, e.syntax,
 		optLabel("Language", e.language), optLabel("Encoding", e.encoding), e.bom,
@@ -274,7 +296,18 @@ func (e *Editor) buildOptions() {
 func (e *Editor) Layout(x *ui.Ctx, r ui.Rect) {
 	e.x = x
 	e.Bounds = r
+	e.sidebar.responsive(x)
+	// On short windows, scroll the optional colors instead of squeezing the text.
+	e.colorPanel.MaxH = min(160, r.H*0.24)
 	e.main.Layout(x, r)
+	if e.sidebar.drawer() {
+		width := min(360.0, max(0.0, r.W-28))
+		left := r.X
+		if e.sidebar.prefs.Dock == "right" {
+			left = r.Right() - width
+		}
+		e.sidebar.Layout(x, ui.Rect{X: left, Y: r.Y, W: width, H: r.H})
+	}
 	if !e.find.win.Hidden {
 		e.find.win.Layout(x, e.find.place(x, r))
 	}
@@ -326,18 +359,18 @@ func (e *Editor) refresh() {
 	if !e.split {
 		e.view.Doc = d
 		e.view.Hidden = d == nil
-		e.tabs.Hidden = len(e.docs) == 0
+		e.tabs.Hidden = false
 	}
 	e.empty.Hidden = len(e.docs) != 0 || e.split
 	if e.grid != nil {
-		e.grid.Hidden = len(e.docs) == 0
+		e.grid.Hidden = !e.split
 	}
-	if e.sidebar != nil && e.sidebar.panel() == "documents" && !e.sidebar.prefs.Collapsed {
+	if e.sidebar != nil && e.sidebar.panel() == "documents" && !e.sidebar.collapsed() {
 		e.sidebar.docs.render()
 	}
 	for _, id := range []string{"save", "saveAs", "reload", "undo", "redo", "goto", "find", "replace", "sendTerminal", "tools", "compare", "split"} {
 		if b := e.buttons[id]; b != nil {
-			b.Disabled = d == nil || d.Loading
+			b.Disabled = d != nil && (d.Loading || d.frozen)
 		}
 	}
 	e.syncWindowButtons()
@@ -429,7 +462,7 @@ func (e *Editor) setIndent(v string) {
 // unsaved change, as in the page.
 func (e *Editor) setFormat(change func(*Format)) {
 	d := e.active
-	if d == nil {
+	if d == nil || d.frozen || d.Loading {
 		return
 	}
 	before := d.Format
@@ -518,7 +551,7 @@ func (e *Editor) Open() {
 // OpenPath opens a local file (or shows it when it is already open).
 func (e *Editor) OpenPath(path string) {
 	for _, d := range e.docs {
-		if !d.Untitled && strings.EqualFold(filepath.Clean(d.Path), filepath.Clean(path)) {
+		if !d.Untitled && d.Kind == "local" && strings.EqualFold(filepath.Clean(d.Path), filepath.Clean(path)) {
 			e.activate(d)
 			return
 		}
@@ -563,6 +596,9 @@ func (e *Editor) drop(d *Document) {
 		}
 		e.docs = append(e.docs[:i], e.docs[i+1:]...)
 		delete(e.groups, d)
+		if cancel := e.imports[d]; cancel != nil {
+			cancel()
+		}
 		d.Close()
 		e.find.closed(d)
 		if e.active == d {
@@ -576,7 +612,13 @@ func (e *Editor) drop(d *Document) {
 		break
 	}
 	if len(e.docs) == 0 {
-		e.setMessage("Ready", false)
+		if e.cmp != nil {
+			e.closeCompare()
+		}
+		if e.split {
+			e.single()
+		}
+		e.setMessage("No open documents.", false)
 	}
 	e.refresh()
 	e.relayout()
@@ -584,6 +626,10 @@ func (e *Editor) drop(d *Document) {
 
 // closeDoc closes a tab, asking first when it has unsaved changes.
 func (e *Editor) closeDoc(d *Document) {
+	if d.frozen {
+		e.setMessage("Wait for the document move to finish before closing this tab.", true)
+		return
+	}
 	if d.Dirty() && e.askOnClose {
 		e.ask(askOptions{title: "Close file", message: "Discard unsaved changes to " + d.Name() + "?", accept: "Discard and close", danger: true}, func(string) { e.closed(d) })
 		return
@@ -594,6 +640,10 @@ func (e *Editor) closeDoc(d *Document) {
 // closed drops a tab the user closed, remembering a saved local file
 // (rememberClosedDocument in file-editor.js).
 func (e *Editor) closed(d *Document) {
+	if d.frozen {
+		e.setMessage("Wait for the document move to finish before closing this tab.", true)
+		return
+	}
 	if e.onClosed != nil && !d.Dirty() && !d.saveFailed && !d.Loading && !d.Untitled && d.Source == "Local computer" && (d.Kind == "local" || d.Kind == "localDraft") {
 		e.onClosed(d.Path)
 	}
@@ -602,14 +652,25 @@ func (e *Editor) closed(d *Document) {
 
 // CloseAll is Close editor: every tab, asking once for the unsaved ones.
 func (e *Editor) CloseAll() {
+	if e.handoverBusy() {
+		e.setMessage("Wait for the document hand-over to finish before closing the editor.", true)
+		return
+	}
 	dirty := 0
 	for _, d := range e.docs {
+		if d.frozen {
+			e.setMessage("Wait for pending document moves before closing the editor.", true)
+			return
+		}
 		if d.Dirty() {
 			dirty++
 		}
 	}
 	closeAll := func(string) {
 		for len(e.docs) > 0 {
+			if e.docs[0].frozen {
+				return
+			}
 			e.closed(e.docs[0])
 		}
 	}
@@ -623,7 +684,7 @@ func (e *Editor) CloseAll() {
 // Save writes the active document; as (or an untitled document) asks where.
 func (e *Editor) Save(as bool) {
 	d := e.active
-	if d == nil || d.Loading {
+	if d == nil || d.Loading || d.frozen {
 		return
 	}
 	if d.Binary {
@@ -674,7 +735,7 @@ func (e *Editor) Save(as bool) {
 // Reload reads the file again, asking first when there are unsaved changes.
 func (e *Editor) Reload() {
 	d := e.active
-	if d == nil || d.Loading || d.Untitled {
+	if d == nil || d.Loading || d.Untitled || d.frozen {
 		return
 	}
 	run := func(string) {
@@ -773,6 +834,9 @@ func (e *Editor) goLine(d *Document, n int64) {
 // Event takes the editor's shortcuts from any control inside it.
 func (e *Editor) Event(x *ui.Ctx, ev *ui.Event) bool {
 	e.x = x
+	if ev.Kind == ui.FileDrop {
+		return e.receiveFileDrop(x, ev)
+	}
 	if ev.Kind == ui.KeyDown && ev.Key == ui.KeyEscape && e.cancelAway() {
 		return true
 	}
@@ -972,24 +1036,39 @@ func (e *Editor) openTabMenu(x *ui.Ctx, d *Document, at ui.Point) {
 			}
 		}},
 	}
-	ui.OpenMenu(x, ui.Rect{X: at.X, Y: at.Y, W: 1, H: 0}, items, 220)
+	ui.OpenMenuAt(x, at, items, 220)
 }
 
-// compareToMenu lists the other open documents to compare d with.
+// compareToMenu shows the path, source and tab number so two same-named
+// documents can be distinguished, including dirty and remote documents.
 func (e *Editor) compareToMenu(x *ui.Ctx, d *Document, at ui.Point) {
-	var items []ui.MenuItem
-	for _, o := range e.docs {
-		if o == d {
+	items := []ui.MenuItem{{Title: true, Text: "Compare " + d.Name() + " to…"}}
+	for i, target := range e.docs {
+		if target == d {
 			continue
 		}
-		o := o
-		items = append(items, ui.MenuItem{Text: o.Name(), Hint: o.Source, Action: func() { e.compareWith(d, o) }})
+		name := target.Name()
+		if target.Dirty() {
+			name += " · Unsaved"
+		}
+		items = append(items, ui.MenuItem{
+			Text: name,
+			Sub:  fmt.Sprintf("%s · %s · Tab %d", target.Source, target.Path, i+1),
+			Action: func() {
+				if e.indexOf(d) < 0 || e.indexOf(target) < 0 {
+					e.setMessage("Those documents are no longer available for comparison.", true)
+					return
+				}
+				e.compareWith(d, target)
+			},
+		})
 	}
-	if len(items) == 0 {
+	if len(items) == 1 {
 		e.setMessage("Open another document in this window to compare.", false)
 		return
 	}
-	ui.OpenMenu(x, ui.Rect{X: at.X, Y: at.Y, W: 1, H: 0}, items, 220)
+	items = append(items, ui.MenuItem{Divider: true}, ui.MenuItem{Text: "Cancel"})
+	ui.OpenChoiceMenu(x, at, items, 420)
 }
 
 // openContextMenu is the text's right-click menu (editor-context-menu.js:
@@ -1039,6 +1118,9 @@ func (e *Editor) openMore() {
 	}
 	b := e.buttons["more"]
 	items := []ui.MenuItem{
+		{Text: "Save copy", Disabled: !canSaveCopy(e.active), Action: e.saveCopy},
+		{Text: "Text colors", Action: e.toggleColorPanel},
+		{Divider: true},
 		{Text: "Document map", Checked: e.mapOn, Action: func() { e.setDocumentMap(!e.mapOn) }},
 		{Text: "Document list", Checked: e.sidebar.shown["documents"], Action: func() { e.setSidebarPanel("documents", !e.sidebar.shown["documents"]) }},
 		{Text: "Connections", Checked: e.sidebar.shown["connections"], Action: func() { e.setSidebarPanel("connections", !e.sidebar.shown["connections"]) }},

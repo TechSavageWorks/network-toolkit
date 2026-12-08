@@ -205,7 +205,10 @@ type Button struct {
 	Selected bool
 	// IconOnly draws only the icon (the editor's icon toolbar).
 	IconOnly bool
-	OnClick  func()
+	// PreserveTextWidth keeps the existing text target width when the button
+	// changes to an icon face (for example, the collapsed navigation rail).
+	PreserveTextWidth bool
+	OnClick           func()
 	// Height overrides min-height (the target bar's 40 px buttons).
 	Height float64
 	// Compact is the Text Editor toolbar's button (editorToolButton): 28 px
@@ -286,14 +289,18 @@ func (b *Button) baseMetrics() (padV, padH, minH, gap, icon float64) {
 func (b *Button) Measure(x *Ctx, _ Size) Size {
 	padV, padH, minH, gap, icon := b.metrics()
 	w := 2*padH + 2
-	if b.Icon != "" {
-		w += icon
-	}
-	if b.Text != "" && !b.IconOnly {
-		if b.Icon != "" {
-			w += gap
-		}
+	if b.IconOnly && b.PreserveTextWidth {
 		w += x.Measure(b.font(x), b.Text).W
+	} else {
+		if b.Icon != "" {
+			w += icon
+		}
+		if b.Text != "" && !b.IconOnly {
+			if b.Icon != "" {
+				w += gap
+			}
+			w += x.Measure(b.font(x), b.Text).W
+		}
 	}
 	if b.Chevron {
 		w += 5 + 14
@@ -431,8 +438,10 @@ type IconButton struct {
 	// icon (panel-controls.js's chevrons).
 	Path string
 	// Radius overrides the 7 px corner (.app-utility-actions .iconbtn: 6).
-	Radius  float64
-	OnClick func()
+	Radius float64
+	// IconSize overrides the icon's size (18 px, less in a small button).
+	IconSize float64
+	OnClick  func()
 }
 
 // NewIconButton makes an icon button with a tooltip and accessible name.
@@ -477,6 +486,9 @@ func (b *IconButton) Paint(x *Ctx, c Canvas) {
 		fg = fg.WithAlpha(0.45)
 	}
 	is := math.Min(18, r.W-14)
+	if b.IconSize > 0 {
+		is = b.IconSize
+	}
 	if b.Glyph != "" {
 		f := t.SansFont(13, WeightSemibold)
 		w := c.MeasureText(f, b.Glyph).W

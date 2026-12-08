@@ -9,7 +9,9 @@ package editor
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/url"
 
 	"networktoolkit/internal/nativeui/engine"
@@ -102,6 +104,10 @@ type Request struct {
 	Path      string  `json:"path,omitempty"`
 	Overwrite bool    `json:"overwrite,omitempty"`
 	Format    *Format `json:"format,omitempty"`
+
+	CopyIfHash string `json:"copyIfHash,omitempty"`
+	Offset     int64  `json:"offset,omitempty"`
+	Data       []byte `json:"data,omitempty"`
 	// Size is the columns of a Document Map sample (action map).
 	Size int64 `json:"size,omitempty"`
 	// A text tool (editor_text_tools.go): its id and options, and the job
@@ -252,7 +258,18 @@ func (b EngineBackend) Open(ctx context.Context, id Identity, mode string, remot
 }
 
 func (b EngineBackend) Buffer(ctx context.Context, uid string, req Request, out any) error {
-	return b.Client.Post(ctx, "/api/editor-views/documents/"+url.PathEscape(uid)+"/buffer", req, out)
+	path := "/api/editor-views/documents/" + url.PathEscape(uid) + "/buffer"
+	if req.Action != "save-copy" {
+		return b.Client.Post(ctx, path, req, out)
+	}
+	// Local copies of very large text documents can take longer than the
+	// engine client's usual RPC deadline; cancellation still follows ctx.
+	body, err := b.Client.Stream(ctx, http.MethodPost, path, req)
+	if err != nil {
+		return err
+	}
+	defer body.Close()
+	return json.NewDecoder(body).Decode(out)
 }
 
 func (b EngineBackend) Release(ctx context.Context, uid string, lease uint64) error {

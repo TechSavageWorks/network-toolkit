@@ -105,6 +105,7 @@ type View struct {
 	CopyOnClick        bool
 	OnCopyValue        func(text, label string)
 	copyPress          *copyGesture
+	hoverCol           int
 	hoverRow           int // absolute line plus one, zero when outside the terminal grid
 	copyFeedback       string
 	cancelCopyFeedback func()
@@ -213,26 +214,27 @@ func (v *View) Measure(*ui.Ctx, ui.Size) ui.Size { return ui.Size{W: 100, H: 60}
 
 const scrollbarW = 10
 
-var viewPadding = ui.Insets{Top: 4, Right: 6, Bottom: 4, Left: 6}
+// xterm's FitAddon reserves 14 CSS pixels when scrollback is enabled,
+// independently of the visible thin scrollbar's 10 pixel track.
+const fitScrollbarW = 14
 
 // sizeFor measures the same grid before a session exists and when it is drawn.
 // The first PTY request must already have this size: a switch can position its
 // prompt on the last row once at sign-in and never redraw it after a resize.
 func (v *View) sizeFor(x *ui.Ctx, r ui.Rect) (cols, rows int) {
 	v.metrics(x)
-	inner := r.Inset(viewPadding)
-	w := inner.W
+	w := math.Floor(r.W)
 	if v.look.Scrollbar {
-		w -= scrollbarW
+		w -= fitScrollbarW
 	}
-	return int(math.Floor(w / v.cellW)), int(math.Floor(inner.H / v.cellH))
+	return int(math.Floor(w / v.cellW)), int(math.Floor(math.Floor(r.H) / v.cellH))
 }
 
 // Layout fits the emulator to the space (the fit addon): the scroll bar
 // keeps its strip on the right.
 func (v *View) Layout(x *ui.Ctx, r ui.Rect) {
 	v.Bounds = r
-	v.inner = r.Inset(viewPadding)
+	v.inner = r
 	cols, rows := v.sizeFor(x, r)
 	if cols < 2 || rows < 2 {
 		return
@@ -545,6 +547,9 @@ func (v *View) Paint(x *ui.Ctx, c ui.Canvas) {
 	}
 	if time.Now().Before(v.flashUntil) {
 		c.StrokeRoundRect(r, 4, 3, x.Theme.Accent)
+	}
+	if hover != 0 {
+		v.paintCopyHint(x, c)
 	}
 	v.paintCopyFeedback(x, c)
 }
@@ -950,6 +955,12 @@ func (v *View) Event(x *ui.Ctx, e *ui.Event) bool {
 		x.Invalidate()
 		return true
 	case ui.MouseMove:
+		v.Cursor = ui.CursorText
+		if e.Mods == 0 && v.copyHoverRow(x) != 0 {
+			if line, col, ok := v.copyCell(e.Pos); ok && v.copyHintLabel(line, col) != "" {
+				v.Cursor = ui.CursorArrow
+			}
+		}
 		if g := v.copyPress; g != nil {
 			if math.Hypot(e.Pos.X-g.at.X, e.Pos.Y-g.at.Y) <= valueDragThreshold {
 				return true
@@ -983,7 +994,9 @@ func (v *View) Event(x *ui.Ctx, e *ui.Event) bool {
 			return true
 		}
 		if v.selDrag == 0 {
-			if hover := v.copyHoverRow(x); hover != v.hoverRow {
+			_, col, _ := v.copyCell(e.Pos)
+			if hover := v.copyHoverRow(x); hover != v.hoverRow || hover != 0 && col != v.hoverCol {
+				v.hoverCol = col
 				v.hoverRow = hover
 				x.Invalidate()
 			}
@@ -1018,6 +1031,7 @@ func (v *View) Event(x *ui.Ctx, e *ui.Event) bool {
 		x.Invalidate()
 		return true
 	case ui.MouseLeave:
+		v.Cursor = ui.CursorText
 		v.copyPress = nil
 		v.hoverRow = 0
 		return false

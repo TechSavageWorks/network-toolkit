@@ -1,0 +1,11 @@
+Network Toolkit 1.21.146
+
+## What's New
+
+- Native navigation returns to your last selected target or website test. Hosts and file transfer shortcuts open the page you chose.
+- Settings search can find options like 24-hour time. Interface size lives under General in both Windows interfaces.
+- Use local subnet becomes available when adapter details arrive. Capture controls and scrollbars are easier to use in short windows.
+
+## Additional Details
+
+- Hosted fixtures checked the matching navigation, settings, and Capture controls in light and dark without saving Hosts or capturing live traffic.

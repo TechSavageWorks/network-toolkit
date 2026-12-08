@@ -1,3 +1,97 @@
+## 1.21.157 - Cleanup recovery and clearer everyday controls
+
+- Recover preserved update files with Show file in folder, Retry cleanup and limited automatic retries while keeping the current app and rollback copy.
+- Native file-row drags show a pointer-following in-app copy hint that clears on cancellation or release.
+- A disconnected Native Terminal's S shortcut opens Save session for review, matching Classic.
+- Both interfaces show a magnifier for Search in the compact navigation rail.
+
+## 1.21.156 - Classic startup default and clearer Native file drop targets
+
+- Toolkit on Windows starts in Classic if no interface choice is saved. Existing choices and the mode switch are unchanged.
+- In Native, drop desktop files onto the visible Editor or File Transfer pane, including the folder address area and empty file lists. Transfers still use the open folder and show review before copying.
+- When dragging files from Windows Explorer over an eligible Native destination, it highlights and shows Copy. The highlight clears when you leave the target or cancel.
+
+## 1.21.155 - Keep your workspace when switching interfaces
+
+- Toolkit reopens the same tool when you switch between Native and Classic or restart. File Transfer also remembers the protocol and client/server view.
+- Text Editor reopens kept tabs and the active document when Restore session is enabled. Connections and running tasks are not restarted automatically.
+
+## 1.21.154 - Native Editor and file manager drag-and-drop
+
+- Drop files from Windows Explorer into Native Editor to open an editable copy without overwriting the original. Drop files from the Editor’s local or SFTP sidebar into the document area.
+- Native file managers support reviewed copies from Explorer into local folders and prepared copies back to Explorer, with originals left in place. Clipboard transfers between local and SFTP panes won’t use a stale connection.
+
+## 1.21.153 - Clearer terminal copy and more copyable values
+
+- Both terminal modes keep the compact Copy hint with a plain pointer, without the plus badge.
+- Click labeled local and remote port values, VLAN names and VLAN IDs to copy them. Ordinary numbers and hidden text are not added as targets.
+
+## 1.21.152 - Optional cleanup before switching modes or updating
+
+- In Native and Classic, choose whether Toolkit should close its terminal and idle file connections and stop eligible diagnostics before restarting. The option is off by default.
+- Active transfers, unsaved work, and other work that cannot safely be interrupted still block restart.
+
+## 1.21.151 - Quicker interface switching and clearer update notices
+
+- Switch Native or Classic right from the sidebar. The startup splash names the interface loading.
+- Toolkit checks for updates when you return to the Native window. The filename warning opens Updates directly.
+- Click-to-copy terminal values use matching pointers and compact hints in both interfaces.
+
+## 1.21.150 - Save an editor copy and match terminal shortcuts
+
+- Native Text Editor restores Save copy under More. It saves the current contents without replacing the open file or clearing unsaved edits.
+- With the terminal focused, Ctrl+Shift+P now sends the same input in Native and Classic.
+
+## 1.21.149 Beta 1 - Restart into the chosen interface
+
+- On Windows, changing between Native and Classic in App settings now offers to restart directly into the selected interface. Cancel leaves the current interface unchanged.
+
+## 1.21.148 Beta 1 - Reconnect and Windows Explorer transfers
+
+- Native and Classic return to Start a terminal after disconnect. Choose Reconnect or press R in the pane, or choose View output to inspect the previous session.
+- Hardened Native SFTP drag-out to Windows Explorer and kept real transfer checks in both directions.
+
+## 1.21.147 Beta 1 - Compact transfer controls and terminal sizing
+
+- Native SFTP shared-file actions stay reachable in small windows. Reports cells wrap copied values, and Overview has fewer unused controls.
+- Native Terminal starts new and retried sessions using the visible pane's size.
+
+## 1.21.146 Beta 1 - Find settings and open the right tool
+
+- Native navigation remembers the last selected test and sends Hosts and transfer shortcuts to the correct page.
+- Search finds setting choices such as 24-hour time. Interface size is under General in both Windows interfaces.
+- Use local subnet becomes available when adapter details load. Capture setup and scrollbar feedback are clearer.
+
+## 1.21.145 Beta 1 - Identify files in Compare to
+
+- The Native Text Editor's Compare to menu shows the file path, source, tab number and Unsaved status, so same-named files are easy to tell apart. Use the arrow keys to pick the exact tab.
+
+## 1.21.144 Beta 1 - Empty Editor and custom text colors
+
+- Native Text Editor keeps the New document strip, split view and Find available before any document opens. More > Text colors exposes the same seven color choices as Classic, with a scrollable panel on short windows.
+
+## 1.21.143 Beta 1 - Text Editor on small windows
+
+- In narrow Native Text Editor windows, Docs, Connect and Files open over the document like Classic. Widen the window to get your previous sidebar layout back.
+
+## 1.21.142 Beta 1 - Edit from a detached SFTP window
+
+- Detached Native SFTP opens remote files in the main Text Editor. Expired edit requests no longer leave an unusable tab; unsaved work in other tabs is preserved.
+
+## 1.21.141 Beta 1 - Copy terminal names and scroll Discovery results
+
+- Terminal copies LLDP MAC addresses and system names, VLAN names and prompt hostnames. Native has a smaller hover hint and copied badge.
+- Discovery keeps the horizontal bar within reach and removes the inline methodology footer. Saved result data is unchanged.
+
+## 1.21.140 Beta 1 - Terminal controls before connecting
+
+- Native Terminal matches Classic’s disabled session controls in both themes. The Position selector remains available before connecting.
+
+## 1.21.139 Beta 1 - Terminal copy hints and confirmation
+
+- Hover over a highlighted IP address or subnet to see “Click to copy” beside the pointer. After copying, a themed checkmark appears in the same terminal pane.
+- Native terminal tabs show learned device names, and the terminal context menu follows the choices used in Classic.
+
 ## 1.21.138 Beta 1 - Native terminal hover and copy
 
 - Native terminal highlights the row under the pointer. Click a highlighted address, interface or status value to copy it. A brief Copied notice appears in the pane where the copy succeeded.

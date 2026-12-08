@@ -1,0 +1,13 @@
+Network Toolkit 1.21.157
+
+What's New
+- Recover preserved update files with Show file in folder, Retry cleanup, and limited automatic retries. The current app and rollback copy are kept.
+- A copy hint now follows the pointer when dragging a file row inside the Native Editor or file manager, and clears when you cancel or release.
+- In a disconnected Native Terminal, press S to open Save session for review, matching Classic.
+- Search uses a magnifier in the compact navigation rail in both interfaces.
+
+Additional details
+- Cleanup retries reuse verified updater retention and preserve changed or unknown files. Show file in folder selects the exact listed item without opening it.
+- File transfers keep their existing destination review and authorization. The separate Windows outbound-drag feedback work remains under review; this release does not claim full interface parity.
+- Classic remains the main-window default only when no valid interface choice is saved. Explicit Native choices and the mode switch are unchanged.
+- This full release is available on the Stable update channel.

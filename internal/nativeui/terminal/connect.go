@@ -470,11 +470,15 @@ func (w *Workspace) prospectivePaneSize(i int, c Config, reconnecting *session) 
 	}
 	notices := *w.notices
 	notices.Children = w.sessionNotices(noticeSession)
+	notices.Hidden = len(notices.Children) == 0
 	available := ui.Size{W: w.actions.Bounds.W, H: w.panel.Bounds.H}
 	stage := w.stage.Bounds
 	stage.H += w.actions.Bounds.H - actions.Measure(w.x, available).H
-	available.W = w.notices.Bounds.W
-	stage.H += w.notices.Bounds.H - notices.Measure(w.x, available).H
+	// The bars share the panel width even when the current notice box is hidden.
+	if !w.notices.Hidden {
+		stage.H += w.notices.Bounds.H
+	}
+	stage.H -= ui.MeasureOf(w.x, &notices, available).H
 	stage.H += w.promptSlot.Bounds.H
 	rects, _, _ := paneGeometry(stage, w.layout(), w.paneMax)
 	return w.paneSizeIn(w.stage.panes[i], rects[i])

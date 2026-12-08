@@ -2,6 +2,18 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const {createController,html}=require('../web/assets/app-updater.js');
 const staged={currentVersion:'1.17.58',supported:true,staged:{version:'1.17.59',sha256:'abc',size:123},busy:[],installing:false};
+test('cleanup actions use only the listed opaque file ID and refresh retry status',async()=>{
+ const calls=[],pending={...staged,cleanup:{pending:true,message:'Preserved',files:[{id:'known',path:'C:\\fixture\\previous.exe'}]}};
+ const c=createController({api:async(...args)=>{calls.push(args);return args[0]==='/updates/cleanup-retry'?{...pending,cleanup:{...pending.cleanup,busy:true}}:pending;},render:()=>{}});
+ await c.load();await c.cleanup('show','unlisted');await c.cleanup('show','known');await c.cleanup('retry');await c.cleanup('retry');
+ assert.deepEqual(calls,[['/updates/status'],['/updates/cleanup-show','POST',{id:'known'}],['/updates/cleanup-retry','POST',{}]]);
+ assert.equal(c.snapshot().data.cleanup.busy,true);
+});
+test('cleanup controls escape preserved paths and disable duplicate retries',()=>{
+ const text=html({data:{...staged,cleanup:{pending:true,busy:true,message:'Cleanup pending',nextRetry:1,files:[{id:'one',path:'C:\\<img>\\old.exe'}]}}},true,'1');
+ assert.match(text,/Show file in folder/);assert.match(text,/Retry cleanup/);assert.match(text,/data-app-update="cleanup-retry" disabled/);
+ assert.match(text,/&lt;img&gt;/);assert.doesNotMatch(text,/<img>/);assert.match(text,/required rollback copy/);
+});
 function harness(overrides={}){const calls=[],renders=[];let saved=true;const env={api:async(...args)=>{calls.push(args);return args[0]==='/updates/install'?{restarting:true}:structuredClone(staged);},save:async()=>saved,upload:async()=>structuredClone(staged),render:s=>renders.push(s),restarting:()=>calls.push(['restart']),...overrides};return {c:createController(env),calls,renders,setSaved:v=>saved=v};}
 test('direct update UI is explicit about public binary feed and integrity limits',()=>{const text=html({data:staged},true,'1.17.58');assert.match(text,/official public binary-release feed/);assert.match(text,/Check for updates/);assert.match(text,/public main repository provides a binary-only update package/);assert.match(text,/corruption, not publisher identity/);assert.match(text,/Official binary-only Update ZIP/);assert.match(text,/Install and restart/);assert.doesNotMatch(text,/Review install and restart/);assert.match(text,/data-app-update="confirm" data-version="1.17.59"/);});
 test('unavailable preview and unsupported OS cannot import or install',()=>{assert.doesNotMatch(html({data:staged},false,'1.17.58'),/id="appUpdatePackage"/);assert.doesNotMatch(html({data:{...staged,supported:false}},true,'1.17.58'),/id="appUpdatePackage"/);});
@@ -10,6 +22,15 @@ test('import requires both files and enforces client size limits',async()=>{let 
 test('repeat imports are ignored while request is pending',async()=>{let resolve,count=0;const h=harness({upload:()=>{count++;return new Promise(r=>resolve=r);}});const first=h.c.importPackage({name:'x.zip',size:1},{size:1});await h.c.importPackage({name:'x.zip',size:1},{size:1});assert.equal(count,1);resolve(staged);await first;assert.equal(h.c.snapshot().busy,false);});
 test('installation requires reviewed staged version and saves settings first',async()=>{const h=harness();await h.c.load();await h.c.install('1.17.60');assert.equal(h.calls.filter(c=>c[0]==='/updates/install').length,0);h.setSaved(false);await h.c.install('1.17.59');assert.equal(h.calls.filter(c=>c[0]==='/updates/install').length,0);assert.match(h.c.snapshot().error,/Settings could not be saved/);h.setSaved(true);await h.c.install('1.17.59');assert.deepEqual(h.calls.find(c=>c[0]==='/updates/install'),['/updates/install','POST',{confirm:true,version:'1.17.59'}]);assert.equal(h.c.snapshot().data.installing,true);await h.c.install('1.17.59');assert.equal(h.calls.filter(c=>c[0]==='/updates/install').length,1);});
 test('operations that started after review block installation',async()=>{let n=0;const h=harness({api:async()=>({...staged,busy:++n>1?['SSH session']:[]})});await h.c.load();await h.c.install('1.17.59');assert.match(h.c.snapshot().error,/SSH session/);assert.equal(n,2);});
+test('opt-in sends permission to close eligible work, but still protects unsaved work',async()=>{
+ let sent;
+ const h=harness({api:async (path,method,body)=>{if(path==='/updates/install'){sent=body;return {restarting:true};}return {...staged,busy:['Terminal sessions']};}});
+ await h.c.load();await h.c.install('1.17.59',true);
+ assert.deepEqual(sent,{confirm:true,version:'1.17.59',closeActivities:true});
+ let posts=0;const blocked=harness({editorInstallBlockReason:()=> 'Save the unsaved document first.',api:async path=>{if(path==='/updates/install')posts++;return staged;}});
+ await blocked.c.load();await blocked.c.install('1.17.59',true);
+ assert.equal(posts,0);assert.match(blocked.c.snapshot().error,/unsaved document/);
+});
 test('changed staged package after review requires fresh consent',async()=>{let n=0;const h=harness({api:async()=>({...staged,staged:{...staged.staged,version:++n>1?'1.17.60':'1.17.59'}})});await h.c.load();await h.c.install('1.17.59');assert.match(h.c.snapshot().error,/staged update changed/);});
 test('failed requests recover UI and do not claim successful import',async()=>{const h=harness({upload:async()=>{throw new Error('Checksum mismatch');}});await h.c.importPackage({name:'x.zip',size:100},{size:1});assert.equal(h.c.snapshot().busy,false);assert.match(h.c.snapshot().error,/Checksum mismatch/);assert.equal(h.c.snapshot().data,null);});
 test('network install error is not reported as success',async()=>{const h=harness({api:async path=>{if(path==='/updates/install')throw new Error('Disconnected; refresh status before retrying');return structuredClone(staged);}});await h.c.load();await h.c.install('1.17.59');assert.equal(h.c.snapshot().data.installing,false);assert.match(h.c.snapshot().error,/Disconnected/);assert.equal(h.calls.length,0);});

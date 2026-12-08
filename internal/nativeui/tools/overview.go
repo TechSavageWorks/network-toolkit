@@ -25,10 +25,10 @@ func init() {
 		Build:       func(s *app.Shell) ui.Widget { return pageScroll(newOverview(envOf(s)).root) },
 		Actions: func(s *app.Shell) ui.Widget {
 			e := envOf(s)
-			cust := newXbtn("Customize", "settings", "ghost", 12, 10, 30, func() { openOverviewCustomize(e) })
+			cust := newXbtn("Customize", "settings", "ghost", 12, 10, 32, func() { openOverviewCustomize(e) })
 			cust.Gap = 6
 			cust.Tooltip = "Choose which Overview sections are shown and their order"
-			refresh := newXbtn("Refresh", "refresh", "ghost", 12, 10, 30, func() {
+			refresh := newXbtn("Refresh", "refresh", "ghost", 12, 10, 32, func() {
 				e.app.RefreshSystem(nil)
 				e.app.Jobs.PollSoon()
 				if o := overviews[e]; o != nil {
@@ -209,6 +209,11 @@ func (o *overview) arrange() {
 		w := o.sections[id]
 		if id == "adapters" || id == "activity" {
 			w = marginTop(w, 16)
+		} else if id == "stats" && i > 0 && shown[i-1] == "publicIP" {
+			// The public IP card's 14 px bottom margin; the other sections'
+			// own top margins (14 or 16 px) take its place, as collapsed
+			// margins do in the page.
+			w = marginTop(w, 14)
 		}
 		o.body.Children = append(o.body.Children, w)
 	}
@@ -257,7 +262,7 @@ func statCard(e *env, name, icon string, compact bool) (w ui.Widget, value, foot
 func infoCard(pad ui.Insets, children ...ui.Widget) *ui.Box {
 	b := &ui.Box{Node: ui.Node{Children: children}, Axis: ui.AxisColumn, Align: ui.AlignStretch}
 	b.StyleFn = func(x *ui.Ctx) ui.Style {
-		return ui.Style{Background: x.Theme.Panel, Border: x.Theme.Border, BorderW: 1, Radius: x.Theme.Radius, Padding: pad}
+		return ui.Style{Background: x.Theme.Panel, Border: x.Theme.Border, BorderW: 1, Radius: x.Theme.Radius, Padding: withBorder(pad)}
 	}
 	return b
 }
@@ -926,11 +931,22 @@ type publicIPPanel struct {
 	addr    map[string]*ui.Label
 	copy    map[string]*ui.IconButton
 	errs    map[string]*ui.Label
+	errBox  map[string]*ui.Box
 	refresh *ui.Button
 	meta    *ui.Label
 	message *ui.Label
 	// messageBox holds message with its padding; hidden with it.
 	messageBox *ui.Box
+	card       *ui.Box
+}
+
+// inConfiguration is #ipConfigurationScroll .public-ip-panel: padding
+// 10px 12px on the input colour, 14 px below it.
+func (p *publicIPPanel) inConfiguration() {
+	p.card.StyleFn = func(x *ui.Ctx) ui.Style {
+		return ui.Style{Background: x.Theme.Input, Border: x.Theme.Border, BorderW: 1, Radius: x.Theme.Radius, Padding: withBorder(ui.Sym(10, 12))}
+	}
+	p.w.(*ui.Box).Style.Padding = ui.Insets{Bottom: 14}
 }
 
 func newPublicIPPanel(e *env) *publicIPPanel {
@@ -939,7 +955,7 @@ func newPublicIPPanel(e *env) *publicIPPanel {
 		st = &publicIPState{}
 		publicIPs[e] = st
 	}
-	p := &publicIPPanel{e: e, addr: map[string]*ui.Label{}, copy: map[string]*ui.IconButton{}, errs: map[string]*ui.Label{}}
+	p := &publicIPPanel{e: e, addr: map[string]*ui.Label{}, copy: map[string]*ui.IconButton{}, errs: map[string]*ui.Label{}, errBox: map[string]*ui.Box{}}
 	st.panels = append(st.panels, p)
 	h2 := &ui.Label{Text: "Public IP", Size: 11, Weight: ui.WeightMedium, Tone: ui.ToneMuted}
 	p.status = &ui.Label{Text: "Not checked", Size: 10, Tone: ui.ToneFaint, LineHeight: 1.4}
@@ -963,16 +979,21 @@ func newPublicIPPanel(e *env) *publicIPPanel {
 				e.copyText(r.Address)
 			}
 		})
-		cp.Plain = true
+		// .public-ip-copy: 25 px with a 13 px icon.
+		cp.Plain, cp.Size, cp.IconSize = true, 25, 13
 		cp.Disabled = true
 		ev := &ui.Label{Size: 9, Tone: ui.ToneMuted, LineHeight: 1.4, Wrap: true}
-		ev.Hidden = true
+		// .public-ip-family-error{margin-top:2px}
+		evBox := &ui.Box{Node: ui.Node{Children: []ui.Widget{ev}, Hidden: true}, Axis: ui.AxisColumn, Align: ui.AlignStretch, Style: ui.Style{Padding: ui.Insets{Top: 2}}}
 		valueRow := ui.HBox(5, val, cp)
 		valueRow.Align = ui.AlignCenter
-		p.addr[fam], p.copy[fam], p.errs[fam] = val, cp, ev
-		fams.Children = append(fams.Children, ui.VBox(1, lab, withMinH(valueRow, 25), ev))
+		p.addr[fam], p.copy[fam], p.errs[fam], p.errBox[fam] = val, cp, ev, evBox
+		// .public-ip-label{margin-bottom:1px}
+		col := ui.VBox(0, lab, &ui.Fixed{Node: ui.Node{FixedH: 1}}, withMinH(valueRow, 25), evBox)
+		col.Align = ui.AlignStretch
+		fams.Children = append(fams.Children, col)
 	}
-	content := &Grid{Cols: []GridCol{{Fr: 0, Min: 32}, {Fr: 0.5, Min: 90}, {Fr: 2}}, Gap: 11}
+	content := &Grid{Cols: []GridCol{{Fr: 0, Min: 32}, {Fr: 0.5, Min: 90}, {Fr: 2}}, Gap: 11, Center: true}
 	content.Responsive = func(g *Grid, w float64) {
 		g.Cols = []GridCol{{Fr: 0, Min: 32}, {Fr: 0.5, Min: 90}, {Fr: 2}}
 	}
@@ -995,7 +1016,8 @@ func newPublicIPPanel(e *env) *publicIPPanel {
 	msg := &ui.Box{Node: ui.Node{Children: []ui.Widget{p.message}}, Axis: ui.AxisColumn, Align: ui.AlignStretch, Style: ui.Style{Padding: ui.Insets{Top: 5, Left: 43}}}
 	p.messageBox = msg
 	b := infoCard(ui.Sym(13, 16), main, foot, msg)
-	p.w = &ui.Box{Node: ui.Node{Children: []ui.Widget{b}}, Axis: ui.AxisColumn, Align: ui.AlignStretch, Style: ui.Style{Padding: ui.Insets{Bottom: 2}}}
+	p.card = b
+	p.w = &ui.Box{Node: ui.Node{Children: []ui.Widget{b}}, Axis: ui.AxisColumn, Align: ui.AlignStretch}
 	p.render()
 	return p
 }
@@ -1071,7 +1093,7 @@ func (p *publicIPPanel) render() {
 		if r != nil {
 			e.Text = r.Error
 		}
-		e.Hidden = e.Text == ""
+		p.errBox[fam].Hidden = e.Text == ""
 	}
 	p.refresh.Disabled = st.loading || !online
 	if st.loading {

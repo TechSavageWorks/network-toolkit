@@ -3,7 +3,6 @@ package editor
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	ui "networktoolkit/internal/nativeui"
@@ -96,8 +95,8 @@ func TestEditorClosesWithAQuestionForUnsavedText(t *testing.T) {
 	card := u.Overlays()[0].Widget.(*askCard)
 	card.answer(true)
 	l.pump(t, func() bool { return len(e.docs) == 0 })
-	if !strings.Contains(e.message.Text, "Ready") {
-		t.Fatal(e.message.Text)
+	if e.message.Text != "No open documents." || e.tabs.Hidden || e.empty.Hidden {
+		t.Fatalf("last close should leave the blank editor and New document strip: %q", e.message.Text)
 	}
 }
 
@@ -105,8 +104,8 @@ func TestEditorClosesWithAQuestionForUnsavedText(t *testing.T) {
 // text area; what is typed there becomes Untitled.txt.
 func TestTypingWithoutADocumentStartsOne(t *testing.T) {
 	e, u, l, _, _ := newTestEditor(t, ui.Light)
-	if !e.tabs.Hidden || e.empty.Hidden {
-		t.Fatal("no document: the blank text area shows without tabs")
+	if e.tabs.Hidden || e.empty.Hidden {
+		t.Fatal("the blank text area and New document strip must both be available")
 	}
 	u.Ctx.Focus(e.empty)
 	typeText(u, "abc")

@@ -45,7 +45,7 @@ func newUtilitiesPage(e *env) ui.Widget {
 	p := &utilitiesPage{e: e}
 	p.Axis, p.Align, p.Gap = ui.AxisColumn, ui.AlignStretch, 6
 	p.Grow = 1
-	reset := newXbtn("Reset layout", "refresh", "ghost", 12, 10, 30, func() { (&diagPage{e: e, tool: "subnet"}).resetLayout() })
+	reset := newXbtn("Reset layout", "refresh", "ghost", 12, 10, 32, func() { (&diagPage{e: e, tool: "subnet"}).resetLayout() })
 	reset.Gap = 6
 	p.tabs = ui.HBox(4)
 	p.tabs.StyleFn = func(x *ui.Ctx) ui.Style {
@@ -275,6 +275,7 @@ func fmtCount(n uint64) string { return num(float64(n), 0) }
 type subnetTab struct {
 	ui.Box
 	e                    *env
+	local                *ui.Button
 	input, compare       *ui.TextField
 	prefix               *ui.Select
 	result               *ui.Box
@@ -330,13 +331,12 @@ func newSubnetTab(e *env) ui.Widget {
 	t.compare = monoField("192.168.10.50", e.app.State.String("subnetCompare", ""), func(string) { t.calculate(false) })
 	t.compare.OnEnter = func() { t.calculate(true) }
 	calc := ui.NewButton("Calculate", "calculator", ui.BtnPrimary, func() { t.calculate(true) })
-	local := ui.NewButton("Use local subnet", "", ui.BtnGhost, func() { t.useLocal() })
-	local.Disabled = localIPv4Prefix(e) == ""
+	t.local = ui.NewButton("Use local subnet", "", ui.BtnGhost, func() { t.useLocal() })
 	form := ui.VBox(9,
 		formField("IPv4 address or network", t.input, "Accepts an address, CIDR, or dotted mask such as 192.168.10.25 255.255.255.192. The entered address stays the anchor."),
 		formField("CIDR prefix", t.prefix, "A bare IPv4 address uses the selected prefix. The initial default is /24."),
 		formField("Check another address (optional)", t.compare, ""),
-		ui.HBox(8, calc, local),
+		ui.HBox(8, calc, t.local),
 		notice("", "info", "", "/31 networks use point-to-point host accounting. /32 identifies one address. This calculator does not change network settings."),
 	)
 	form.Align = ui.AlignStretch
@@ -358,6 +358,12 @@ func newSubnetTab(e *env) ui.Widget {
 	t.Children = []ui.Widget{grid, marginTop(t.split, 10)}
 	t.calculate(false)
 	return t
+}
+
+// Adapter details can arrive after the cached Utilities page is built.
+func (t *subnetTab) Layout(x *ui.Ctx, bounds ui.Rect) {
+	t.local.Disabled = localIPv4Prefix(t.e) == ""
+	t.Box.Layout(x, bounds)
 }
 
 // localIPv4Prefix is use-local-subnet's address: the first IPv4 address

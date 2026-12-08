@@ -174,7 +174,7 @@ func TestNavGroupsAndOpenTarget(t *testing.T) {
 		SetNavMember(id, "http")
 	}
 	last := "group-b"
-	SetNavOpen("http", func() string { return last })
+	SetNavOpen("http", func(*Shell) string { return last })
 	defer func() {
 		delete(navMembers, "group-a")
 		delete(navMembers, "group-b")
@@ -213,5 +213,45 @@ func TestNavGroupsAndOpenTarget(t *testing.T) {
 	http.open()
 	if s.Active != "http" {
 		t.Fatalf("empty choice opened %s", s.Active)
+	}
+}
+
+func TestCollapsedRailSearchKeepsTargetAndKeyboard(t *testing.T) {
+	s := NewShell(nil, "synthetic")
+	var launches int
+	s.OnSearch = func() { launches++ }
+	canvas := &textCanvas{}
+	u := nativeui.NewUI(nativeui.Dark, &testHost{c: canvas}, s)
+	u.Resize(nativeui.Size{W: 1280, H: 800})
+	u.Layout()
+	button := s.search
+	button.Paint(&u.Ctx, canvas)
+	if button.IconOnly || len(canvas.texts) != 1 || canvas.texts[0] != "Search" {
+		t.Fatalf("expanded search face: icon-only %v, text %v", button.IconOnly, canvas.texts)
+	}
+	s.SetNavigationCollapsed(true)
+	u.Layout()
+	canvas.texts = nil
+	button.Paint(&u.Ctx, canvas)
+	if !button.IconOnly || button.Icon != "search" || len(canvas.texts) != 0 {
+		t.Fatalf("collapsed face: icon-only %v, icon %q, drawn text %v", button.IconOnly, button.Icon, canvas.texts)
+	}
+	iconBounds := button.Bounds
+	// Compare the original word face in the same 64 px rail; the rail
+	// can constrain either face more than the expanded sidebar.
+	button.IconOnly, button.Icon = false, ""
+	u.Resize(nativeui.Size{W: 1280, H: 800})
+	u.Layout()
+	wordBounds := button.Bounds
+	button.IconOnly, button.Icon = true, "search"
+	if iconBounds != wordBounds || !button.Focusable || button.Label != "Search tools and commands" || !strings.Contains(button.Tooltip, "Ctrl+Shift+P") {
+		t.Fatalf("compact search lost size or label: old %v, new %v, label %q", wordBounds, iconBounds, button.Label)
+	}
+	u.Ctx.Focus(button)
+	u.Dispatch(&nativeui.Event{Kind: nativeui.KeyDown, Key: nativeui.KeyEnter})
+	u.Dispatch(&nativeui.Event{Kind: nativeui.KeyDown, Key: nativeui.KeySpace})
+	u.Dispatch(&nativeui.Event{Kind: nativeui.KeyDown, Key: nativeui.Key('P'), Mods: nativeui.ModCtrl | nativeui.ModShift})
+	if launches != 3 {
+		t.Fatalf("Enter, Space and Ctrl+Shift+P launched %d times; want 3", launches)
 	}
 }

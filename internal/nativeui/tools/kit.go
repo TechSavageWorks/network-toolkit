@@ -63,6 +63,9 @@ func envOf(s *app.Shell) *env {
 	if s.OnHelp == nil {
 		s.OnHelp = func() { e.openPalette("help") }
 	}
+	if s.View() == nil && s.App() == "" && s.Standalone() == "" {
+		s.OnInterfaceSwitch = func() { e.confirmInterfaceRestart("classic", nil) }
+	}
 	e.startUpdates()
 	e.startWelcome()
 	return e
@@ -133,8 +136,11 @@ type Grid struct {
 	Responsive func(g *Grid, contentW float64)
 	// Start keeps each item at its own height (align-items:start).
 	Start bool
-	cols  []float64
-	rows  []float64
+	// Center centres each item in its row at its own height
+	// (align-items:center).
+	Center bool
+	cols   []float64
+	rows   []float64
 }
 
 func (g *Grid) rowGap() float64 {
@@ -254,11 +260,14 @@ func (g *Grid) Layout(x *ui.Ctx, r ui.Rect) {
 		}
 		px := r.X
 		for j := 0; j < len(cols) && i+j < len(kids); j++ {
-			h := rowH
-			if g.Start {
+			h, top := rowH, y
+			if g.Start || g.Center {
 				h = ui.MeasureOf(x, kids[i+j], ui.Size{W: cols[j], H: math.Inf(1)}).H
 			}
-			kids[i+j].Layout(x, ui.Rect{X: px, Y: y, W: cols[j], H: h})
+			if g.Center {
+				top += (rowH - h) / 2
+			}
+			kids[i+j].Layout(x, ui.Rect{X: px, Y: top, W: cols[j], H: h})
 			px += cols[j] + g.Gap
 		}
 		y += rowH + g.rowGap()
@@ -437,9 +446,15 @@ func (m *minH) Measure(x *ui.Ctx, a ui.Size) ui.Size {
 func card(pad ui.Insets, children ...ui.Widget) *ui.Box {
 	b := &ui.Box{Node: ui.Node{Children: children}, Axis: ui.AxisColumn}
 	b.StyleFn = func(x *ui.Ctx) ui.Style {
-		return ui.Style{Background: x.Theme.Panel, Border: x.Theme.Border, BorderW: 1, Radius: x.Theme.Radius, Padding: pad}
+		return ui.Style{Background: x.Theme.Panel, Border: x.Theme.Border, BorderW: 1, Radius: x.Theme.Radius, Padding: withBorder(pad)}
 	}
 	return b
+}
+
+// withBorder adds a 1 px border to CSS padding: in the page the border
+// takes room inside the box, so content starts 1 px further in.
+func withBorder(p ui.Insets) ui.Insets {
+	return ui.Insets{Top: p.Top + 1, Right: p.Right + 1, Bottom: p.Bottom + 1, Left: p.Left + 1}
 }
 
 // iconTile is .overview-card-icon: 32 px, accent on accentBg, radius 9.

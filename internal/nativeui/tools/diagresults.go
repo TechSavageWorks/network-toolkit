@@ -618,13 +618,18 @@ func (n *noticeW) iconW() float64 {
 }
 
 func (n *noticeW) Measure(x *ui.Ctx, a ui.Size) ui.Size {
-	s := n.label.Measure(x, ui.Size{W: a.W - 2*n.padX - n.iconW(), H: math.Inf(1)})
-	return ui.Size{W: a.W, H: math.Max(s.H, 17) + 2*n.padY}
+	py, px := n.pads()
+	s := n.label.Measure(x, ui.Size{W: a.W - 2*px - n.iconW(), H: math.Inf(1)})
+	return ui.Size{W: a.W, H: math.Max(s.H, 17) + 2*py}
 }
+
+// pads is the padding with the 1 px border, which takes room in the page.
+func (n *noticeW) pads() (float64, float64) { return n.padY + 1, n.padX + 1 }
 
 func (n *noticeW) Layout(x *ui.Ctx, r ui.Rect) {
 	n.Bounds = r
-	n.label.Layout(x, ui.Rect{X: r.X + n.padX + n.iconW(), Y: r.Y + n.padY, W: r.W - 2*n.padX - n.iconW(), H: r.H - 2*n.padY})
+	py, px := n.pads()
+	n.label.Layout(x, ui.Rect{X: r.X + px + n.iconW(), Y: r.Y + py, W: r.W - 2*px - n.iconW(), H: r.H - 2*py})
 }
 
 func (n *noticeW) Paint(x *ui.Ctx, c ui.Canvas) {
@@ -632,7 +637,8 @@ func (n *noticeW) Paint(x *ui.Ctx, c ui.Canvas) {
 	c.FillRoundRect(n.Bounds, 8, bg)
 	c.StrokeRoundRect(n.Bounds, 8, 1, border)
 	if n.icon != "" {
-		drawIcon(c, n.icon, ui.Rect{X: n.Bounds.X + n.padX, Y: n.Bounds.Y + n.padY + 1, W: 16, H: 16}, n.fg(x))
+		py, px := n.pads()
+		drawIcon(c, n.icon, ui.Rect{X: n.Bounds.X + px, Y: n.Bounds.Y + py + 1, W: 16, H: 16}, n.fg(x))
 	}
 	n.label.Paint(x, c)
 }

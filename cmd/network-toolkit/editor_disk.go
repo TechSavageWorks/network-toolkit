@@ -18,6 +18,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"syscall"
+	"time"
 )
 
 // This state stays with the existing document grant across window moves. Only
@@ -433,6 +434,8 @@ type editorDiskRequest struct {
 	Receipt   string                `json:"receipt"`
 	Range     *editorDiskRange      `json:"range"`
 	Remote    *remoteBrowserRequest `json:"remote"`
+
+	CopyIfHash string `json:"copyIfHash"`
 	// Text tools (editor_text_tools.go).
 	Tool    string            `json:"tool"`
 	Options texttools.Options `json:"options"`
@@ -598,6 +601,12 @@ func (m *editorViewRegistry) diskDocument(w http.ResponseWriter, r *http.Request
 		} else {
 			value, err = v.Buffer.Window(req.Start, req.Limit)
 		}
+	case "handover-snapshot":
+		if req.Limit < 0 || req.Limit > peerHandoverTextLimit || req.Kind != "text" && req.Kind != "history" {
+			err = errors.New("Invalid document hand-over snapshot limits.")
+		} else {
+			value, err = v.Buffer.BoundedSnapshot(ctx, req.Revision, req.Limit, peerHandoverHistoryEntries, req.Kind == "history")
+		}
 	case "map":
 		// The Document Map's overview of the whole document (read-only).
 		value, err = v.Buffer.MapSamples(req.Limit, int(req.Size), req.Kind == "offsets", req.From, req.To)
@@ -607,6 +616,14 @@ func (m *editorViewRegistry) diskDocument(w http.ResponseWriter, r *http.Request
 		value, err = disk.bulkEdit(v.Buffer, req)
 	case "save":
 		value, err = m.saveDiskDocument(ctx, g, disk, req)
+	case "save-copy":
+		// These are streamed writes over local storage, not bounded RPCs.
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
+		value, err = m.saveDiskCopy(ctx, v.Buffer, req)
+		if err == nil {
+			jsonResponse(w, 200, value)
+			return
+		}
 	case "export":
 		disk.export(ctx, w, v.Buffer, req)
 		return
@@ -760,59 +777,10 @@ func (m *editorViewRegistry) saveDiskDocument(ctx context.Context, g *editorDocu
 	if destination != path {
 		expected = ""
 	}
-	old, mode, e := hashDiskFile(ctx, destination)
-	exists := e == nil
-	if exists {
-		if expected != "" && old != expected {
-			return nil, errors.New("file changed after opening; reload or save a new copy")
-		}
-		if expected == "" && !req.Overwrite {
-			return nil, errors.New("destination exists; confirm replacement in Save As")
-		}
-	} else if os.IsNotExist(e) {
-		if expected != "" {
-			return nil, errors.New("file was removed; save a new copy")
-		}
-		mode = 0600
-	} else {
-		return nil, e
-	}
-	f, e := os.CreateTemp(filepath.Dir(destination), ".network-toolkit-edit-*")
+	newHash, e := writeEditorSnapshot(ctx, s, destination, expected, req.Format, req.Overwrite, nil)
 	if e != nil {
 		return nil, e
 	}
-	temp := f.Name()
-	defer os.Remove(temp)
-	hash := sha256.New()
-	if e = f.Chmod(mode); e == nil {
-		e = s.Encode(ctx, io.MultiWriter(f, hash), req.Format)
-	}
-	if e == nil {
-		e = f.Sync()
-	}
-	closeErr := f.Close()
-	if e == nil {
-		e = closeErr
-	}
-	if e != nil {
-		return nil, e
-	}
-	current, _, checkErr := hashDiskFile(ctx, destination)
-	if exists && (checkErr != nil || current != old) || !exists && !os.IsNotExist(checkErr) {
-		return nil, errors.New("destination changed during save; existing file was not replaced")
-	}
-	if e = ctx.Err(); e != nil {
-		return nil, e
-	}
-	if exists {
-		e = replaceSettingsFile(temp, destination)
-	} else {
-		e = moveUpdateNamingNoReplace(temp, destination)
-	}
-	if e != nil {
-		return nil, e
-	}
-	newHash := hex.EncodeToString(hash.Sum(nil))
 	meta := s.MarkSaved()
 	d.mu.Lock()
 	v.Hash = newHash
@@ -834,6 +802,71 @@ func (m *editorViewRegistry) saveDiskDocument(ctx context.Context, g *editorDocu
 	g.snapshot.SavedEOL = req.Format.EOL
 	m.mu.Unlock()
 	return map[string]any{"metadata": meta, "hash": newHash, "path": destination}, nil
+}
+
+// writeEditorSnapshot stages a streamed write without changing the open buffer.
+func writeEditorSnapshot(ctx context.Context, s *editorbuffer.Snapshot, destination, expected string, format editorbuffer.Format, overwrite bool, copyIfHash *string) (string, error) {
+	old, mode, e := hashDiskFile(ctx, destination)
+	exists := e == nil
+	if copyIfHash != nil {
+		if exists && *copyIfHash == "" {
+			return "", existingCopyDestination{hash: old}
+		}
+		if *copyIfHash != "" && (!exists || old != *copyIfHash) {
+			return "", errors.New("destination changed after confirmation; no file was replaced")
+		}
+	}
+	if exists {
+		if expected != "" && old != expected {
+			return "", errors.New("file changed after opening; reload or save a new copy")
+		}
+		if expected == "" && !overwrite {
+			return "", errors.New("destination exists; confirm replacement in the file picker")
+		}
+	} else if os.IsNotExist(e) {
+		if expected != "" {
+			return "", errors.New("file was removed; save a new copy")
+		}
+		mode = 0600
+	} else {
+		return "", e
+	}
+	f, e := os.CreateTemp(filepath.Dir(destination), ".network-toolkit-edit-*")
+	if e != nil {
+		return "", e
+	}
+	temp := f.Name()
+	defer os.Remove(temp)
+	hash := sha256.New()
+	if e = f.Chmod(mode); e == nil {
+		e = s.Encode(ctx, io.MultiWriter(f, hash), format)
+	}
+	if e == nil {
+		e = f.Sync()
+	}
+	closeErr := f.Close()
+	if e == nil {
+		e = closeErr
+	}
+	if e != nil {
+		return "", e
+	}
+	current, _, checkErr := hashDiskFile(ctx, destination)
+	if exists && (checkErr != nil || current != old) || !exists && !os.IsNotExist(checkErr) {
+		return "", errors.New("destination changed during save; existing file was not replaced")
+	}
+	if e = ctx.Err(); e != nil {
+		return "", e
+	}
+	if exists {
+		e = replaceSettingsFile(temp, destination)
+	} else {
+		e = moveUpdateNamingNoReplace(temp, destination)
+	}
+	if e != nil {
+		return "", e
+	}
+	return hex.EncodeToString(hash.Sum(nil)), nil
 }
 
 // remoteSaveDestination is where a remote disk-backed save writes: the opened

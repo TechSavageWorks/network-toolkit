@@ -197,6 +197,7 @@ type hostWindow struct {
 	startup          startupGate
 	startupNotice    startupNotification
 	startupTimer     uintptr
+	splashDPI        uintptr
 	splash           *splashWindow
 	statusTitle      string
 	statusText       string
@@ -280,7 +281,7 @@ func Run(ctx context.Context, cfg Config) error {
 	w := &hostWindow{
 		ctx: ctx, cfg: cfg, state: saved, initializing: true,
 		statusTitle: cfg.Title,
-		startup:     startupGate{deadline: time.Now().Add(45 * time.Second)},
+		startup:     startupGate{deadline: time.Now().Add(StartupLimit)},
 	}
 	token := uintptr(wndNextToken.Add(1))
 	wndPending.Store(token, w)
@@ -329,7 +330,7 @@ func Run(ctx context.Context, cfg Config) error {
 		wndSendMessage.Call(w.runtimeButton, 0x0030, w.font, 1)
 	}
 	w.layout()
-	w.splash, err = newSplashWindow(w, instance, work)
+	w.splash, err = newSplashWindow(w, instance, work, StartupClassic, nil)
 	if err != nil {
 		return err
 	}
@@ -693,7 +694,7 @@ func (w *hostWindow) layout() {
 }
 
 func (w *hostWindow) scale(value int32) int32 {
-	dpi := uintptr(96)
+	dpi := max(w.splashDPI, 96)
 	if w.hwnd != 0 && wndGetDPIForWindow.Find() == nil {
 		if got, _, _ := wndGetDPIForWindow.Call(w.hwnd); got != 0 {
 			dpi = got
@@ -808,7 +809,10 @@ func windowProcedure(hwnd uintptr, message uint32, wparam, lparam uintptr) uintp
 			w := pending.(*hostWindow)
 			w.hwnd = hwnd
 			wndWindows.Store(hwnd, w)
-			return 1
+			// Install our instance before default processing, but let
+			// Windows initialize the Unicode caption supplied at creation.
+			result, _, _ := wndDefWindowProc.Call(hwnd, uintptr(message), wparam, lparam)
+			return result
 		}
 	}
 	value, found := wndWindows.Load(hwnd)

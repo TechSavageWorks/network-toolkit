@@ -117,21 +117,11 @@
 .terminal-connection-status>svg{width:16px;height:16px;flex:none;color:var(--warn)}
 .terminal-connection-status .terminal-connection-message{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}
 .terminal-connection-status .btn{flex:none}
-.terminal-connection-overlay{position:absolute;inset:0;z-index:8;display:grid;place-items:safe center;padding:14px;overflow:auto;overscroll-behavior:contain;container-type:size;background:color-mix(in srgb,var(--panel) 68%,transparent)}
-.terminal-disconnected-card{width:min(100%,420px);min-width:0;display:flex;flex-direction:column;align-items:center;gap:12px;margin:auto;padding:24px 22px;border:1px solid var(--border);border-radius:12px;background:var(--panel2);box-shadow:0 12px 38px #0003;text-align:center;color:var(--text)}
-.terminal-disconnected-card h3{display:flex;align-items:center;gap:8px;margin:0;font-size:17px}
-.terminal-disconnected-card h3 svg{width:20px;height:20px;color:var(--warn)}
-.terminal-disconnected-card p{margin:0;max-width:100%;overflow-wrap:anywhere}
-.terminal-disconnected-target{font-size:12px;font-weight:600}
-.terminal-disconnected-message{font-size:11px;color:var(--muted);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
-.terminal-center-reconnect{min-width:132px;min-height:36px}
-.terminal-new-connection-label{font-size:10px;color:var(--muted);margin-top:2px}
-.terminal-disconnected-card .terminal-welcome-actions{gap:7px}
-.terminal-view-output{margin-top:2px}
-@media(max-height:600px){.terminal-connection-overlay{padding:8px}.terminal-disconnected-card{gap:7px;padding:12px 14px}.terminal-disconnected-card h3{font-size:14px}.terminal-disconnected-message{-webkit-line-clamp:2}.terminal-center-reconnect{min-height:30px}}
-.terminal-pane-grid:not(.maximized)[data-layout="rows"] .terminal-disconnected-card,.terminal-pane-grid:not(.maximized)[data-layout="three"] .terminal-disconnected-card,.terminal-pane-grid:not(.maximized)[data-layout="grid"] .terminal-disconnected-card{gap:6px;padding:10px 12px}
-.terminal-pane-grid:not(.maximized)[data-layout="rows"] .terminal-disconnected-target,.terminal-pane-grid:not(.maximized)[data-layout="three"] .terminal-disconnected-target,.terminal-pane-grid:not(.maximized)[data-layout="grid"] .terminal-disconnected-target{display:none}
-@container(max-height:280px){.terminal-disconnected-card{gap:4px;padding:8px 10px}.terminal-disconnected-card h3{font-size:14px}.terminal-disconnected-target,.terminal-new-connection-label{display:none}.terminal-disconnected-message{font-size:10px;-webkit-line-clamp:1}.terminal-disconnected-card .btn{min-height:27px;padding:3px 8px}.terminal-disconnected-card .terminal-view-output{margin:0;min-height:24px;padding:2px 7px}}
+.terminal-connection-overlay{position:absolute;inset:0;z-index:8;container-type:size}
+.terminal-connection-overlay .terminal-disconnected-card{width:100%;min-width:0}
+.terminal-output-covered{visibility:hidden}
+.terminal-disconnected-card .terminal-disconnected-keys{margin:0}
+@container(max-height:280px){.terminal-connection-overlay .terminal-disconnected-card{gap:6px;padding:8px}.terminal-disconnected-card>.empty-icon{display:none}.terminal-disconnected-card .terminal-welcome-more{margin:0}.terminal-disconnected-card .btn{min-height:27px;padding:3px 8px}}
 @media(max-width:540px){.terminal-connection-status{gap:6px;padding:6px}.terminal-connection-status .terminal-connection-message{display:none}}
 #terminalConnectForm .form-divider{padding-top:10px;margin-top:10px}
 #terminalConnectForm .field.mt,#terminalConnectForm .notice.mt{margin-top:10px}

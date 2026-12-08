@@ -15,6 +15,7 @@ import (
 	"networktoolkit/internal/nativeui"
 	"networktoolkit/internal/nativeui/app"
 	"networktoolkit/internal/nativeui/appstate"
+	"networktoolkit/internal/nativeui/editor"
 	"networktoolkit/internal/nativeui/engine"
 	"networktoolkit/internal/nativeui/win32"
 )
@@ -42,18 +43,19 @@ type nativeWindowSpec struct {
 	// dataDir keeps the window's size and place (Network_Toolkit.window.json,
 	// shared with the WebView2 window of the same folder); "" keeps none.
 	dataDir string
+	onReady func()
 }
 
 // runNativeWindow runs the native main window until it closes. It talks to
 // this engine over the same routes and token as the page.
-func runNativeWindow(ctx context.Context, url, sessionToken, dataDir, title string, stop context.CancelFunc) error {
+func runNativeWindow(ctx context.Context, url, sessionToken, dataDir, title string, stop context.CancelFunc, onReady func()) error {
 	loadNativeIcons()
 	if title == appName+" Terminal" {
 		// The standalone Terminal (`--terminal`, Network_Toolkit_Terminal.exe):
 		// the Terminal page alone, over this engine's session token.
 		shell := app.NewStandaloneShell(engine.New(url, sessionToken), model.Version, "terminal")
 		return runNativeShell(ctx, url, sessionToken, stop, shell, nativeWindowSpec{
-			title: title, icon: desktop.IconTerminal, width: 1024, height: 700, minW: 640, minH: 400, dataDir: dataDir,
+			title: title, icon: desktop.IconTerminal, width: 1024, height: 700, minW: 640, minH: 400, dataDir: dataDir, onReady: onReady,
 		})
 	}
 	if title == standaloneEditorTitle {
@@ -61,12 +63,12 @@ func runNativeWindow(ctx context.Context, url, sessionToken, dataDir, title stri
 		// editor window's minimum size.
 		shell := app.NewAppShell(engine.New(url, sessionToken), model.Version, app.AppEditor)
 		return runNativeShell(ctx, url, sessionToken, stop, shell, nativeWindowSpec{
-			title: title, icon: desktop.IconEditor, width: 1280, height: 800, minW: 640, minH: 400, dataDir: dataDir,
+			title: title, icon: desktop.IconEditor, width: 1280, height: 800, minW: 640, minH: 400, dataDir: dataDir, onReady: onReady,
 		})
 	}
 	shell := app.NewShell(engine.New(url, sessionToken), model.Version)
 	return runNativeShell(ctx, url, sessionToken, stop, shell, nativeWindowSpec{
-		title: appName, icon: desktop.IconToolkit, width: 1280, height: 800, minW: 960, minH: 600, dataDir: dataDir,
+		title: appName, icon: desktop.IconToolkit, width: 1280, height: 800, minW: 960, minH: 600, dataDir: dataDir, onReady: onReady,
 	})
 }
 
@@ -94,6 +96,8 @@ func loadNativeIcons() {
 }
 
 func runNativeShell(ctx context.Context, url, token string, stop context.CancelFunc, shell *app.Shell, spec nativeWindowSpec) error {
+	windowCtx, endWindow := context.WithCancel(ctx)
+	defer endWindow()
 	var window *win32.Window
 	var state *appstate.Store
 	// The saved theme and accent (shared with the other apps of the data
@@ -170,6 +174,24 @@ func runNativeShell(ctx context.Context, url, token string, stop context.CancelF
 			}
 		},
 	}
+	if shell.View() == nil && shell.App() == "" && shell.Standalone() == "" {
+		shell.OnInterfaceRestart = func(mode string, closeActivities bool) {
+			if !validInterfaceMode(mode) {
+				return
+			}
+			// The settings action has saved any restorable editor session and
+			// checked for unsaved work. The normal host close sequence now
+			// flushes preferences and lets the engine prepare the replacement.
+			primaryClose.requestWith(func(done func(error)) {
+				go func() {
+					restartCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+					defer cancel()
+					err := shell.Engine.Post(restartCtx, "/api/shutdown?interface="+mode, map[string]any{"closeActivities": closeActivities}, nil)
+					shell.Post(func() { done(err) })
+				}()
+			}, true)
+		}
+	}
 	// The window opens where it was last closed (as the WebView2 window
 	// does) and saves its place whenever the user moves, resizes, maximizes
 	// or restores it, so a restart, an update or a crash keeps it.
@@ -180,6 +202,11 @@ func runNativeShell(ctx context.Context, url, token string, stop context.CancelF
 	return win32.Run(win32.Options{
 		Title: spec.title, Width: spec.width, Height: spec.height, MinWidth: spec.minW, MinHeight: spec.minH,
 		Dark: true, IconResource: spec.icon, Placement: placement,
+		OnFocus: func() {
+			if shell.OnWindowFocus != nil {
+				shell.OnWindowFocus()
+			}
+		},
 		OnPlacement: func(p win32.Placement) {
 			_ = desktop.SaveWindowPlacement(spec.dataDir, desktop.Rect{Left: p.Left, Top: p.Top, Right: p.Right, Bottom: p.Bottom}, p.Maximized)
 		},
@@ -203,6 +230,16 @@ func runNativeShell(ctx context.Context, url, token string, stop context.CancelF
 		Ready: func(w *win32.Window) {
 			window = w
 			shell.SetPost(w.Post)
+			if shell.View() == nil && shell.App() == "" && shell.Standalone() == "" {
+				editor.StartRemoteEdits(windowCtx, shell, func() bool {
+					for _, overlay := range w.UI.Overlays() {
+						if overlay.Modal {
+							return true
+						}
+					}
+					return false
+				})
+			}
 			w.UI.Shortcut = shell.Shortcut
 			// Ctrl+wheel over anything that does not zoom its own text
 			// changes the Interface size one choice per notch and saves
@@ -281,6 +318,9 @@ func runNativeShell(ctx context.Context, url, token string, stop context.CancelF
 				}()
 			}
 			go func() { <-ctx.Done(); w.Post(func() { finished = true; w.Close() }) }()
+			if spec.onReady != nil && ctx.Err() == nil {
+				spec.onReady()
+			}
 		},
 	}, nativeui.ThemeNamed("dark"), shell)
 }

@@ -93,7 +93,7 @@
       catch(e){progress=null;error='The update could not be downloaded: '+e.message;message='';}
       finally{stop();busy=false;render();changed();}
     }
-    async function install(version){
+    async function install(version,closeActivities=false){
       const guardEditor=()=>{const reason=env.editorInstallBlockReason?.();if(reason)throw new Error(reason);};
       if(busy||data?.installing)return;
       if(!data?.staged||data.staged.version!==version){error='The staged update changed. Refresh update status and try again.';render();return;}
@@ -106,9 +106,9 @@
         guardEditor();
         const current=await env.api('/updates/status');data=current;guardEditor();
         if(!current.staged||current.staged.version!==version)throw new Error('The staged update changed. Refresh update status and try again.');
-        if(current.busy?.length)throw new Error('Finish or stop active operations first: '+current.busy.join(', '));
+        if(current.busy?.length&&!closeActivities)throw new Error('Finish or stop active operations first: '+current.busy.join(', '));
         progress={phase:'installing',version};message='Requesting installation. Do not close the app until it restarts.';render();
-        guardEditor();const result=await env.api('/updates/install','POST',{confirm:true,version});
+        guardEditor();const result=await env.api('/updates/install','POST',{confirm:true,version,...(closeActivities?{closeActivities:true}:{})});
         if(!result?.restarting)throw new Error('The app did not confirm a restart. Refresh status before trying again.');
         data={...data,installing:true};progress={phase:'restarting',version};message='Installation requested. The app will close and restart. Settings are kept.';
         env.restarting();
@@ -126,7 +126,16 @@
       catch(e){progress=null;error='The separate programs were not installed: '+e.message;message='';}
       finally{stop();busy=false;render();changed();}
     }
-    return {snapshot,load,importPackage,check,download,install,installCompanions};
+    async function cleanup(action,id){
+      if(busy||data?.installing||data?.cleanup?.busy||!data?.cleanup?.pending)return;
+      busy=true;error='';message='';render();
+      try{
+        if(action==='retry')data=await env.api('/updates/cleanup-retry','POST',{});
+        else if(action==='show'&&data.cleanup.files?.some(file=>file.id===id)){await env.api('/updates/cleanup-show','POST',{id});message='The preserved file is selected in its folder.';}
+      }catch(e){error='Cleanup action could not complete: '+e.message;}
+      finally{busy=false;render();changed();}
+    }
+    return {snapshot,load,importPackage,check,download,install,installCompanions,cleanup};
   }
   function progressHTML(state){
     const p=state.progress;if(!p)return '';
@@ -150,11 +159,16 @@
     const failed=run?.state==='failed'&&run.automatic?' They could not be added automatically: '+escape(run.reason||'unknown error')+'.':'';
     return '<div class="notice info mt"><span>The separate Text Editor and Terminal programs of this version are not installed beside Network_Toolkit.exe ('+missing+').'+failed+' Until they are, Network_Toolkit.exe opens the Text Editor and the Terminal itself, as before. They come with this version\'s update package and are checked against its SHA256SUMS before anything is added.</span></div><button type="button" class="btn small" data-app-update="companions" data-version="'+escape(data.currentVersion)+'" '+(disabled?'disabled':'')+'>Install the separate programs</button>';
   }
+  function cleanupHTML(data,disabled){
+    const c=data?.cleanup;if(!c||!c.message)return '';
+    const blocked=disabled||c.busy;
+    return '<div class="mt" data-update-cleanup><p class="help-line" role="status" aria-live="polite">'+escape(c.message)+'</p>'+(c.pending?'<p class="help-line">The current app and required rollback copy are kept. '+(c.nextRetry?'Cleanup will retry automatically a few times.':'You can retry cleanup when the file becomes available.')+'</p><button type="button" class="btn small" data-app-update="cleanup-retry" '+(blocked?'disabled':'')+'>Retry cleanup</button>'+((c.files||[]).map(file=>'<div class="row gap6 wrap"><span class="help-line" style="overflow-wrap:anywhere">'+escape(file.path)+'</span><button type="button" class="btn small ghost" data-app-update="cleanup-show" data-cleanup-id="'+escape(file.id)+'" '+(blocked?'disabled':'')+'>Show file in folder</button></div>').join('')):'')+'</div>';
+  }
   function html(state,available,currentVersion,preferences={}){
     const {data,busy,error,message,backgroundError}=state,disabled=!available||busy||data?.installing||data?.supported===false,staged=data?.staged,betaEnabled=preferences.beta===true;
     return '<h3>Network Toolkit updates</h3><p class="help-line">Installed version: '+escape(data?.currentVersion||currentVersion)+'</p>'+
       (data?.executable?'<p class="help-line" style="overflow-wrap:anywhere">Running file: '+escape(data.executable.currentPath)+'</p>'+(data.executable.canonicalPath&&data.executable.canonicalPath!==data.executable.currentPath?'<p class="help-line" style="overflow-wrap:anywhere">Stable executable: '+escape(data.executable.canonicalPath)+'. Pinned shortcuts, shared shortcuts, and shortcuts elsewhere may need to be pointed to Network_Toolkit.exe manually.</p>':'')+(data.executable.warning?'<div class="notice warn">'+escape(data.executable.warning)+'</div>':''):'')+
-      '<p class="help-line">Update channel: '+(betaEnabled?'Beta (opted in)':'Stable')+'. Check the official public binary-release feed. Downloads are verified before installation; the public main repository provides a binary-only update package. Nothing installs until you confirm.</p>'+
+      cleanupHTML(data,disabled)+'<p class="help-line">Update channel: '+(betaEnabled?'Beta (opted in)':'Stable')+'. Check the official public binary-release feed. Downloads are verified before installation; the public main repository provides a binary-only update package. Nothing installs until you confirm.</p>'+
       '<div class="row gap6 wrap"><button type="button" class="btn small primary" data-app-update="check" '+(disabled?'disabled':'')+'>Check for updates</button><button type="button" class="btn small ghost" data-app-update="releases" '+(disabled?'disabled':'')+'>Open release notes in browser</button></div>'+
       (data?.latest?'<div class="notice info mt">Latest release: '+escape(data.latest.version)+(data.latest.beta?' (Beta)':' (Stable)')+'</div>'+releaseNotes(data,data.latest.version)+(data.hasUpdate===true?'<button type="button" class="btn small" data-app-update="download" data-version="'+escape(data.latest.version)+'" '+(disabled?'disabled':'')+'>Download update</button>':'<p class="help-line">'+'No newer update was found at the last successful check.'+'</p>'):'')+
       '<details class="mt"><summary>Import a downloaded update instead</summary><p class="help-line">Select the binary-only Update.zip and SHA256SUMS from the same official release. No GitHub credentials are needed.</p><p class="help-line" style="overflow-wrap:anywhere">Official feed: '+RELEASES+'</p>'+
@@ -239,7 +253,7 @@
   // Conditional requests keep this cheap for the release feed; download and
   // install still need explicit approval.
   const AUTO_CHECK_INTERVAL=30*60*1000,AUTO_CHECK_FRESHNESS=10*60*1000;
-  let controller,scheduler,updateWelcomeShown=false,namingWarningShown=false,companionsNoticeShown=false,companionsPoll=null,announcedKey='';
+  let controller,scheduler,updateWelcomeShown=false,namingWarningShown=false,companionsNoticeShown=false,companionsPoll=null,cleanupPoll=null,announcedKey='';
   let preferencesLoaded=true,preferencesPending=false,preferencesError='',preferenceWritesPending=false,pendingManualResult='';
   const preferenceChanges={};
   const preferences=()=>state.appUpdatePreferences||{};
@@ -310,9 +324,18 @@
   // While the separate programs are being added after an update, read the
   // status again every few seconds; say once when they were added.
   function companionsProgress(data){
+    if((data?.cleanup?.busy||data?.cleanup?.nextRetry)&&!cleanupPoll&&!controller?.snapshot().busy)cleanupPoll=root.setTimeout(()=>{cleanupPoll=null;return getController().load(true);},data.cleanup.busy?1000:5000);
     const run=data?.companionsInstall;
     if(companionsActive(data)&&!companionsPoll&&!controller?.snapshot().busy)companionsPoll=root.setTimeout(()=>{companionsPoll=null;return getController().load(true);},2000);
     if(run?.automatic&&run.state==='added'&&!companionsNoticeShown){companionsNoticeShown=true;toast('The separate Text Editor and Terminal programs were added.');}
+  }
+  function openUpdateSettings(){
+    appSettings();
+    const section=document.querySelector('[data-settings-section="updates"]');
+    section?.click();
+    const settings=document.getElementById('appUpdateSettings');
+    settings?.scrollIntoView({block:'nearest'});
+    settings?.querySelector('button')?.focus({preventScroll:true});
   }
   function getController(){
     if(controller)return controller;
@@ -325,7 +348,7 @@
         if(!response.ok)throw new Error(value.error||'Import failed ('+response.status+').');return value;
       },
       announce:snapshotValue=>{const item=notice(snapshotValue,preferences());if(!item||item.key===announcedKey)return;announcedKey=item.key;toast('Network Toolkit '+item.version+' is available. See what\u2019s new in the update notice at the top of the app.');},
-      render:()=>{render();const data=controller?.snapshot().data;if(data?.restartedAfterUpdate&&!updateWelcomeShown){updateWelcomeShown=true;toast('Now running Network Toolkit '+data.currentVersion+'. Your saved settings are kept.');}if(data?.executable?.warning&&!namingWarningShown){namingWarningShown=true;toast('The app is running, but stable filename setup needs attention. Open App settings > Updates.','error');}companionsProgress(data);},reveal,
+      render:()=>{render();const data=controller?.snapshot().data;if(data?.restartedAfterUpdate&&!updateWelcomeShown){updateWelcomeShown=true;toast('Now running Network Toolkit '+data.currentVersion+'. Your saved settings are kept.');}if(data?.executable?.warning&&!namingWarningShown){namingWarningShown=true;toast(data?.cleanup?.pending?'Some update files were preserved. Open Updates to retry cleanup.':'The app is running, but stable filename setup needs attention.','error',{label:'Open Updates',run:openUpdateSettings});}companionsProgress(data);},reveal,
       restarting:()=>{toast('Installing update. The app will close, then reopen. Allow up to 90 seconds.');}
     });return controller;
   }
@@ -340,7 +363,7 @@
   function showInstallConfirmation(version){
     const state=getController().snapshot();if(state.busy||state.data?.staged?.version!==version)return;
     openModal('Install Network Toolkit '+version,
-      releaseNotes(state.data,version)+'<p>Replace the current app with version '+escape(version)+' and restart?</p>'+openWorkHTML(state)+'<div data-app-update-progress-host></div><div id="appUpdateInstallError" class="help-line" role="alert"></div>',
+      releaseNotes(state.data,version)+'<p>Replace the current app with version '+escape(version)+' and restart?</p>'+openWorkHTML(state)+'<label class="check"><input type="checkbox" id="appUpdateCloseActivities"> Close connections and stop safe diagnostic tools for me</label><p class="help-line">Export results and terminal output you want to keep. In-flight transfers and unsaved work are still protected.</p><div data-app-update-progress-host></div><div id="appUpdateInstallError" class="help-line" role="alert"></div>',
       '<button class="btn ghost" data-action="close-modal">Cancel</button><button class="btn primary" data-app-update="confirm" data-version="'+escape(version)+'">Install and restart</button>');
   }
   document.addEventListener('click',async event=>{
@@ -361,10 +384,12 @@
       if(button.isConnected)button.disabled=false;
     }
     else if(action==='refresh')await c.load();
+    else if(action==='cleanup-retry')await c.cleanup('retry');
+    else if(action==='cleanup-show')await c.cleanup('show',button.dataset.cleanupId);
     else if(action==='companions'){button.disabled=true;await c.installCompanions(button.dataset.version);}
     else if(action==='import')await c.importPackage(document.getElementById('appUpdatePackage')?.files?.[0],document.getElementById('appUpdateChecksums')?.files?.[0]);
     else if(action==='confirm'){
-      const error=document.getElementById('appUpdateInstallError');button.disabled=true;await c.install(button.dataset.version);
+      const error=document.getElementById('appUpdateInstallError');button.disabled=true;await c.install(button.dataset.version,document.getElementById('appUpdateCloseActivities')?.checked===true);
       if(error?.isConnected)error.textContent=c.snapshot().error||c.snapshot().message;
       if(button.isConnected)button.disabled=c.snapshot().data?.installing===true;
     }

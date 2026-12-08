@@ -3,6 +3,7 @@ package terminal
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"strconv"
 	"strings"
 	"sync"
@@ -34,25 +35,30 @@ type session struct {
 	// engine to accept a returned display; restoring writes a snapshot;
 	// viewNote is the notice of a moved session; outRev counts output and
 	// snapRev is the outRev of the last checkpoint.
-	lastSeq         uint64
-	busy, awaiting  bool
-	restoring       bool
-	viewNote        string
-	outRev, snapRev uint64
+	lastSeq            uint64
+	busy, awaiting     bool
+	restoring          bool
+	reconnectBusy      bool
+	showEndedOutput    bool
+	viewNote           string
+	outRev, snapRev    uint64
+	promptDisplayName  string
+	cancelDisplayProbe func()
 }
 
 // Workspace is #terminalWorkspace: the terminal panel, the divider and the
 // session sidebar.
 type Workspace struct {
 	ui.Box
-	shell    *app.Shell
-	app      *appstate.App
-	api      API
-	feed     *Feed
-	x        *ui.Ctx
-	sessions map[string]*session
-	order    []string
-	active   string
+	shell                          *app.Shell
+	app                            *appstate.App
+	api                            API
+	feed                           *Feed
+	x                              *ui.Ctx
+	displayProfiles, displayRecent displayProfileList
+	sessions                       map[string]*session
+	order                          []string
+	active                         string
 	// panes holds the session of each pane; paneFocus is the pane the
 	// toolbar acts on and paneMax the maximized pane (-1 none).
 	panes       [4]string
@@ -229,7 +235,7 @@ func (w *Workspace) build() {
 	w.mac.buildPanel()
 	quick := ui.HBox(5, w.findB, w.copyB, w.pasteB, w.mac.activity, w.composerT, w.settingsT)
 	cmdbar := boxed(ui.AxisRow, 6, func(x *ui.Ctx) ui.Style {
-		return ui.Style{Background: t(x).Panel2, Border: t(x).Line, BorderW: 1, BorderSides: ui.Sides(false, false, true, false), Padding: ui.Sym(6, 8)}
+		return ui.Style{Background: t(x).Panel2, Border: t(x).Line, BorderW: 1, BorderSides: ui.Sides(false, false, true, false), Padding: ui.Insets{Top: 6, Right: 8, Bottom: 7, Left: 8}}
 	}, ui.HBox(5, w.layoutSel, layoutHelp), w.detach, ui.Spacer(), quick)
 	// A narrow window's Show navigation and Search come first
 	// (.terminal-command-start>#mobileMenu); hidden in a wide window.
@@ -247,12 +253,8 @@ func (w *Workspace) build() {
 
 	w.find = newFindBar(w)
 	w.notices = &ui.Box{Axis: ui.AxisColumn, Gap: 6, Align: ui.AlignStretch}
-	w.notices.StyleFn = func(x *ui.Ctx) ui.Style {
-		if len(w.notices.Children) == 0 {
-			return ui.Style{}
-		}
-		return ui.Style{Padding: ui.Sym(6, 8)}
-	}
+	w.notices.Style.Padding = ui.Sym(6, 8)
+	w.notices.Hidden = true
 	w.promptSlot = &ui.Box{Axis: ui.AxisColumn, Align: ui.AlignStretch}
 
 	w.tabs = w.newTabs()
@@ -262,7 +264,7 @@ func (w *Workspace) build() {
 	w.status = ui.Text("No terminal sessions", 10, ui.WeightNormal, ui.ToneMuted)
 	w.focusLbl = ui.Text("Toolbar acts on pane 1", 10, ui.WeightBold, ui.ToneAccent)
 	statusbar := boxed(ui.AxisRow, 10, func(x *ui.Ctx) ui.Style {
-		return ui.Style{Border: t(x).Line, BorderW: 1, BorderSides: ui.Sides(true, false, false, false), Padding: ui.Sym(3, 8)}
+		return ui.Style{Border: t(x).Line, BorderW: 1, BorderSides: ui.Sides(true, false, false, false), Padding: ui.Sym(4, 8)}
 	}, w.status, ui.Spacer(), w.focusLbl)
 
 	w.panel = &ui.Box{Node: ui.Node{Children: []ui.Widget{cmdbar, w.composer, w.actions, w.find, w.notices, w.promptSlot, w.tabs, w.stage, w.console, statusbar}, Grow: 1, Shrink: true}, Axis: ui.AxisColumn, Align: ui.AlignStretch}
@@ -272,6 +274,19 @@ func (w *Workspace) build() {
 	w.divider = newSideDivider(w)
 	w.sidebar = newSidebar(w)
 	w.Children = []ui.Widget{w.panel, w.divider, w.sidebar}
+}
+
+// actionGroup uses the full flex line when its action buttons wrap, just
+// like the Classic toolbar. Its heading then occupies the preceding line.
+type actionGroup struct{ ui.Box }
+
+func (g *actionGroup) Measure(x *ui.Ctx, av ui.Size) ui.Size {
+	size := g.Box.Measure(x, av)
+	natural := g.Box.Measure(x, ui.Size{W: math.Inf(1), H: av.H})
+	if natural.W > av.W {
+		size.W = av.W
+	}
+	return size
 }
 
 func (w *Workspace) buildActions() *ui.Box {
@@ -297,12 +312,13 @@ func (w *Workspace) buildActions() *ui.Box {
 	ctrlz := add("ctrlz", actionBtn("Ctrl+Z", "", kindGhost, func() { w.sendKey("\x1a") }))
 	clear := add("clear", actionBtn("Clear scrollback", "trash", kindGhost, func() { w.clearScrollback() }))
 	export := add("export", actionBtn("Export transcript", "download", kindGhost, func() { w.exportTranscript() }))
-	group := &ui.Box{Node: ui.Node{Children: []ui.Widget{&split{a: disc, b: discMore}, &split{a: rec, b: recMore}, sftp, ctrlc, ctrld, ctrlz, clear, export}}, Axis: ui.AxisRow, Gap: 4, Wrap: true, Align: ui.AlignCenter}
+	group := &actionGroup{Box: ui.Box{Node: ui.Node{Children: []ui.Widget{&split{a: disc, b: discMore}, &split{a: rec, b: recMore}, sftp, ctrlc, ctrld, ctrlz, clear, export}}, Axis: ui.AxisRow, Gap: 4, Wrap: true, Align: ui.AlignCenter}}
 	pos := ui.NewSelect([]ui.Option{{Value: "top", Text: "Top"}, {Value: "bottom", Text: "Bottom"}}, w.store().String("terminalActiveActionsPosition", "top"), func(v string) {
 		_ = w.store().Set("terminalActiveActionsPosition", v)
 		w.placeActions()
 	})
 	pos.Small = true
+	pos.Label = "Active session button position"
 	pos.FixedW, pos.FixedH = 86, 27
 	position := ui.HBox(6, ui.Text("Position", 10, ui.WeightNormal, ui.ToneMuted), pos)
 	head := ui.Text("Active session", 10, ui.WeightSemibold, ui.ToneMuted)
@@ -312,7 +328,7 @@ func (w *Workspace) buildActions() *ui.Box {
 	kids = append(kids, ui.Spacer(), position)
 	body := &ui.Box{Node: ui.Node{Children: kids}, Axis: ui.AxisRow, Gap: 8, RowGap: 4, Wrap: true, Align: ui.AlignCenter}
 	body.StyleFn = func(x *ui.Ctx) ui.Style {
-		return ui.Style{Background: t(x).Panel2, Border: t(x).Line, BorderW: 1, BorderSides: ui.Sides(false, false, true, false), Padding: ui.Sym(4, 8)}
+		return ui.Style{Background: t(x).Panel2, Border: t(x).Line, BorderW: 1, BorderSides: ui.Sides(false, false, true, false), Padding: ui.Insets{Top: 4, Right: 8, Bottom: 5, Left: 8}}
 	}
 	return body
 }
@@ -465,6 +481,7 @@ func (w *Workspace) apply(b *Batch) {
 			s.view.Write(w.x, ev.Data)
 			s.out.observe(ev.Data)
 			w.schedulePager(s)
+			w.observeDisplayPrompt(s)
 			outputSeen = true
 		}
 	}
@@ -494,6 +511,7 @@ func (w *Workspace) upsert(info SessionInfo) *session {
 	if s == nil {
 		raw, _ := json.Marshal(info)
 		s = &session{info: info, cfg: SafeConfig(raw), answered: map[string]bool{}, out: newOutState()}
+		s.promptDisplayName = w.rememberedDisplay(info)
 		s.view = NewView(w.look(), w.termOptions())
 		// The feed can include output before the first layout. Read absolute
 		// cursor addresses using the size the device was actually given.
@@ -550,6 +568,9 @@ func (w *Workspace) upsert(info SessionInfo) *session {
 			info.Label, info.ManualName, info.NameExplicit, info.LabelSource, info.NameRevision = prev.Label, prev.ManualName, prev.NameExplicit, prev.LabelSource, prev.NameRevision
 		}
 		s.info = info
+		if !terminalEnded(info.State) {
+			s.showEndedOutput = false
+		}
 	}
 	if info.Type == "ssh" {
 		s.cfg.SSHCompatibility = map[bool]string{true: "strict", false: "auto"}[info.SSHCompatibility == "strict"]
@@ -577,6 +598,9 @@ func (w *Workspace) notifyStartup(s *session) {
 }
 
 func (w *Workspace) drop(id string) {
+	if s := w.sessions[id]; s != nil && s.cancelDisplayProbe != nil {
+		s.cancelDisplayProbe()
+	}
 	delete(w.sessions, id)
 	if w.files != nil {
 		w.files.forget(id)
@@ -722,8 +746,14 @@ func (w *Workspace) disconnect(s *session) {
 	})
 }
 
+func terminalEnded(state string) bool { return state == "closed" || state == "error" }
+
+func (w *Workspace) canReconnect(s *session) bool {
+	return s != nil && terminalEnded(s.info.State) && !s.reconnectBusy && !s.busy && w.canMutate(s)
+}
+
 func (w *Workspace) reconnect(s *session) {
-	if s == nil || live(s.info.State) {
+	if !w.canReconnect(s) {
 		return
 	}
 	id := s.info.ID
@@ -749,10 +779,17 @@ func (w *Workspace) reconnect(s *session) {
 		}
 	}
 	s.view.ResizeEmulator(cols, rows)
+	s.reconnectBusy, s.showEndedOutput = true, false
+	w.sync()
 	app.Go(w.shell, func() (SessionInfo, error) {
 		return w.api.Reconnect(context.Background(), id, [2]int{cols, rows})
 	}, func(info SessionInfo, err error) {
+		s.reconnectBusy = false
+		if w.sessions[id] != s {
+			return
+		}
 		if err != nil {
+			w.sync()
 			w.toast("Reconnect failed: " + err.Error())
 			return
 		}
@@ -869,6 +906,49 @@ func (w *Workspace) sendPaste(s *session, text string, own bool) {
 	s.view.ScrollToBottom()
 }
 
+// UnfocusedShortcut handles disconnected-session keys when no control owns keyboard input.
+func (w *Workspace) UnfocusedShortcut(_ *ui.Ctx, e *ui.Event) bool {
+	return w.endedSessionShortcut(w.current(), e)
+}
+
+func (w *Workspace) endedSessionShortcut(s *session, e *ui.Event) bool {
+	if e.Kind != ui.KeyDown || e.Mods&^ui.ModShift != 0 ||
+		!w.behavior().ReconnectKeys || !w.canReconnect(s) {
+		return false
+	}
+	switch e.Key {
+	case ui.Key('R'):
+		w.reconnect(s)
+		return true
+	case ui.Key('S'):
+		if w.x == nil || w.sidebar == nil {
+			return false
+		}
+		if w.x.UI != nil {
+			for _, overlay := range w.x.UI.Overlays() {
+				if overlay.Modal {
+					return false
+				}
+			}
+		}
+		name := manualDisplayName(s.info.ManualName, &s.info.NameExplicit, s.info.LabelSource, s.info)
+		p := profile{Name: name, Explicit: name != "", Config: s.cfg}
+		if s.info.ProfileID != "" {
+			for _, saved := range w.profiles() {
+				if saved.ID == s.info.ProfileID {
+					p.Name, p.Explicit = saved.Name, saved.Explicit
+					break
+				}
+			}
+		}
+		// Use the ordinary review dialog: opening or cancelling it must not
+		// save a profile, reconnect, or send input to the closed transport.
+		(&libRow{s: w.sidebar, p: p}).nameDialog("save")
+		return true
+	}
+	return false
+}
+
 // shortcut handles the page's terminal keys before the console.
 func (w *Workspace) shortcut(x *ui.Ctx, e *ui.Event) bool {
 	if e.Kind != ui.KeyDown {
@@ -876,10 +956,16 @@ func (w *Workspace) shortcut(x *ui.Ctx, e *ui.Event) bool {
 	}
 	s := w.current()
 	inter := w.interaction()
+	if s != nil && x.Focused(s.view) && w.endedSessionShortcut(s, e) {
+		return true
+	}
 	if w.mac != nil && w.mac.shortcut(e) {
 		return true
 	}
 	switch {
+	case s != nil && x.Focused(s.view) && !e.Ctrl() && !e.Alt() && (e.Key == ui.Key(0x5D) || e.Shift() && e.Key == ui.KeyF10):
+		w.showConsoleMenu(x, s, ui.Point{X: s.view.inner.X + 16, Y: s.view.inner.Y + 16}, true)
+		return true
 	case e.Ctrl() && e.Shift() && e.Key == 0x46: // F
 		w.toggleFind(w.find.Hidden)
 		return true
@@ -928,33 +1014,7 @@ func (w *Workspace) rightClick(x *ui.Ctx, at ui.Point, shift bool) {
 		w.pasteClipboard()
 		return
 	}
-	line, col, ok := s.view.copyCell(at)
-	row := copySnapshot{}
-	value := copySnapshot{}
-	if ok {
-		row = s.view.copyLine(line)
-		value = s.view.copyToken(line, col, row)
-	}
-	copyFrom := func(snapshot copySnapshot) func() {
-		return func() {
-			if w.sessions[s.info.ID] != s || !s.view.copyStillCurrent(snapshot) {
-				w.toast("The terminal output changed. Choose the line or value again.")
-				return
-			}
-			w.copyConsoleValue(s.view, snapshot.text, snapshot.label)
-		}
-	}
-	ui.OpenMenu(x, ui.Rect{X: at.X, Y: at.Y}, []ui.MenuItem{
-		{Text: "Copy selection", Icon: "copy", Hint: "Ctrl+Shift+C", Disabled: !s.view.HasSelection(), Action: w.copySelection},
-		{Text: "Copy line", Icon: "copy", Disabled: row.text == "", Action: copyFrom(row)},
-		{Text: "Copy highlighted value", Icon: "copy", Disabled: value.text == "", Action: copyFrom(value)},
-		{Text: "Paste", Icon: "clipboard", Hint: "Ctrl+V", Disabled: s.info.State != "connected", Action: w.pasteClipboard},
-		{Divider: true},
-		{Text: "Scroll to top", Icon: "arrowUp", Action: s.view.ScrollToTop},
-		{Text: "Scroll to bottom", Icon: "arrowDown", Action: s.view.ScrollToBottom},
-		{Text: "Select all", Icon: "selectAll", Action: func() { s.view.SelectAll() }},
-		{Text: "Clear scrollback", Icon: "trash", Action: w.clearScrollback},
-	}, 224)
+	w.showConsoleMenu(x, s, at, false)
 }
 
 func (w *Workspace) copyConsoleValue(view *View, text, label string) {
@@ -1033,7 +1093,7 @@ func (w *Workspace) sync() {
 		case "disconnect", "disconnect-more", "ctrlc", "ctrld", "ctrlz":
 			b.Disabled = !liveNow
 		case "reconnect", "reconnect-more":
-			b.Disabled = !mut || live(s.info.State)
+			b.Disabled = !w.canReconnect(s)
 		case "sftp":
 			b.Disabled = !has || !sftpEligible(s) || w.files != nil && w.files.refused()
 		default:
@@ -1067,6 +1127,7 @@ func (w *Workspace) sync() {
 	w.status.Text = strings.Join(keep, " · ")
 	w.status.Tooltip = w.status.Text
 	w.notices.Children = w.sessionNotices(s)
+	w.notices.Hidden = len(w.notices.Children) == 0
 	w.syncPrompt()
 	w.syncConsole()
 	w.syncSerial()
@@ -1202,10 +1263,11 @@ type Behavior struct {
 	WordSeparators string `json:"wordSeparators"`
 	LfImpliesCr    bool   `json:"lfImpliesCr"`
 	CrImpliesLf    bool   `json:"crImpliesLf"`
+	ReconnectKeys  bool   `json:"reconnectKeys"`
 }
 
 func (w *Workspace) behavior() Behavior {
-	b := Behavior{Scrollback: 10000, Scrollbar: true, Bell: "none", BracketedPaste: true}
+	b := Behavior{Scrollback: 10000, Scrollbar: true, Bell: "none", BracketedPaste: true, ReconnectKeys: true}
 	raw := map[string]json.RawMessage{}
 	if w.store().Get("terminalBehavior", &raw) {
 		var n float64
@@ -1218,6 +1280,9 @@ func (w *Workspace) behavior() Behavior {
 		}
 		if json.Unmarshal(raw["bracketedPaste"], &v) == nil && raw["bracketedPaste"] != nil {
 			b.BracketedPaste = v
+		}
+		if json.Unmarshal(raw["reconnectKeys"], &v) == nil && raw["reconnectKeys"] != nil && string(raw["reconnectKeys"]) != "null" {
+			b.ReconnectKeys = v
 		}
 		_ = json.Unmarshal(raw["lfImpliesCr"], &b.LfImpliesCr)
 		_ = json.Unmarshal(raw["crImpliesLf"], &b.CrImpliesLf)

@@ -6,6 +6,8 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -29,6 +31,7 @@ func TestFirstConnectionPromptUsesBottomRow(t *testing.T) {
 	}{
 		{"first", ui.Size{W: 1280, H: 800}, 13, false, ""},
 		{"larger-font", ui.Size{W: 1920, H: 1080}, 18, false, ""},
+		{"unequal-column", ui.Size{W: 1280, H: 800}, 13, true, "ssh"},
 		{"empty-split-pane", ui.Size{W: 1280, H: 1000}, 13, true, "ssh"},
 		{"serial-to-ssh", ui.Size{W: 1280, H: 800}, 13, false, "serial"},
 		{"serial-to-ssh-split", ui.Size{W: 1280, H: 1000}, 13, true, "serial"},
@@ -39,7 +42,11 @@ func TestFirstConnectionPromptUsesBottomRow(t *testing.T) {
 			_ = w.store().Set("terminalFontSize", tc.font)
 			u.Resize(tc.size)
 			if tc.split {
-				w.setLayout(Layout{Kind: "rows", RowRatio: .3, ColumnRatio: .5})
+				layout := Layout{Kind: "rows", RowRatio: .3, ColumnRatio: .5}
+				if tc.name == "unequal-column" {
+					layout = Layout{Kind: "columns", RowRatio: .5, ColumnRatio: .35}
+				}
+				w.setLayout(layout)
 				w.connectPane = 1
 			}
 			if tc.prior != "" {
@@ -73,6 +80,29 @@ func TestFirstConnectionPromptUsesBottomRow(t *testing.T) {
 			}
 			cols, rows := s.view.Emu.Size()
 			got := wire.last()
+			if os.Getenv("NTK_GRID_PARITY") == "1" {
+				if host := u.Ctx.Host.(*nativeuitest.Host); host.M == nil {
+					t.Fatal("the grid comparison requires the Windows GDI measurer")
+				}
+				v := s.view
+				if out := os.Getenv("TOOLKIT_TEST_OUTPUT"); out != "" {
+					if err := os.MkdirAll(out, 0755); err != nil {
+						t.Fatal(err)
+					}
+					data, err := json.Marshal(map[string]interface{}{
+						"cols": cols, "rows": rows, "cellWidth": v.cellW, "cellHeight": v.cellH,
+						"consoleWidth": v.Bounds.W, "consoleHeight": v.Bounds.H,
+					})
+					if err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(filepath.Join(out, "native-"+tc.name+".json"), data, 0644); err != nil {
+						t.Fatal(err)
+					}
+				}
+				t.Logf("Native %s: %.0fx%.0f viewport, %s %.0f px, line height %.2f, scrollbar %t, %.1fx%.1f console, %.3fx%.3f cell, %dx%d visible, %dx%d first PTY",
+					tc.name, tc.size.W, tc.size.H, v.font.Family, v.font.Size, v.look.LineHeight, v.look.Scrollbar, v.Bounds.W, v.Bounds.H, v.cellW, v.cellH, cols, rows, got.cols, got.rows)
+			}
 			if tc.split && w.paneFocus != 1 {
 				t.Fatal("connection opened in the other pane")
 			}
@@ -179,7 +209,13 @@ func TestReconnectInvalidatesAlreadyPostedResize(t *testing.T) {
 	s.info.State = "closed"
 	u.Resize(ui.Size{W: 1600, H: 1000})
 	u.Layout()
-	cols, rows := s.view.Emu.Size()
+	// The disconnected pane shows the welcome screen; the retained, hidden
+	// console need not resize until reconnect computes the new transport grid.
+	grid, ok := w.prospectivePaneSize(0, s.cfg, s)
+	if !ok {
+		t.Fatal("no prospective pane grid")
+	}
+	cols, rows := grid[0], grid[1]
 	w.reconnect(s)
 	select {
 	case finished := <-queue:

@@ -91,7 +91,7 @@ func (e *env) paletteCatalog() []app.Command {
 				kw = "local network adapters ipconfig routes arp connections wifi hosts file"
 			}
 			listed[strings.ToLower(it.Name)] = true
-			out = append(out, app.Command{Label: it.Name, Group: orText(paletteGroups[id], "Tools"), Keywords: kw, Run: func() { e.shell.Show(id) }})
+			out = append(out, app.Command{Label: it.Name, Group: orText(paletteGroups[id], "Tools"), Keywords: kw, Run: func() { e.shell.OpenNavigation(id) }})
 		}
 	}
 	for _, a := range paletteAliases {
@@ -100,9 +100,6 @@ func (e *env) paletteCatalog() []app.Command {
 			continue
 		}
 		out = append(out, app.Command{Label: a[1], Group: orText(paletteGroups[a[0]], "Tools"), Keywords: a[2] + " " + strings.ToLower(a[3]), Run: func() {
-			if a[0] == "sftp" {
-				e.app.State.Set("fileTransferProtocol", "sftp")
-			}
 			e.navigate(a[0])
 		}})
 	}
@@ -260,6 +257,7 @@ func (e *env) openPalette(mode string) {
 		}
 		p.list = stack(2)
 		p.scroll = ui.NewScroll(p.list)
+		p.scroll.BarW = 15
 		// .ux-command-results{max-height:min(55vh,490px)}
 		p.scroll.MaxH = 490
 		if h := lastCtx.WindowSize().H; h > 0 {
@@ -296,6 +294,7 @@ func (e *env) openPalette(mode string) {
 		// at most 100vh - 110px tall.
 		list.Style.Padding = ui.Insets{Top: 8, Right: 18, Bottom: 18, Left: 18}
 		sc := ui.NewScroll(list)
+		sc.BarW = 15
 		welcomeH := 0.0
 		if e.shell.OnWelcome != nil {
 			welcomeH = 32

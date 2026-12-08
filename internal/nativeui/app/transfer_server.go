@@ -111,16 +111,18 @@ type srvView struct {
 	polling bool
 
 	// Shared files (browsers[p] and cache[p]).
-	shared   *rbPane
-	root     string
-	folder   string
-	parent   string
-	loaded   bool
-	history  []string
-	index    int
-	seq      int
-	listErr  string
-	dropHint *ui.Label
+	shared     *rbPane
+	root       string
+	folder     string
+	parent     string
+	loaded     bool
+	dropEpoch  int
+	dropFolder string
+	history    []string
+	index      int
+	seq        int
+	listErr    string
+	dropHint   *ui.Label
 
 	rail      *ui.Box
 	connectB  *railButton
@@ -130,7 +132,7 @@ type srvView struct {
 	sideDiv   *dragBar
 	primary   *ui.Box
 	card      *ui.Box
-	files     *ui.Box
+	files     *ui.Scroll
 	actDiv    *dragBar
 	logs      *ui.Box
 	logList   *ui.Box
@@ -164,6 +166,8 @@ type srvView struct {
 	pathTxt   *ui.Label
 	filter    *ui.TextField
 	list      *fileList
+
+	primaryScroll *ui.Scroll
 }
 
 var srvTitles = map[string][2]string{
@@ -203,11 +207,12 @@ func newSrvView(p *transferPage, proto string) *srvView {
 	}, step: 12}
 	v.primary = ui.VBox(6, v.card, v.files, v.actDiv, v.logs)
 	v.primary.Align = ui.AlignStretch
+	v.primaryScroll = ui.NewScroll(v.primary)
 	sideBox := styled(ui.AxisRow, 0, func(t ui.Theme) ui.Style {
 		return ui.Style{Background: t.Panel, Border: t.Border, BorderW: 1, Radius: 8}
 	}, v.rail, v.sideBody)
 	sideBox.Align = ui.AlignStretch
-	v.Children = []ui.Widget{sideBox, v.sideDiv, v.primary}
+	v.Children = []ui.Widget{sideBox, v.sideDiv, v.primaryScroll}
 	v.update()
 	v.refresh(true)
 	return v
@@ -1112,7 +1117,9 @@ func (v *srvView) buildFiles() {
 	hintBox.Style.Padding = ui.Uniform(8)
 	hintBox.Children = []ui.Widget{v.dropHint}
 	v.dropHint.Grow = 1
-	v.list = &fileList{pane: v.shared, NameOpens: true}
+	v.list = &fileList{pane: v.shared, NameOpens: true, OnDrop: v.reviewSharedFiles,
+		DropAvailable: func() bool { return v.sameDropFolder(v.root, v.folder, v.dropEpoch) },
+	}
 	v.list.Focusable = true
 	v.list.Label = strings.ToUpper(p) + " shared files"
 	v.list.Grow = 1
@@ -1158,11 +1165,18 @@ func (v *srvView) buildFiles() {
 		return true
 	}
 	head := ui.VBox(3, title, help)
-	v.files = styled(ui.AxisColumn, 8, func(t ui.Theme) ui.Style {
-		return ui.Style{Background: t.Panel, Border: t.Border, BorderW: 1, Radius: 8, Padding: ui.Sym(12, 12)}
-	}, head, buttons, addrRow, v.crumbs, pathRow, hintBox, v.list)
-	v.files.Align = ui.AlignStretch
-	v.files.Grow = 1
+	header := ui.HBox(6, head, buttons)
+	header.Align, header.Justify, header.Wrap = ui.AlignCenter, ui.AlignBetween, true
+	hint := ui.VBox(0, hintBox)
+	hint.Align = ui.AlignStretch
+	hint.Style.Padding = ui.Sym(6, 0)
+	content := styled(ui.AxisColumn, 0, func(t ui.Theme) ui.Style {
+		return ui.Style{Background: t.Panel, Border: t.Border, BorderW: 1, Radius: 8, Padding: ui.Sym(13, 15)}
+	}, header, addrRow, v.crumbs, pathRow, hint, v.list)
+	content.Align = ui.AlignStretch
+	// Allow the header and file rows to scroll together when the activity
+	// splitter leaves less room than their combined natural height.
+	v.files = ui.NewScroll(content)
 }
 
 // loadFiles is files(p, sub, back): list the shared folder.
@@ -1171,10 +1185,14 @@ func (v *srvView) loadFiles(sub string, back bool) {
 		return
 	}
 	expected := v.status.Root
+	if v.root != expected || sub != v.folder || sub != v.dropFolder {
+		v.dropEpoch++
+	}
 	if v.root != expected {
 		v.root, v.history, v.index, sub = expected, nil, -1, ""
 	}
 	v.seq++
+	v.dropFolder = sub
 	seq := v.seq
 	p := v.proto
 	Go(v.page.shell, func() (any, error) {
@@ -1208,6 +1226,7 @@ func (v *srvView) loadFiles(sub string, back bool) {
 		v.listErr = ""
 		v.loaded = true
 		v.folder, v.parent = data.Path, data.Parent
+		v.dropFolder = v.folder
 		v.shared.entries = data.Entries
 		v.shared.selected = map[string]bool{}
 		v.shared.anchor, v.shared.cursor = -1, -1
@@ -1288,48 +1307,16 @@ func (v *srvView) updateFiles() {
 // addFiles is Add files: choose a file on this computer and copy it into
 // the shown shared folder (originals stay unchanged).
 func (v *srvView) addFiles() {
-	if !v.loaded {
-		v.shell().Toast("Refresh a configured shared folder first.", "error")
-		return
-	}
-	folder, root := v.folder, v.root
+	root, folder, seq := v.root, v.folder, v.dropEpoch
 	OpenFile(v.page.shell, "Add files", []FileFilter{{"All files (*.*)", "*.*"}}, func(path string) {
 		if path == "" {
 			return
 		}
-		if v.root != root || v.folder != folder {
-			v.shell().Toast("Shared folder or destination changed. Drop/select the files again.", "error")
+		if !v.sameDropFolder(root, folder, seq) {
+			v.shell().Toast("Refresh the intended shared folder and select the files again.", "error")
 			return
 		}
-		name := path[strings.LastIndexAny(path, "\\/")+1:]
-		if !srvValidName(name) || strings.HasSuffix(strings.ToLower(name), ".lnk") || strings.HasSuffix(strings.ToLower(name), ".url") {
-			v.shell().Toast("The whole selection was rejected: unsafe filename or shortcut "+name+".", "error")
-			return
-		}
-		dest := name
-		if folder != "" {
-			dest = folder + "/" + name
-		}
-		exists := false
-		for _, e := range v.shared.entries {
-			if strings.EqualFold(e.Name, name) {
-				exists = true
-			}
-		}
-		run := func(overwrite bool) {
-			v.apply(map[string]any{"protocol": v.proto, "action": "upload", "path": dest, "localPath": path, "overwrite": overwrite}, nil)
-		}
-		if !exists {
-			run(false)
-			return
-		}
-		var d *ui.Dialog
-		cancel := ui.NewButton("Skip", "", ui.BtnGhost, func() { d.Close() })
-		over := ui.NewButton("Overwrite", "", ui.BtnDanger, func() { d.Close(); run(true) })
-		d = ui.NewDialog("File already exists", para(name+" already exists in "+v.pathTxt.Text+". Overwrite it?", 12, ui.ToneText), cancel, over)
-		if v.page.x != nil {
-			d.Show(v.page.x)
-		}
+		v.reviewSharedFiles([]string{path})
 	})
 }
 
@@ -1929,9 +1916,17 @@ func (l *srvLogLine) Paint(x *ui.Ctx, c ui.Canvas) {
 
 // ---- Layout ----
 
+// activityBounds is activityBounds of transfer-server.js: the shared files
+// keep 190 px, the splitter is 8 px and the column's gaps 6 px.
 func (v *srvView) activityBounds() (float64, float64) {
-	space := v.primary.Bounds.H - v.card.Bounds.H - (v.files.Bounds.H - v.list.Bounds.H) - 150 - 8*3
-	return 120, math.Max(120, math.Min(1200, math.Floor(space)))
+	return srvActivityBounds(v.primaryScroll.Bounds.H, v.card.Bounds.H)
+}
+
+const srvSharedSpace = 190 + 8 + 6*3 // minimum file viewport + splitter + gaps
+
+func srvActivityBounds(primaryH, cardH float64) (float64, float64) {
+	space := primaryH - cardH - srvSharedSpace
+	return 180, math.Max(180, math.Min(1200, math.Floor(space)))
 }
 
 // srvRailW is the settings rail with its rule.
@@ -1953,36 +1948,32 @@ func (v *srvView) Layout(x *ui.Ctx, r ui.Rect) {
 	}
 	side := v.Children[0]
 	mainW := math.Max(320, r.W-sideW-gap)
+	mainRect := ui.Rect{X: r.X, Y: r.Y, W: mainW, H: r.H}
 	if s.Side == "right" {
 		side.(*ui.Box).Children = []ui.Widget{v.sideBody, v.rail}
-		v.primary.Layout(x, ui.Rect{X: r.X, Y: r.Y, W: mainW, H: r.H})
 		v.sideDiv.Layout(x, ui.Rect{X: r.X + mainW + 1, Y: r.Y, W: gap - 2, H: r.H})
 		side.Layout(x, ui.Rect{X: r.X + mainW + gap, Y: r.Y, W: sideW, H: r.H})
 	} else {
 		side.(*ui.Box).Children = []ui.Widget{v.rail, v.sideBody}
 		side.Layout(x, ui.Rect{X: r.X, Y: r.Y, W: sideW, H: r.H})
 		v.sideDiv.Layout(x, ui.Rect{X: r.X + sideW + 1, Y: r.Y, W: gap - 2, H: r.H})
-		v.primary.Layout(x, ui.Rect{X: r.X + sideW + gap, Y: r.Y, W: mainW, H: r.H})
+		mainRect.X += sideW + gap
 	}
 	// applyActivitySize: the saved height, else min(280, max-120), within
-	// the bounds left beside the card and the shared files.
-	// The shared files keep room for a few rows (190 px in the page).
-	w := v.primary.Bounds.W
-	cardH := v.card.Measure(x, ui.Size{W: w, H: r.H}).H
-	chrome := 24.0
-	for _, c := range v.files.Children {
-		if c != ui.Widget(v.list) {
-			chrome += c.Measure(x, ui.Size{W: w - 24, H: r.H}).H + 8
-		}
+	// activityBounds.
+	cardH := v.card.Measure(x, ui.Size{W: mainW, H: r.H}).H
+	if cardH+srvSharedSpace+180 > r.H {
+		// The overflow scrollbar narrows the server card and can wrap its controls.
+		cardH = v.card.Measure(x, ui.Size{W: mainW - 10, H: r.H}).H
 	}
-	space := r.H - cardH - chrome - 150 - gap*3
-	hi := math.Max(120, math.Min(1200, math.Floor(space)))
+	lo, hi := srvActivityBounds(r.H, cardH)
 	pref := float64(s.ActivityHeight)
 	if pref == 0 {
 		pref = math.Min(280, hi-120)
 	}
-	v.logs.FixedH = math.Max(120, math.Min(hi, pref))
-	v.primary.Layout(x, v.primary.Bounds)
+	v.logs.FixedH = math.Max(lo, math.Min(hi, pref))
+	v.primary.FixedH = math.Max(r.H, cardH+srvSharedSpace+v.logs.FixedH)
+	v.primaryScroll.Layout(x, mainRect)
 }
 
 func (v *srvView) Paint(x *ui.Ctx, c ui.Canvas)  { ui.PaintChildren(x, c, &v.Node) }

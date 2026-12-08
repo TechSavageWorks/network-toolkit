@@ -11,10 +11,10 @@ const origin='http://initial-size.toolkit.test',report={passed:false,checks:[],e
 let browser,page;
 (async()=>{
  fs.mkdirSync(out,{recursive:true});
- browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_EXECUTABLE||undefined,args:['--no-sandbox']});
+ browser=await chromium.launch(process.env.PARITY_EDGE==='1' ? {channel:'msedge',headless:false} : {headless:true,executablePath:process.env.CHROMIUM_EXECUTABLE||undefined,args:['--no-sandbox']});
  page=await browser.newPage({viewport:{width:1280,height:800}});page.setDefaultTimeout(15000);
  page.on('pageerror',error=>report.errors.push(error.message));
- const sessions=[],requests=[];let saved={activePage:'terminal',theme:'dark',appUpdatePreferences:{enabled:false},terminalSidebarSide:'right',terminalSidebarWidth:280,terminalFontSize:13,terminalProfiles:[{id:'lab',name:'Lab switch',type:'ssh',host:'192.0.2.10',port:22,username:'operator',authMethod:'password'}]};
+ const sessions=[],requests=[];let saved={activePage:'terminal',theme:'dark',appUpdatePreferences:{enabled:false},terminalSidebarSide:'right',terminalSidebarWidth:process.env.PARITY_EDGE==='1'?300:280,terminalFontSize:13,terminalProfiles:[{id:'lab',name:'Lab switch',type:'ssh',host:'192.0.2.10',port:22,username:'operator',authMethod:'password'}]};
  await page.route(origin+'/**',async route=>{
   const request=route.request(),pathname=new URL(request.url()).pathname,method=request.method();
   if(pathname.startsWith('/api/')){
@@ -64,9 +64,19 @@ let browser,page;
    await terminalDisplayBarrier(e);
    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
    const b=t.buffer.active,screen=e.element.querySelector('.xterm-screen').getBoundingClientRect(),view=e.element.getBoundingClientRect();
-   return {cols:t.cols,rows:t.rows,cursorRow:b.cursorY+1,prompt:b.getLine(b.baseY+b.cursorY).translateToString(true),lastRenderedRow:e.element.querySelector('.xterm-rows').lastElementChild.textContent,unusedPixels:view.bottom-screen.bottom,cellHeight:screen.height/t.rows};
+   const scroll=e.element.querySelector('.xterm-viewport');
+   return {cols:t.cols,rows:t.rows,cursorRow:b.cursorY+1,prompt:b.getLine(b.baseY+b.cursorY).translateToString(true),lastRenderedRow:e.element.querySelector('.xterm-rows').lastElementChild.textContent,unusedPixels:view.bottom-screen.bottom,cellHeight:screen.height/t.rows,cellWidth:screen.width/t.cols,consoleWidth:view.width,consoleHeight:view.height,viewportWidth:innerWidth,viewportHeight:innerHeight,dpiScale:devicePixelRatio,font:t.options.fontFamily,fontSize:t.options.fontSize,lineHeight:t.options.lineHeight,scrollbarStyle:getComputedStyle(scroll).scrollbarWidth,scrollbarGutter:scroll.offsetWidth-scroll.clientWidth};
   },request);
   report.checks.push({label,request,geometry});
+  if(process.env.NTK_GRID_PARITY==='1'){
+   const fixture={'first saved connection':'first','new connection in unequal split pane':'unequal-column'}[label];
+   if(fixture){
+    const native=JSON.parse(fs.readFileSync(path.join(out,'native-'+fixture+'.json'),'utf8'));
+    report.checks.at(-1).native=native;
+    assert.deepEqual([geometry.cols,geometry.rows],[native.cols,native.rows],label+': Classic and Native must fit the same grid');
+   }
+  }
+  if(process.env.PARITY_EDGE==='1') console.log('Classic grid',label,JSON.stringify({geometry,firstPTY:[request.cols,request.rows]}));
   if(label==='first saved connection')await page.screenshot({path:path.join(out,'terminal-prompt-bottom-classic.png')});
   assert.equal(request.rows,geometry.rows,label+': first PTY request must match the visible grid');
   assert.equal(request.cols,geometry.cols,label+': first PTY columns must match the visible grid');
@@ -90,6 +100,14 @@ let browser,page;
   await page.waitForFunction(()=>terminalSessions.size===1);
   await checkPrompt(requests[0],'first saved connection');
   assert.equal(await page.locator('.terminal-view').count(),1,'the measurement terminal is disposed');
+  const visibleAcrossRenders=await page.evaluate(()=>{
+   const entry=currentTerminal();
+   return Array.from({length:4},()=>{
+    renderTerminalChrome();
+    return !entry.element.inert&&!entry.element.classList.contains('terminal-output-covered');
+   }).every(Boolean);
+  });
+  assert(visibleAcrossRenders,'a connected console stays exposed and interactive across repeated renders');
   // A second connection belongs to its chosen, wider pane, not the first entry.
   await page.evaluate(()=>{setTerminalLayout('columns');updateTerminalPaneRatio('column',.35,true);});await settled();
   const leftCols=await page.evaluate(()=>terminalVisibleEntries()[0].xterm.cols);
@@ -112,7 +130,31 @@ let browser,page;
   await page.evaluate(id=>{const e=terminalSessions.get(id);e.info.state='closed';renderTerminalChrome();},third.id);
   await page.setViewportSize({width:1440,height:950});
   await page.waitForFunction(()=>terminalVisibleEntries().every(e=>{const p=e.fit.proposeDimensions();return p&&e.xterm.cols===p.cols&&e.xterm.rows===p.rows;}));
-  await page.evaluate(id=>reconnectTerminal(terminalSessions.get(id)),third.id);
+  const card=page.locator('.terminal-disconnected-card:visible').first();
+  await card.getByRole('heading',{name:'Start a terminal',exact:true}).waitFor();
+  await card.getByRole('button',{name:/Start SSH connection/}).waitFor();
+  assert(await card.getByRole('button',{name:'Reconnect',exact:true}).isEnabled());
+  await card.getByRole('button',{name:'View output',exact:true}).click();
+  await page.locator('.terminal-view:not(.terminal-output-covered)[data-terminal-session="'+third.id+'"]').waitFor();
+  assert(await page.evaluate(id=>terminalSessions.get(id).xterm.buffer.active.getLine(terminalSessions.get(id).xterm.buffer.active.baseY+terminalSessions.get(id).xterm.buffer.active.cursorY).translateToString(true).includes('LAB-SWITCH#'),third.id),'the original terminal output is available');
+  await page.getByRole('button',{name:'Connection options',exact:true}).click();
+  await card.getByRole('button',{name:'Reconnect',exact:true}).waitFor();
+  const countBeforeKey=requests.length;
+  await page.evaluate(()=>{showTerminalSearch();$('#terminalSearchInput').focus();});
+  await page.keyboard.press('r');
+  assert.equal(await page.locator('#terminalSearchInput').inputValue(),'r','R must still type in the search box');
+  await page.evaluate(()=>{hideTerminalSearch();document.activeElement?.blur?.();});
+  assert.equal(requests.length,countBeforeKey,'R in the search box must not reconnect');
+  await card.screenshot({path:path.join(out,'terminal-reconnect-start-classic.png')});
+  const beforeSaved=await page.evaluate(()=>JSON.stringify(state.terminalProfiles||[]));
+  await page.keyboard.press('s');
+  await page.locator('#sessionLibraryNameForm').waitFor({state:'visible'});
+  assert.equal(requests.length,countBeforeKey,'S must not reconnect or start a new transport');
+  await page.locator('#modalRoot').getByRole('button',{name:'Cancel',exact:true}).click();
+  assert.equal(await page.evaluate(()=>JSON.stringify(state.terminalProfiles||[])),beforeSaved,'Cancel must not save a profile');
+  report.checks.push({label:'disconnected S opens Save session review; Cancel changes nothing'});
+  await page.keyboard.press('r');
+  await page.waitForFunction(id=>terminalSessions.get(id)?.info.state==='connected'&&!terminalSessions.get(id)?.reconnectBusy,third.id);
   const reconnected=requests.at(-1);assert.equal(reconnected.kind,'reconnect');assert.equal(reconnected.id,third.id);
   assert.deepEqual(reconnected.early,{rows:reconnected.rows,cursorRow:reconnected.rows});
   assert(reconnected.rows>third.rows);await checkPrompt(reconnected,'reconnect after resizing a disconnected pane');
@@ -127,18 +169,25 @@ let browser,page;
    const measured=terminalConnectDimensions(e.config,terminalDestination(),false),restored=!error.classList.contains('hidden')&&!global.classList.contains('hidden');
    terminalFeedError='';renderTerminalChrome();return {expected,measured,restored};
   });assert.deepEqual(warnings.measured,warnings.expected);assert(warnings.restored);report.checks.push({label:'only transient session error excluded',warnings});
-  await page.evaluate(id=>reconnectTerminal(terminalSessions.get(id)),third.id);
+  await card.getByRole('button',{name:'Reconnect',exact:true}).click();
+  await page.waitForFunction(id=>terminalSessions.get(id)?.info.state==='connected'&&!terminalSessions.get(id)?.reconnectBusy,third.id);
   const recovered=requests.at(-1);assert.deepEqual(recovered.early,{rows:recovered.rows,cursorRow:recovered.rows});
   await checkPrompt(recovered,'reconnect after a connection error');
   // Reconnect all does not activate each entry. A serial connection in the
   // other active pane keeps its controls while this SSH pane reconnects.
-  Object.assign(sessions.find(s=>s.id===second.id),{type:'serial',serialPort:'COM4'});
+  // Admit a distinct serial session through the same feed as an attached device.
+  // An SSH session cannot change transport while an earlier poll is in flight.
+  const serial={id:'fixture-serial',type:'serial',serialPort:'COM4',serialWidth:'fit',state:'connected',label:'Console'};
+  sessions.push(serial);
   sessions.find(s=>s.id===third.id).state='closed';
-  await page.evaluate(({active,id})=>{const a=terminalSessions.get(active);a.info.type='serial';a.info.serialPort='COM4';a.config.type='serial';a.config.serialWidth='fit';selectTerminal(active);const e=terminalSessions.get(id);e.info.state='closed';renderTerminalChrome();},{active:second.id,id:third.id});
+  await page.waitForFunction(({active,id})=>terminalSessions.has(active)&&terminalSessions.get(id)?.info.state==='closed',{active:serial.id,id:third.id});
+  await page.evaluate(id=>assignTerminalPane(1,id),serial.id);
+  await page.locator('#terminalSerialControls').waitFor({state:'visible'});
+  await settled();
   await page.evaluate(id=>reconnectTerminal(terminalSessions.get(id)),third.id);
   const inactive=requests.at(-1);assert.deepEqual(inactive.early,{rows:inactive.rows,cursorRow:inactive.rows});
   await checkPrompt(inactive,'inactive pane reconnect preserves active serial controls');
-  assert.equal(await page.evaluate(()=>currentTerminal().info.id),second.id);
+  assert.equal(await page.evaluate(()=>currentTerminal().info.id),serial.id);
   // File Transfer's saved SSH Edit connection opens the same terminal form
   // without showing Terminal. Submitting Connect must measure its future pane.
   await page.evaluate(()=>{state.transferModes={...state.transferModes,sftp:'client'};navigate('sftp');});
@@ -151,7 +200,7 @@ let browser,page;
   await checkPrompt(requests.at(-1),'new connection from hidden Terminal via File Transfer');
   // An unavailable/hidden target must never become an invalid zero-size PTY.
   assert.equal(await page.evaluate(()=>terminalConnectDimensions({type:'ssh'},{pane:3})),null);
-  assert.equal(await page.locator('.terminal-view').count(),4);
+  assert.equal(await page.locator('.terminal-view').count(),5);
   assert.deepEqual(report.errors,[]);report.passed=true;
   console.log(JSON.stringify(report));
  }catch(error){report.failure=error.stack||String(error);await page.screenshot({path:path.join(out,'terminal-initial-size-failure.png')}).catch(()=>{});throw error;}

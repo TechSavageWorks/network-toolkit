@@ -69,6 +69,12 @@ func (s *Shell) ToastUndo(message string, restore func()) {
 // Toast shows message at the bottom right. kind is "", "error" or "success".
 // Call it on the window thread (from an event, or inside Post or Go's done).
 func (s *Shell) Toast(message, kind string) {
+	s.ToastAction(message, kind, "", nil)
+}
+
+// ToastAction adds a labelled, single-use recovery action to a notice.
+// Ordinary status toasts keep their existing appearance and lifetime.
+func (s *Shell) ToastAction(message, kind, label string, action func()) {
 	st := s.toastStack()
 	if message == "" || st.ctx == nil || st.ctx.UI == nil {
 		return
@@ -81,24 +87,46 @@ func (s *Shell) Toast(message, kind string) {
 		}
 	}
 	if it == nil {
-		it = &toastItem{text: message, kind: kind, w: toastWidget(message, kind)}
+		it = &toastItem{text: message, kind: kind}
 		st.items = append(st.items, it)
 	}
+	remove := func() bool {
+		for i, t := range st.items {
+			if t == it {
+				st.items = append(st.items[:i:i], st.items[i+1:]...)
+				it.timer.Stop()
+				st.sync()
+				return true
+			}
+		}
+		return false
+	}
+	it.w = toastWidget(message, kind)
 	d := 3800 * time.Millisecond
 	if kind == "error" {
 		d = 6500 * time.Millisecond
 	}
-	it.timer = time.AfterFunc(d, func() {
-		s.Post(func() {
-			for i, t := range st.items {
-				if t == it {
-					st.items = append(st.items[:i:i], st.items[i+1:]...)
-					break
-				}
+	if label != "" && action != nil {
+		d = 12 * time.Second
+		button := nativeui.NewButton(label, "", nativeui.BtnGhost, func() {
+			if remove() {
+				action()
 			}
-			st.sync()
+		})
+		button.Small = true
+		it.w.Children = append(it.w.Children, button)
+	}
+	// A previous timeout may already have been posted when a duplicate
+	// refreshes this toast. Don't let it remove the replacement.
+	var timer *time.Timer
+	timer = time.AfterFunc(d, func() {
+		s.Post(func() {
+			if it.timer == timer {
+				remove()
+			}
 		})
 	})
+	it.timer = timer
 	st.sync()
 }
 
@@ -144,7 +172,7 @@ func (st *toastStack) sync() {
 		st.box.Children = append(st.box.Children, t.w)
 	}
 	if st.ov == nil {
-		st.ov = &nativeui.Overlay{Widget: st.box, Place: func(x *nativeui.Ctx, win nativeui.Rect) nativeui.Rect {
+		st.ov = &nativeui.Overlay{Widget: st.box, PassShortcuts: true, Place: func(x *nativeui.Ctx, win nativeui.Rect) nativeui.Rect {
 			s := nativeui.MeasureOf(x, st.box, nativeui.Size{W: 420, H: win.H})
 			w := math.Min(420, s.W)
 			return nativeui.Rect{X: win.W - 23 - w, Y: win.H - 22 - s.H, W: w, H: s.H}

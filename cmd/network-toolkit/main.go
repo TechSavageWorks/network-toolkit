@@ -75,6 +75,8 @@ type application struct {
 	token                        string
 	host                         string
 	extraHost                    string
+	primaryShutdownMu            sync.Mutex
+	interfaceRestarting          atomic.Bool
 	uiHost                       string
 	dataPath                     string
 	stateMu                      sync.Mutex
@@ -458,12 +460,9 @@ func main() {
 	}
 	// Windows without the WebView2 Runtime (Windows Server) shows the interface
 	// in an Edge or Chrome window, as the Linux edition does (browser_window.go).
-	// The main window on Windows opens the native interface unless the user
-	// chose the classic one (interfaceMode) or NETWORK_TOOLKIT_WINDOW forces a
-	// mode; it needs neither WebView2 nor a browser (native_window_windows.go).
-	// The standalone Text Editor and the standalone Terminal follow the same
-	// choice (their separate programs, --editor-standalone and --terminal).
-	nativeMain := runtime.GOOS == "windows" && !*noBrowser && a.nativeInterfaceChosen()
+	// Toolkit defaults to Classic; standalone apps retain their Native
+	// default. A saved choice or launch override applies to either.
+	nativeMain := runtime.GOOS == "windows" && !*noBrowser && a.nativeInterfaceChosenWithDefault(editorStandalone || *terminalOnly)
 	if nativeMain {
 		// Detached Terminal and Text Editor windows inherit the choice.
 		_ = os.Setenv("NETWORK_TOOLKIT_WINDOW", "native")
@@ -694,7 +693,8 @@ func newApplicationForRoot(parent context.Context, dataPath, sharedRoot string) 
 func (a *application) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	a.httpGate.RLock()
 	defer a.httpGate.RUnlock()
-	if r.URL.Path == "/api/updates/install" {
+	_, switching := r.URL.Query()["interface"]
+	if r.Method == http.MethodPost && (r.URL.Path == "/api/updates/install" || (r.URL.Path == "/api/shutdown" && switching)) {
 		a.updater.requestGate.Lock()
 		defer a.updater.requestGate.Unlock()
 	} else {
@@ -706,6 +706,10 @@ func (a *application) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	a.updater.mu.Unlock()
 	if updating {
 		jsonError(w, http.StatusServiceUnavailable, "The application is restarting to install an update.")
+		return
+	}
+	if a.interfaceRestarting.Load() && r.Method != http.MethodGet && r.Method != http.MethodHead {
+		jsonError(w, http.StatusServiceUnavailable, "Network Toolkit is restarting in the selected interface.")
 		return
 	}
 	if a.updateFinalizing.Load() && r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -961,15 +965,67 @@ func (a *application) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			methodError(w)
 			return
 		}
+		a.primaryShutdownMu.Lock()
+		defer a.primaryShutdownMu.Unlock()
+		if _, switching := r.URL.Query()["interface"]; switching && a.shutdownRequested.Load() {
+			jsonError(w, http.StatusConflict, "Network Toolkit is already closing.")
+			return
+		}
 		if a.editorViews != nil {
 			if err := a.editorViews.beginHomeClose(); err != nil {
 				jsonError(w, http.StatusConflict, err.Error())
 				return
 			}
+		}
+		if modes, switchMode := r.URL.Query()["interface"]; switchMode {
+			if len(modes) != 1 || !validInterfaceMode(modes[0]) {
+				if a.editorViews != nil {
+					_ = a.editorViews.cancelHomeClose()
+				}
+				jsonError(w, http.StatusBadRequest, "Choose Native or Classic.")
+				return
+			}
+			err := r.Context().Err()
+			var options struct {
+				CloseActivities bool `json:"closeActivities"`
+			}
+			if err == nil && r.Body != nil && r.ContentLength != 0 {
+				if parseErr := decodeBody(w, r, 4096, &options); parseErr != nil {
+					if a.editorViews != nil {
+						_ = a.editorViews.cancelHomeClose()
+					}
+					jsonError(w, http.StatusBadRequest, parseErr.Error())
+					return
+				}
+			}
+			if err == nil && options.CloseActivities {
+				err = a.checkInterfaceRestartHost()
+				if err == nil {
+					err = a.closeActivitiesForRestart(r.Context(), false)
+				}
+			}
+			if err == nil {
+				err = r.Context().Err()
+			}
+			if err == nil {
+				err = a.startInterfaceRestart(modes[0])
+			}
+			if err != nil {
+				if a.editorViews != nil {
+					_ = a.editorViews.cancelHomeClose()
+				}
+				jsonError(w, http.StatusConflict, err.Error())
+				return
+			}
+		}
+		if a.editorViews != nil {
 			if err := a.editorViews.approveHomeClose(); err != nil {
 				jsonError(w, http.StatusConflict, err.Error())
 				return
 			}
+		}
+		if switching {
+			a.interfaceRestarting.Store(true)
 		}
 		// Stop accepting window activations before acknowledging shutdown.
 		// The short response grace must not make a closing host look reusable.

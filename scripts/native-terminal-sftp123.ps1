@@ -6,6 +6,8 @@ param(
  [string]$MaterializingFile='', [string]$ExpectedPath='', [string]$TraceDirectory='',
  [double]$FromX,[double]$FromY,
  [double]$FromWidth,[double]$FromHeight,
+ [switch]$NativeTransfer,
+ [string]$CueDirectory='',
  [ValidateSet('Arrange','Copy','CancelBefore','CancelDuring','BaselineSaveDialog')][string]$Mode='Copy',
  [ValidateSet('Fast','Normal','Slow')][string]$Speed='Normal'
 )
@@ -63,13 +65,14 @@ public static class SFTPDirectInput {
  [DllImport("advapi32.dll")] public static extern IntPtr GetSidSubAuthorityCount(IntPtr sid);
  [DllImport("advapi32.dll")] public static extern IntPtr GetSidSubAuthority(IntPtr sid,uint n);
  public static int[] TokenFacts(uint pid){var facts=new int[]{-1,-1,0};IntPtr p=OpenProcess(0x1000,false,pid),t=IntPtr.Zero,b=IntPtr.Zero;try{if(p==IntPtr.Zero||!OpenProcessToken(p,8,out t)){facts[2]=Marshal.GetLastWin32Error();return facts;}int n;b=Marshal.AllocHGlobal(4);if(GetTokenInformation(t,20,b,4,out n))facts[0]=Marshal.ReadInt32(b);Marshal.FreeHGlobal(b);b=IntPtr.Zero;GetTokenInformation(t,25,IntPtr.Zero,0,out n);if(n>0&&n<65536){b=Marshal.AllocHGlobal(n);if(GetTokenInformation(t,25,b,n,out n)){var sid=Marshal.ReadIntPtr(b);byte count=Marshal.ReadByte(GetSidSubAuthorityCount(sid));if(count>0)facts[1]=Marshal.ReadInt32(GetSidSubAuthority(sid,(uint)(count-1)));}}return facts;}finally{if(b!=IntPtr.Zero)Marshal.FreeHGlobal(b);if(t!=IntPtr.Zero)CloseHandle(t);if(p!=IntPtr.Zero)CloseHandle(p);}}
- public static IntPtr[] Find(uint pid){var found=new List<IntPtr>();EnumWindows((h,p)=>{uint owner;GetWindowThreadProcessId(h,out owner);var s=new StringBuilder(256);GetClassName(h,s,256);if(owner==pid&&IsWindowVisible(h)&&s.ToString()=="NetworkToolkit.WebView2.Window")found.Add(h);return true;},IntPtr.Zero);return found.ToArray();}
+ public static IntPtr[] Find(uint pid,string cls){var found=new List<IntPtr>();EnumWindows((h,p)=>{uint owner;GetWindowThreadProcessId(h,out owner);var s=new StringBuilder(256);GetClassName(h,s,256);if(owner==pid&&IsWindowVisible(h)&&s.ToString()==cls)found.Add(h);return true;},IntPtr.Zero);return found.ToArray();}
 }
 '@
+$fixtureClass=if($NativeTransfer){'NetworkToolkitNativeWindow'}else{'NetworkToolkit.WebView2.Window'}
 function Fixture-Window([uint32]$processID,[string]$executable){
  $process=Get-Process -Id $processID -ErrorAction Stop
  if([IO.Path]::GetFullPath($process.Path) -ne [IO.Path]::GetFullPath($executable)){throw 'Native gesture fixture executable identity mismatch'}
- $found=@([SFTPDirectInput]::Find($processID));if($found.Count -ne 1){throw 'Expected one visible host owned by exact fixture PID'};return $found[0]
+ $found=@([SFTPDirectInput]::Find($processID,$fixtureClass));if($found.Count -ne 1){throw 'Expected one visible host owned by exact fixture PID'};return $found[0]
 }
 function Client-Point($handle,[double]$x,[double]$y,[double]$width,[double]$height){
  $r=New-Object SFTPDirectInput+RECT
@@ -98,7 +101,29 @@ if($Mode -eq 'Arrange'){
 }
 if(!$DestinationDirectory -or !$FinishedFile){throw 'Synthetic copy needs owned destination and finish marker'}
 if($Mode -ne 'BaselineSaveDialog' -and !$TraceDirectory){throw 'Native copy gestures need the typed native drag trace directory'}
+if($NativeTransfer){
+ # Move the synthetic window as a whole so that both the remote row and a
+ # strip of the actual Explorer Items View remain exposed on a 1024px runner.
+ $left=if($CueDirectory){$work.Left}else{$work.Left-100}
+ $top=$work.Top
+ if($CueDirectory){
+  $size=New-Object SFTPDirectInput+RECT
+  if(![SFTPDirectInput]::GetWindowRect($owner,[ref]$size)){throw 'Cannot size Native fixture'}
+  $top=$work.Bottom-160-($size.Bottom-$size.Top)
+ }
+ if(![SFTPDirectInput]::SetWindowPos($owner,[IntPtr]::Zero,$left,$top,0,0,0x0041)){throw 'Cannot position the Native fixture'}
+}
 $source=Client-Point $owner $FromX $FromY $FromWidth $FromHeight
+$cueFailures=New-Object System.Collections.Generic.List[string]
+function Capture-Cue([string]$phase,[bool]$held){
+ if(!$CueDirectory){return}
+ $args=@('-NoProfile','-NonInteractive','-File',(Join-Path $PSScriptRoot 'native-file-cue-capture.ps1'),'-OwnerProcessID',$OwnerProcessID,'-ExecutablePath',$ExecutablePath,'-WindowClass',$fixtureClass,'-OutputFile',(Join-Path $CueDirectory ($phase+'.png')))
+ if($held){$args+='-Held'}
+ $capture=& powershell.exe @args
+ $captureExit=$LASTEXITCODE
+ $capture | Set-Content -LiteralPath (Join-Path $CueDirectory ($phase+'.json')) -Encoding UTF8
+ if($captureExit -ne 0){$cueFailures.Add('Cue capture failed: '+$phase)}
+}
 $timeline=New-Object System.Collections.Generic.List[object]
 function Mark-Input([string]$kind){$timeline.Add(@{kind=$kind;tickMS=[SFTPDirectInput]::GetTickCount64()})}
 $timing=@{press=150;threshold=200;steps=28;step=25;dwell=500}
@@ -196,8 +221,11 @@ try{
  $bounds=$items.Current.BoundingRectangle;$ownerBounds=New-Object SFTPDirectInput+RECT
  if(![SFTPDirectInput]::GetWindowRect($owner,[ref]$ownerBounds)){throw 'Cannot locate source owner bounds'}
  $left=[Math]::Max($bounds.Left+20,$ownerBounds.Right+20);$right=$bounds.Right-20
- if($right-$left -lt 12 -or $bounds.Height -lt 50){throw 'Explorer file content has no exposed drop area outside source'}
- $to=New-Object SFTPDirectInput+POINT;$to.X=[int](($left+$right)/2);$to.Y=[int]($bounds.Top+$bounds.Height*.55)
+ if($bounds.Height -lt 50){throw 'Explorer Items View is too short'}
+ $to=New-Object SFTPDirectInput+POINT
+ if($right-$left -ge 12){$to.X=[int](($left+$right)/2);$to.Y=[int]($bounds.Top+$bounds.Height*.55)}
+ elseif($CueDirectory -and $bounds.Bottom-20 -gt $ownerBounds.Bottom+12){$to.X=[int]($bounds.Left+$bounds.Width*.55);$to.Y=[int](($ownerBounds.Bottom+8+$bounds.Bottom-20)/2)}
+ else{throw ('Explorer file content has no exposed drop area outside source: owner='+($ownerBounds|ConvertTo-Json -Compress)+' items='+$bounds+' work='+$work)}
  Raise-Fixture $explorer;Raise-Fixture $owner;[void][SFTPDirectInput]::SetForegroundWindow($owner);Start-Sleep -Milliseconds 100;Visible-Point $owner $source;Visible-Point $explorer $to
  $hit=[System.Windows.Automation.AutomationElement]::FromPoint((New-Object System.Windows.Point($to.X,$to.Y)))
  $targetVerified=$false
@@ -207,15 +235,34 @@ try{
  $inputEvidence=@{sourceToken=[SFTPDirectInput]::TokenFacts($OwnerProcessID);targetToken=[SFTPDirectInput]::TokenFacts($explorerPID);tokenFactFields=@('elevated','integrityRID','error');source=@($source.X,$source.Y);target=@($to.X,$to.Y);targetClass='UIItemsView';targetBounds=@($bounds.Left,$bounds.Top,$bounds.Width,$bounds.Height);targetVerified=$true;mode=$Mode;speed=$Speed;timing=$timing;clock='Windows GetTickCount64 milliseconds since boot'}
  $inputEvidence|ConvertTo-Json -Depth 8 -Compress|Set-Content -LiteralPath ($FinishedFile+'.input.json') -Encoding UTF8
  [void][SFTPDirectInput]::SetCursorPos($source.X,$source.Y);$drag.since=[SFTPDirectInput]::GetTickCount64();Read-NativeDrag;if($Mode -eq 'BaselineSaveDialog'){Mark-Input 'baseline-real-hover';Start-Sleep -Milliseconds 1500};Mark-Input 'press-before';[SFTPDirectInput]::mouse_event(2,0,0,0,[UIntPtr]::Zero);Mark-Input 'press-after'
+ $cancelSent=$false
  try{
   Start-Sleep -Milliseconds $timing.press
   Mark-Input 'threshold-before';[void][SFTPDirectInput]::SetCursorPos($source.X+10,$source.Y+2);Mark-Input 'threshold-after';Start-Sleep -Milliseconds $timing.threshold
+  Capture-Cue 'held-inside-first' $true
+  if($CueDirectory){[void][SFTPDirectInput]::SetCursorPos($source.X+40,$source.Y+22);Start-Sleep -Milliseconds 200;Capture-Cue 'held-inside-moved' $true}
   Mark-Input 'travel-start'
   for($i=1;$i -le $timing.steps;$i++){[void][SFTPDirectInput]::SetCursorPos([int]($source.X+($to.X-$source.X)*$i/$timing.steps),[int]($source.Y+($to.Y-$source.Y)*$i/$timing.steps));Mark-Input ('move-'+$i);Start-Sleep -Milliseconds $timing.step;Check-OwnedDialogs}
   Mark-Input 'target-arrival';Start-Sleep -Milliseconds $timing.dwell
   if($Mode -ne 'BaselineSaveDialog'){Wait-NativeDropAccepted $to.X $to.Y}
-  if($Mode -eq 'CancelBefore'){Mark-Input 'escape-before';[SFTPDirectInput]::keybd_event(27,0,0,[UIntPtr]::Zero);Start-Sleep -Milliseconds 150;[SFTPDirectInput]::keybd_event(27,0,2,[UIntPtr]::Zero)}
- }finally{Mark-Input 'release-before';[SFTPDirectInput]::mouse_event(4,0,0,0,[UIntPtr]::Zero);Mark-Input 'release-after'}
+  Capture-Cue 'held-ole-copy' $true
+  if($CueDirectory){
+   # The source non-client border has no file-drop receiver. OLE, not our notice,
+   # must switch to no-drop, then back to Explorer's Copy feedback.
+   # A point on the source's non-client border is not an accepting OLE target.
+   [void][SFTPDirectInput]::SetCursorPos(($ownerBounds.Left+3),[int](($ownerBounds.Bottom+[Math]::Max(0,$ownerBounds.Top))/2))
+   $until=[DateTime]::UtcNow.AddSeconds(5)
+   do{Start-Sleep -Milliseconds 30;Read-NativeDrag}while($drag.effect -ne 0 -and [DateTime]::UtcNow -lt $until)
+   if($drag.effect -ne 0){throw 'Windows did not report no-drop over the source border'}
+   Capture-Cue 'held-ole-no-drop' $true
+   [void][SFTPDirectInput]::SetCursorPos($to.X,$to.Y);Wait-NativeDropAccepted $to.X $to.Y
+  }
+  if($Mode -eq 'CancelBefore'){Mark-Input 'escape-before';[SFTPDirectInput]::keybd_event(27,0,0,[UIntPtr]::Zero);Start-Sleep -Milliseconds 150;[SFTPDirectInput]::keybd_event(27,0,2,[UIntPtr]::Zero);$cancelSent=$true}
+ }finally{
+  # A failed observation must cancel the synthetic gesture before mouse-up.
+  if($CueDirectory -and $Mode -eq 'CancelBefore' -and !$cancelSent){[SFTPDirectInput]::keybd_event(27,0,0,[UIntPtr]::Zero);Start-Sleep -Milliseconds 150;[SFTPDirectInput]::keybd_event(27,0,2,[UIntPtr]::Zero)}
+  Mark-Input 'release-before';[SFTPDirectInput]::mouse_event(4,0,0,0,[UIntPtr]::Zero);Mark-Input 'release-after'
+ }
  Check-OwnedDialogs
  if($Mode -eq 'BaselineSaveDialog'){
   $until=[DateTime]::UtcNow.AddSeconds(15);while($saveDialogs.Count -eq 0 -and [DateTime]::UtcNow -lt $until){Check-OwnedDialogs;Start-Sleep -Milliseconds 50}
@@ -232,6 +279,7 @@ try{
  $until=[DateTime]::UtcNow.AddSeconds(25);while(!(Test-Path -LiteralPath $FinishedFile) -and [DateTime]::UtcNow -lt $until){Check-OwnedDialogs;Start-Sleep -Milliseconds 50}
  if(!(Test-Path -LiteralPath $FinishedFile)){throw 'Native copy gesture never sent its authenticated terminal finish'}
  Mark-Input 'finish-marker-observed'
+ if($CueDirectory){Start-Sleep -Milliseconds 400;Capture-Cue 'after-cancel' $false}
  if($Mode -eq 'Copy'){
   # The marker holds the native outcome. Only 'copied' can publish a file; say
   # so at once instead of waiting for a destination that cannot arrive.
@@ -241,5 +289,10 @@ try{
   if(!(Test-Path -LiteralPath $ExpectedPath)){throw 'Actual Explorer destination file did not arrive'}
  }else{if(@(Get-ChildItem -LiteralPath $DestinationDirectory -Force).Count -ne 0){throw 'Cancelled gesture published files into destination'}}
  Check-OwnedDialogs
- @{mode=$Mode;sourcePID=$OwnerProcessID;actualMouseDrag=$true;actualExplorer=$true;saveDialogCount=$saveDialogs.Count;fixtureHostWindowCount=@([SFTPDirectInput]::Find($OwnerProcessID)).Count;from=@($source.X,$source.Y);to=@($to.X,$to.Y);materializationObserved=([bool]$MaterializingFile -and (Test-Path -LiteralPath $MaterializingFile));nativeDrag=(Native-DragEvidence);finished=$true}|ConvertTo-Json -Compress
+ if($CueDirectory){
+  $inputEvidence.cancelNoWrites=($Mode -eq 'CancelBefore' -and @(Get-ChildItem -LiteralPath $DestinationDirectory -Force).Count -eq 0)
+  $inputEvidence.cueCaptureFailures=$cueFailures.ToArray()
+  if($cueFailures.Count){throw ($cueFailures -join '; ')}
+ }
+ @{mode=$Mode;sourcePID=$OwnerProcessID;actualMouseDrag=$true;actualExplorer=$true;saveDialogCount=$saveDialogs.Count;fixtureHostWindowCount=@([SFTPDirectInput]::Find($OwnerProcessID,$fixtureClass)).Count;from=@($source.X,$source.Y);to=@($to.X,$to.Y);materializationObserved=([bool]$MaterializingFile -and (Test-Path -LiteralPath $MaterializingFile));nativeDrag=(Native-DragEvidence);finished=$true}|ConvertTo-Json -Compress
 }finally{Mark-Input 'script-finally';Clear-Raised;[SFTPDirectInput]::mouse_event(4,0,0,0,[UIntPtr]::Zero);if($inputEvidence){$inputEvidence.timeline=$timeline.ToArray();$inputEvidence.saveDialogs=$saveDialogs.ToArray();try{$inputEvidence.nativeDrag=(Native-DragEvidence)}catch{};$inputEvidence|ConvertTo-Json -Depth 8 -Compress|Set-Content -LiteralPath ($FinishedFile+'.input.json') -Encoding UTF8};try{$window.Quit()}catch{}}

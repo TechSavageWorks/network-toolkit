@@ -27,6 +27,8 @@ type Options struct {
 	IconResource int
 	// OnClose decides whether a close request closes the window.
 	OnClose func() bool
+	// OnFocus runs on the UI thread when the window gains keyboard focus.
+	OnFocus func()
 	// Ready runs on the UI thread once the window exists.
 	Ready func(w *Window)
 	// Placement, when valid, is where the window opens (a placement it
@@ -42,10 +44,13 @@ type Options struct {
 // Window is one top-level window that hosts a nativeui.UI. All methods except
 // Post must be called on the window's thread.
 type Window struct {
-	hwnd  uintptr
-	UI    *nativeui.UI
-	opts  Options
-	scale float64
+	hwnd           uintptr
+	dropTarget     *oleFileTarget
+	dropApartment  bool
+	dropRegistered bool
+	UI             *nativeui.UI
+	opts           Options
+	scale          float64
 	// dpiScale is the monitor's DIP-to-pixel factor; scale is dpiScale times
 	// zoom, the user's Interface size (1 = full size).
 	dpiScale float64
@@ -160,6 +165,17 @@ func Run(opts Options, theme nativeui.Theme, root nativeui.Widget) error {
 	if hwnd == 0 {
 		return errors.New("the window could not be created")
 	}
+	if w.enableOLEDrop() {
+		defer func() {
+			w.revokeOLEDrop()
+			if w.dropApartment {
+				call(pDropOleUninit)
+			}
+			runtime.KeepAlive(w.dropTarget)
+		}()
+	} else {
+		call(pDragAcceptFiles, hwnd, 1)
+	}
 	w.setDPI(w.dpi())
 	if !restored && opts.Width > 0 && opts.Height > 0 {
 		w.sizeClient(opts.Width, opts.Height)
@@ -193,12 +209,14 @@ func Run(opts Options, theme nativeui.Theme, root nativeui.Widget) error {
 	}
 	var m msg
 	for {
-		r := int32(call(pGetMessageW, ptr(&m), 0, 0, 0))
-		if r <= 0 {
+		// GetMessage and DispatchMessage can reenter Go through WndProc.
+		// Keep MSG's address pinned in the syscall argument expression.
+		r, _, _ := pGetMessageW.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0)
+		if int32(r) <= 0 {
 			break
 		}
-		call(pTranslateMessage, ptr(&m))
-		call(pDispatchMessageW, ptr(&m))
+		pTranslateMessage.Call(uintptr(unsafe.Pointer(&m)))
+		pDispatchMessageW.Call(uintptr(unsafe.Pointer(&m)))
 	}
 	return nil
 }
@@ -452,8 +470,10 @@ func (w *Window) freeBack() {
 
 func (w *Window) onPaint() {
 	var ps paintStruct
-	hdc := call(pBeginPaint, w.hwnd, ptr(&ps))
-	defer call(pEndPaint, w.hwnd, ptr(&ps))
+	hdc, _, _ := pBeginPaint.Call(w.hwnd, uintptr(unsafe.Pointer(&ps)))
+	// Take the address at EndPaint itself, not before Layout and Paint can
+	// grow the Go stack (also possible during a nested Windows drag loop).
+	defer func() { pEndPaint.Call(w.hwnd, uintptr(unsafe.Pointer(&ps))) }()
 	var cr rect
 	call(pGetClientRect, w.hwnd, ptr(&cr))
 	w.ensureBack(cr.Right, cr.Bottom)
@@ -525,8 +545,8 @@ func (w *Window) ReleasePointer() { call(pReleaseCapture) }
 // at the pointer's position.
 func (w *Window) EndPointer() {
 	var pt struct{ X, Y int32 }
-	call(pGetCursorPos, ptr(&pt))
-	call(pScreenToClient, w.hwnd, ptr(&pt))
+	pGetCursorPos.Call(uintptr(unsafe.Pointer(&pt)))
+	pScreenToClient.Call(w.hwnd, uintptr(unsafe.Pointer(&pt)))
 	p := nativeui.Point{X: float64(pt.X) / w.scale, Y: float64(pt.Y) / w.scale}
 	for b := 1; b <= 3; b++ {
 		if w.buttons&(1<<b) != 0 {
@@ -551,6 +571,9 @@ func wndProc(hwnd uintptr, m uint32, wp, lp uintptr) uintptr {
 		return call(pDefWindowProcW, hwnd, uintptr(m), wp, lp)
 	}
 	switch m {
+	case wmDropFiles:
+		w.receiveFiles(wp)
+		return 0
 	case wmPaint:
 		w.onPaint()
 		return 0
@@ -614,6 +637,13 @@ func wndProc(hwnd uintptr, m uint32, wp, lp uintptr) uintptr {
 		}
 		w.UI.Dispatch(&nativeui.Event{Kind: nativeui.MouseMove, Pos: w.pos(lp), Mods: mods(), Time: time.Now()})
 		return 0
+	case wmCaptureChanged:
+		// OS takeover/capture loss must not submit the active file-row drag.
+		// Normal MouseUp and intentional OLE takeover have already cleared
+		// the cue, so this does not change those existing gesture paths.
+		if w.buttons != 0 && w.UI.CancelCopyDragHint() {
+			w.buttons = 0
+		}
 	case wmMouseLeave:
 		w.tracking = false
 		if w.buttons == 0 {
@@ -675,6 +705,9 @@ func wndProc(hwnd uintptr, m uint32, wp, lp uintptr) uintptr {
 		w.UI.Dispatch(&nativeui.Event{Kind: nativeui.Char, Rune: rune(u), Mods: mods()})
 		return 0
 	case wmSetFocus, wmKillFocus:
+		if m == wmSetFocus && w.opts.OnFocus != nil {
+			w.opts.OnFocus()
+		}
 		w.Invalidate()
 		return 0
 	case wmTimer:
@@ -694,6 +727,7 @@ func wndProc(hwnd uintptr, m uint32, wp, lp uintptr) uintptr {
 		}
 		return 0
 	case wmDestroy:
+		w.revokeOLEDrop()
 		w.trackPlacement()
 		w.reportPlacement()
 		w.freeBack()

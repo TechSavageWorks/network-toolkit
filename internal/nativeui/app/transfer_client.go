@@ -142,7 +142,6 @@ type rbClient struct {
 	profileID   string
 	sessions    []rbSession
 	creds       []rbCredential
-	clip        *rbClip
 	overwrite   bool
 	credHooked  bool
 	savingCred  bool
@@ -170,9 +169,8 @@ type rbCredential struct {
 }
 
 type rbClip struct {
-	side  string
-	epoch int
-	items []rbEntry
+	side, protocol, identity string
+	items                    []rbEntry
 }
 
 func newRBClient(p *transferPage, k string) *rbClient {
@@ -793,8 +791,11 @@ type rbOp struct {
 	side    string
 	entries []rbEntry
 	name    string
-	// for paste: the destination side's folder
+	// The destination side's folder.
 	dest string
+	// An Explorer drop has no overwrite approval of its own. A previously
+	// checked option for manual controls must not supply that approval.
+	noOverwrite bool
 }
 
 // perform runs one confirmed operation (perform in remote-browser.js).
@@ -802,7 +803,15 @@ func (c *rbClient) perform(op rbOp) {
 	if c.busy {
 		return
 	}
-	overwrite := c.overwrite
+	overwrite := c.overwrite && !op.noOverwrite
+	if op.dest == "" {
+		switch op.action {
+		case "upload":
+			op.dest = c.remote.path
+		case "download":
+			op.dest = c.local.path
+		}
+	}
 	c.busy, c.cancel = true, false
 	c.refreshView()
 	type outcome struct{ completed, failed int }
@@ -831,9 +840,13 @@ func (c *rbClient) perform(op rbOp) {
 					o.failed++
 					break
 				}
-				target := rbJoinRemote(c.remote.path, e.Name)
+				if !rbSimpleName(e.Name) {
+					o.failed++
+					continue
+				}
+				target := rbJoinRemote(op.dest, e.Name)
 				if op.side == "local" {
-					target = rbJoinLocal(c.local.path, e.Name)
+					target = rbJoinLocal(op.dest, e.Name)
 				}
 				if e.Path == target {
 					o.failed++
@@ -893,9 +906,9 @@ func (c *rbClient) perform(op rbOp) {
 					logf(e.Name+": Unsafe file name returned by server: "+e.Name, "error")
 					continue
 				}
-				target := rbJoinRemote(c.remote.path, e.Name)
+				target := rbJoinRemote(op.dest, e.Name)
 				if op.action == "download" {
-					target = rbJoinLocal(c.local.path, e.Name)
+					target = rbJoinLocal(op.dest, e.Name)
 				}
 				if e2 := c.copyRecursive(op.action, e, target, overwrite, t); e2 != nil {
 					o.failed++
@@ -972,28 +985,41 @@ func (c *rbClient) preview() {
 // paste transfers the copied files into the other side's folder, or the
 // same side's (a local copy or a remote copy).
 func (c *rbClient) paste() {
-	if c.clip == nil || len(c.clip.items) == 0 {
+	if c.busy || c.connecting {
+		return
+	}
+	clip := c.page.clip
+	if clip == nil || len(clip.items) == 0 {
 		c.page.shell.Toast("Copy files first.", "info")
 		return
 	}
-	dest := c.active
-	if c.clip.side == dest {
-		if dest == "remote" && (!c.connected || c.clip.epoch != c.epoch) {
-			c.setNote("The copied files belong to a different SFTP connection. Copy them again from the current connection.", "error")
-			return
-		}
-		c.perform(rbOp{action: "paste", side: dest, entries: c.clip.items})
+	if clip.protocol != c.k {
+		c.setNote("Copy between separate file browsers is not available. Use Upload or Download between them.", "error")
 		return
 	}
-	if dest == "remote" && !c.connected {
-		c.page.shell.Toast("Connect before pasting files to the server.", "info")
+	if clip.side == "remote" && (!c.connected || clip.identity != c.identity()) {
+		c.setNote("The copied files belong to a different connection. Copy them again from the current connection.", "error")
+		return
+	}
+	dest := c.active
+	pane := c.pane(dest)
+	if !pane.loaded || pane.loading || pane.path == "" || dest == "remote" && !c.connected {
+		c.setNote("Open a destination folder before pasting files.", "error")
+		return
+	}
+	if clip.side == dest {
+		c.perform(rbOp{action: "paste", side: dest, entries: clip.items, dest: pane.path})
+		return
+	}
+	if !c.connected {
+		c.page.shell.Toast("Connect before transferring files between locations.", "info")
 		return
 	}
 	action := "upload"
 	if dest == "local" {
 		action = "download"
 	}
-	c.confirmTransfer(action, c.clip.items)
+	c.confirmTransfer(action, clip.items)
 }
 
 // rememberRecent keeps this connection in Recent (rememberSFTPRecent /

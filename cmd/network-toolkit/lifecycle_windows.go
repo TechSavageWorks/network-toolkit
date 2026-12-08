@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"log"
 	"os"
 	"strings"
 	"syscall"
@@ -19,28 +20,53 @@ func runLifecycle(ctx context.Context, url, sessionToken string, stop context.Ca
 		return
 	}
 	defer stop()
-	if appLaunchGate != nil && runBrowserWindow(ctx, url, stop, dataDir, activate, onClosing, onReady) {
-		return
-	}
-	if nativeWindowChosen(title) {
-		if onReady != nil {
-			onReady()
-		}
-		err := runNativeWindow(ctx, url, sessionToken, dataDir, title, stop)
-		if err == nil || ctx.Err() != nil {
-			return
-		}
-		// The native window could not open: show today's interface instead,
-		// and let detached windows follow it.
-		_ = os.Unsetenv("NETWORK_TOOLKIT_WINDOW")
-		onReady = nil
-	}
 	icon := uint16(desktop.IconToolkit)
 	switch title {
 	case appName + " Terminal":
 		icon = desktop.IconTerminal
 	case appName + " Text Editor":
 		icon = desktop.IconEditor
+	}
+	// A fallback can replace an attempted renderer, but startup is acknowledged once.
+	originalReady := onReady
+	onReady = func() {
+		if originalReady != nil {
+			callback := originalReady
+			originalReady = nil
+			callback()
+		}
+	}
+	start := func(mode desktop.StartupInterface) (finish, ready func()) {
+		finish = desktop.StartLoadingSplash(ctx, desktop.Config{Title: title, DataDir: dataDir, IconResource: icon, Stop: stop}, mode)
+		return finish, func() {
+			finish()
+			if ctx.Err() == nil {
+				onReady()
+			}
+		}
+	}
+	if appLaunchGate != nil {
+		finish, ready := start(desktop.StartupClassic)
+		opened := ctx.Err() == nil && runBrowserWindow(ctx, url, stop, dataDir, activate, onClosing, ready)
+		finish()
+		if opened || ctx.Err() != nil {
+			return
+		}
+	}
+	if nativeWindowChosen(title) {
+		finish, ready := start(desktop.StartupNative)
+		if ctx.Err() != nil {
+			finish()
+			return
+		}
+		err := runNativeWindow(ctx, url, sessionToken, dataDir, title, stop, ready)
+		finish()
+		if err == nil || ctx.Err() != nil {
+			return
+		}
+		// The native window could not open: show Classic instead, with its
+		// own splash, and let detached windows follow it.
+		_ = os.Unsetenv("NETWORK_TOOLKIT_WINDOW")
 	}
 	err := desktop.Run(ctx, desktop.Config{
 		Title:                title,
@@ -54,7 +80,12 @@ func runLifecycle(ctx context.Context, url, sessionToken string, stop context.Ca
 		Stop:                 stop,
 		Activate:             activate,
 		OnClosing:            onClosing,
-		OnReady:              onReady,
+		OnReady: func() {
+			// OnReady runs only after the visible embedded window's
+			// own application document has completed its startup probe.
+			log.Print("Classic WebView2 workspace ready")
+			onReady()
+		},
 		InstallRuntime:       appWebViewInstall,
 	})
 	if err != nil {

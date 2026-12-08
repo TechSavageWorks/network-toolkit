@@ -1,10 +1,94 @@
+## Stable 1.21.157 candidate
+
+The sole Codex release writer is preparing `release/ready-parity-and-cleanup` on published Stable 1.21.156. It integrates #371 (disconnected Terminal S opens the existing Save session review), #372 (compact Search magnifier), the original in-app cue from #373 at `10fdfe0b`, and the owner-approved cleanup recovery in #374. Both real Classic and Native Editor held-gesture sequences passed in hosted run 47939362585; exact crops were reviewed. The newer desktop source notice stays in #373 with its strict cursor-pixel gate still failed. No full parity claim; keep #368 open. Keep both renderers, the mode switch and saved choice semantics unchanged.
+
+The final cleanup source `b889bb23` passes hosted run 47942498964, including exact Explorer selection of a file with spaces, a comma and brackets, real lock recovery, and current/rollback byte preservation. Integration run 47942178177 passes the new visible Classic controls in Windows Edge; Classic and Native cleanup screenshots were reviewed in both themes. Editor gesture run 47941222082 and broader Windows parity run 47940600619 pass. See [cleanup evidence](releases/UPDATE_CLEANUP_RECOVERY_HANDOFF.md). Live main/tags/releases and active drafts were checked before assigning 1.21.157: main and Stable latest remain 1.21.156, with no competing 1.21.157 candidate. All five version sources and three Windows resources are updated; previous notes are archived byte-for-byte. The final exact PR/push quick gates, integration cleanup gate, signed publication and public-asset verification are still required. Follow #375's Resume here for actual progress; do not call the candidate published yet.
+
+## Native Editor Files drag cue
+
+The in-app copy gesture uses Classic as the visual reference: with the same file row held and moving over the document, compare when the cue appears, follows the pointer, and clears on Escape or drop, while the source stays selected. Transfer success alone does not verify visual parity. This branch starts from the published Stable 1.21.156 tree, preserves its startup and no-overwrite safeguards, and does not include the separate desktop/outbound work. Hosted Windows gates and physical Win32 visual checks are distinct; see [the scoped audit](releases/NATIVE_IN_APP_FILE_CUE_AUDIT.md).
+
+## Update cleanup recovery (approved for the next Stable release)
+
+Exact reveal investigation: hosted run 47941303247 proved that both Go and an independent C# call to SHOpenFolderAndSelectItems returned success and opened the correct folder without selection. The same observer immediately saw exact selection after the folder view's SelectItem positive control, so the selection gate is valid. The next checkpoint finishes through the native Shell view only after matching the exact parent PIDL, with a five-second bound and no file invocation or shell script. Its hosted result is still required. Production through `1a931e00` is integrated into #375 with #371, #372 and the original in-app cue from #373; the owner's renewed broad authorization resolved the earlier declined branch fetch. The later outbound cue remains #373 behind its strict cursor-pixel gate.
+
+The owner approved Show file in folder, Retry cleanup and bounded automatic retries after an access-denied cleanup warning on 1.21.156. This is separate from #373's drag-cue evidence. The draft reuses committed-plan retention and hash verification, exposes only server-recorded file IDs to the reveal action, and preserves the current app and required rollback copy. Four quiet retry opportunities run after healthy startup; manual retries do not restart that budget. Both Classic and Native show the recovery controls. Hosted Windows lock/read-only recovery and existing retention guards must pass before release; no cause of the original access denial is inferred from the screenshot. No version reserved.
+
+Draft #374: hosted run 47938076248 on `f0dafc95` passed real locked-swap recovery, late metadata-lock recovery across a fresh retention call, read-only cleanup, current/rollback byte preservation, existing retention tests and all 52 Classic updater tests. A durable receipt now keeps the exact remaining stage members recoverable after partial deletion; changed files, unknown members, links and out-of-installation paths remain preserved. Manual retries serialize with update/Setup/companion operations. The next checkpoint also checks real Explorer selection of a filename containing spaces and a comma and Native button-to-endpoint/result behavior. Check the draft's Resume here for exact current gates. Hosted fixtures must use a plain workspace temporary directory: the runner account's default TEMP traverses a junction and is correctly refused by retention.
+
+## Classic is the temporary Toolkit startup default
+
+Owner direction for Stable 1.21.156 and later builds until changed: start the main Windows Toolkit window in Classic when no valid interface choice is saved. Keep both renderers, the existing mode switch, and restart safeguards. Explicit overrides and saved choices keep their precedence. Standalone Terminal/Text Editor retain their Native fallback. Do not persist the default or an override as a user choice; the guarded restart path records deliberate switches.
+
+## Native file drop surfaces and Explorer hover
+
+PR #370 combines #369 and #370 into a single Stable 1.21.156 candidate on verified published 1.21.155. The hosted Windows source gates proved the actual Explorer drag to the Native SFTP address, outward SFTP copy, hover, leave, re-entry, Escape, and a subsequent reviewed drop. Verify the final Quick gates and signed release. Follow [drop surface evidence](releases/NATIVE_DROP_SURFACES_HANDOFF.md) and [Explorer hover evidence](releases/NATIVE_EXPLORER_HOVER_HANDOFF.md) for the scope and #368. In-app drag cues and per-item collision choices remain open; no blanket parity or owner-machine claim. Keep workspace restore, restart opt-in and OS integrity guards. Native Explorer→SFTP review never inherits a checked manual Overwrite option; tested with an existing synthetic destination and independently verified manual overwrite. Compare the planned per-file collision choices separately.
+
+## Restore the active workspace after mode changes
+
+PR #367 preserves the active tool in both directions and on ordinary restart. Reuse the existing per-window settings and Text Editor session restore; no saved route launches remote activity. Stable 1.21.154 was signed and verified before the next version was staged. The [handoff and simulator coverage](releases/WORKSPACE_NAVIGATION_HANDOFF.md) describe the ordinary restart, safe fallback and process boundaries. Confirm both exact-head Quick gates, the Windows replacement-process test and signed distribution before release.
+
+## Native file drag and copy parity
+
+PR #365 restores Explorer drops as named Native Editor drafts, local and SFTP sidebar drops into the Editor, and guarded local/remote file manager clipboard and Explorer copy paths. Use the [route and test evidence](releases/EDITOR_FILE_PARITY_HANDOFF.md). Stable 1.21.153 was signed and verified before staging this candidate. Require exact push and pull request checks on 1.21.154 before merging. Verify signed setup and distribution before announcement; no owner-machine claim.
+
+## Terminal copy: plain arrow, labeled ports and VLANs
+
+In both Windows Native and Classic, hover a clickable terminal value for the compact Copy hint and a plain arrow. No plus badge, no changes to ordinary text selection. Copy targets now include LocalPort, PortId and other clearly labeled port/interface values. The two bounded matchers recognize explicit fields and nearby column headers, not arbitrary numbers or hidden text. VLAN-only columns copy names with spaces; recognized VLAN fields and output columns also copy valid numeric IDs. Tests cover synthetic switch tables, labeled fields, and protected cells. Do not include real device output in shared work. The signed 1.21.152 distribution was verified before staging 1.21.153 Stable. Verify both exact quick gates and that signed Windows and Linux assets advance Stable latest. File-manager and Editor drag/clipboard work is separate in #365.
+
+## Optional activity cleanup for a restart (#362)
+
+The confirmation can close Toolkit's own Terminal and idle file connections and stop eligible diagnostics only when explicitly selected. The same guarded engine policy handles switching modes and installing an exact staged update. Hard blockers are checked before stopping work; in-flight transfers, Explorer operations, local writes, capture export, detached windows and editor data remain protected. No stored opt-in or changed ordinary Quit path. The Classic sidebar and the Native sidebar both use this shared restart confirmation. Follow PR #363 for exact checks; 1.21.151 Stable was signed and verified before staging 1.21.152 Stable. Require both exact-head quick gates before merging and verify signed distribution before announcing.
+
+## Update banners, copy appearance, and startup mode
+
+PR #359 batches the sidebar mode switch, the automatic Native update notice, and the Open Updates recovery button with the scoped terminal copy and mode-labelled splash changes from #360 and #361. Preserve both Win32 focus and cursor paths when merging. 1.21.150 Stable was signed and verified before staging 1.21.151. The Classic confirmation fixture now supplies the real sidebar registration and Windows state; verify both exact release gates. Keep update opt-in and download/install consent, and do not claim personal Windows verification.
+
+## Takeover brief: batch the remaining Native parity fixes (#355)
+
+The full 1.21.150 release combines Native Editor **Save copy** (#342, PR #356) with the terminal-focus parity fix and shared-settings regression coverage (#327, PR #357). Save copy writes the current snapshot without replacing the open document or clearing its unsaved state. Terminal-focused Ctrl+Shift+P now sends the same input as Classic; the palette remains available when focus is outside the terminal.
+
+**Next:** both quick checks passed on the unversioned integration. Signed 1.21.149 was verified before staging 1.21.150. James switched 1.21.150 and subsequent releases to Stable until he says otherwise. Verify both exact Stable gates and the signed publication; Stable must advance to v1.21.150. Standalone document hand-over (#318) and sidebar parity (#332/#335) already shipped and were verified separately.
+
+## Interface change restarts Toolkit (#352)
+
+The existing General selector asks before reopening in the chosen interface. The hosted engine uses the authenticated shutdown and waiting-copy paths, saves only the requested switch, and refuses to interrupt active work. Native preserves restorable editor work; Classic uses its normal close safeguards. Tests use fixture data only. Read the associated PR for exact checks and release state.
+
+## Active: restore Reconnect and Windows SFTP drag-out (#350)
+
+Baseline: Network Toolkit 1.21.147 Beta, `fc3d715e`. Its hosted Windows quick check passed Explorer-to-Native upload but intermittently failed Native-to-Explorer. The candidate keeps native window message and paint storage valid during Windows callbacks and retains both real Explorer byte checks. The Terminal uses the existing Start a terminal card after disconnect, with Reconnect, R and View output. Use fixture-only testing in both interfaces. The open PR is the live checkpoint for exact heads and checks.
+
+## Active: cross-interface preferences and terminal focus (#327)
+
+The isolated #327 branch uses the production Native settings store and Classic state routes against a temporary file, reopening the engine between renderers. The Classic focused-keyboard browser fixture uses two synthetic sessions and verifies help, command palette and exact input bytes in main, split and detached panes. Ctrl+Shift+P emits Ctrl-P with Classic xterm focused; Native now does the same instead of swallowing it. The browser check joins the nightly/manual Browser Terminal job. No hardware test is implied.
+
+# 1.21.139 Beta 1 - Terminal and editor improvements
+
+Release the verified integration at 5f78c69f as a beta. Remaining parity work continues separately. Required release checks, signing, and updater verification apply to this candidate.
+
+# Unreleased integration - Classic editor CSS invalidation guard (PR #178)
+
+Resumed the original PR on current main (cb0e6e3f). The obsolete graph-run-details styles were still present even though the control is no longer rendered. Removing them prevents their bare div selector after :has() from broadening Chromium's style invalidation work during editor input.
+
+The stylesheet guard and a traced 24-line comparison-editor fill detect the regression. The current main branch's trusted clipboard paste for larger comparison fixtures, exact-text checks, selection checks and peer-document checks are retained. The browser fixture has a focused --restyle-only mode so this performance guard can be checked without replaying unrelated layout cases.
+
+The pre-integration checkpoint used release metadata 1.21.134. The two Node stylesheet tests pass, and the same guard fails against current main on all three obsolete selectors. The focused browser trace passes on Chrome Headless Shell 151.0.7922.34 (24 lines, 132 updates, median 0 and maximum 2 restyled elements, no page or asset errors). Current main gives the same restyle counts with this browser, so this integration does not claim a newly measured speedup; the historical PR's timing measurements are not a fresh result. No owner files or network devices are used.
+
+---
+
 # 1.21.136 Beta 1 - Universal terminal highlighting
 
 PR 320 integrates the reviewed native and Classic highlighting changes with the 1.21.135 window placement release and PR 129. Synthetic regression coverage includes 17 configuration variants, quoted values, custom colors and remote ANSI output. Hosted release checks apply to the final integration commit.
 
+# Terminal copy feedback parity (#330)
+
+Native and Classic show a pointer-local hint on highlighted copy targets and a themed pane-local confirmation. Hosted verification is pending on the integration branch.
+
 # Takeover brief (read first; updated 2026-12-06)
 
 For Claude Code, ChatGPT/Codex and other development tools. Read AGENTS.md and the shared Cloud agent handoff standard first. Resume the existing PR branch, read its Resume here checkpoint, and verify the exact pushed head before editing. One writer owns each branch; the release coordinator integrates changes one at a time.
+
+**Native file transfer.** PR 324 targets the coordinated Native/Classic release. A real hosted Explorer drag reached the Native client, required confirmation and produced exact binary bytes on a loopback SFTP server. The acceptance check exposed a zero-height file list on a short screen. Native now measures the panes at their actual widths and scrolls the activity area when needed. The shared-server list and picker use Classic's staged, root-pinned endpoint. See [transfer parity](NATIVE_FILE_TRANSFER_PARITY.md) for scope and test evidence.
 
 **Release coordination.** PR 319 integrates native terminal row hover, highlighted-value copying and pane-local clipboard feedback with main b827d774 (1.21.137). Candidate 1.21.138 uses the existing shared preferences. Check both final-head runs before merging and verify the signed release and updater feeds. Native interaction coverage uses synthetic terminal fixtures.
 
@@ -14,9 +98,27 @@ For Claude Code, ChatGPT/Codex and other development tools. Read AGENTS.md and t
 
 **Current work and next steps.** The PR or issue checkpoint is the live record; historical release sections below are snapshots.
 
+**Disconnected Terminal (#350).** Native and Classic return to the Start a terminal screen, with a reconnect action for the existing session and a separate View output action. R uses the existing shared preference and does not override focused fields or active connections. Native widget and Classic browser fixtures exercise the screen and reconnect paths; hosted Windows verification remains the release gate.
+
+**Compact tools and terminal geometry (#314).** Validate SFTP shared-file actions at 960 × 600, long Reports cells, and the initial terminal grid in single and split layouts. Keep the Discovery footer removal, reachable scrollbar, and existing approval checks. Fixture-based Windows parity does not certify real devices.
+
+**Navigation and settings parity (#334).** Verify named transfer links, selected target/website tests, settings search, Hosts navigation, cached subnet availability, and compact Capture setup. Fixtures exercise UI only and do not save Hosts, capture live traffic or access network devices.
+
+**Compare to picker (#337).** Show the full path, source, tab number, and unsaved marker for each candidate. Keep exact document identity through keyboard selection and preserve existing menus and Editor behavior. Hosted fixtures compare two same-named files in separate folders.
+
+**Native empty Editor and custom palette (#343).** Keep the New document strip, empty split and Find available on startup. The seven Classic text-color roles use saved shared preferences. Validation must cover a compact detached viewport and preserve the earlier sidebar and SFTP authorization changes.
+
+**Compact Native Editor (#339).** On narrow windows the files panel uses a drawer. The wide collapse preference remains independent. Synthetic 640 × 400 Native and Classic fixtures cover document selection, keyboard focus, resizing and detached-window preference isolation. Review the exact-head Windows parity screenshots before staging the next beta.
+
+- **1.21.141 candidate.** Integrates terminal identity copying and compact feedback (#348) with Discovery's viewport scrollbar and removed explanatory footer (#349). Both component heads passed hosted Windows parity. Check both ordinary events and Windows parity on the combined candidate before merging; verify signed Windows assets after publication. No live network devices are used.
+
+- Terminal empty state (#340): session checkboxes use a neutral disabled appearance. Paired 1280 x 800 fixtures exercise pointer and keyboard input, including the always-available Position control, in both themes.
+
+- [PR 323](https://github.com/TechSavageWorks/network-toolkit/pull/323) brings Native tab and pane labels in line with Classic. Saved and Recent names take priority, then a trusted prompt name, then the endpoint. A returned window hands the learned name back to its owner. Long tab labels expand to the Classic maximum. Paired full fixtures capture normal, split and detached workspaces in both themes.
+
 - [PR 309](https://github.com/TechSavageWorks/network-toolkit/pull/309), claude/project-thread-snkwxy: native window size, position and maximize state. Integrated current main; candidate 1.21.135 also adds quick placement-file coverage and fails real-window startup errors. Previous integration Windows checks passed. Next: exact revised-head quick checks, merge if version 135 remains unused, then verify signed release.
 - [PR 312](https://github.com/TechSavageWorks/network-toolkit/pull/312) merged as 1.21.137 and supplies the SFTP availability baseline for PR 319.
-- [PR 314](https://github.com/TechSavageWorks/network-toolkit/pull/314), claude/project-thread-sclnmy: native cards, notices and layout spacing matching Classic. Its old 1.21.134 number is used. Next: merge current main, review both themes and relevant layouts, assign an unused version, complete draft review and release after checks.
+- [PR 314](https://github.com/TechSavageWorks/network-toolkit/pull/314), claude/project-thread-sclnmy: Native layout and grid fixes integrated onto current main for verification. Recheck the scoped hosted light/dark captures and actual first PTY dimensions before staging the next beta.
 - [PR 320](https://github.com/TechSavageWorks/network-toolkit/pull/320), [issue 317](https://github.com/TechSavageWorks/network-toolkit/issues/317), fix/universal-highlight-contrast-current: Universal coverage and contrast are implemented. Checkpoint 1c242628 includes actual Classic/native dark/light regressions, the quoted-value fix and 2,078-line by 17-configuration parity. Forty JavaScript tests and 37 browser checks passed; baseline reproduces the missing colors. Custom colors, imported rules and remote ANSI are preserved. Next: integrate latest main and publish after exact-head release checks.
 - [Issue 318](https://github.com/TechSavageWorks/network-toolkit/issues/318), fix/native-editor-document-handover: native cross-application document ownership hand-over is being validated with sender/receiver acknowledgements and rollback. The related startup-aware timeout work remains in existing [PR 176](https://github.com/TechSavageWorks/network-toolkit/pull/176), checkpoint c1d05397. Registry tests and Windows compilation passed; affected installed-runtime evidence is under review. Keep the new native feature in a separate PR stacked on 176 until that fix lands.
 - [PR 178](https://github.com/TechSavageWorks/network-toolkit/pull/178): obsolete graph CSS removal and the regression guard are refreshed in checkpoint 35a3574a. Static guard and focused browser checks passed. Chrome 151 shows the same small restyle counts before and after; do not claim a measured speedup in that browser. Next: integrate current main, version the cleanup and release after checks.

@@ -2,8 +2,12 @@ package app
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -89,6 +93,38 @@ func fakeTransferEngine(t *testing.T) (*httptest.Server, func() []map[string]any
 		}
 		return st
 	}
+	h.HandleFunc("/api/transfer/drop-upload", func(w http.ResponseWriter, r *http.Request) {
+		reader, err := r.MultipartReader()
+		if err != nil {
+			http.Error(w, err.Error(), 400)
+			return
+		}
+		meta, err := reader.NextPart()
+		if err != nil || meta.FormName() != "destination" {
+			http.Error(w, "missing destination", 400)
+			return
+		}
+		var dest map[string]any
+		if err := json.NewDecoder(meta).Decode(&dest); err != nil {
+			http.Error(w, err.Error(), 400)
+			return
+		}
+		part, err := reader.NextPart()
+		if err != nil || part.FormName() != "file" {
+			http.Error(w, "missing file", 400)
+			return
+		}
+		data, err := io.ReadAll(part)
+		if err != nil {
+			http.Error(w, err.Error(), 400)
+			return
+		}
+		dest["action"], dest["bytes"] = "drop-upload", string(data)
+		mu.Lock()
+		posts = append(posts, dest)
+		mu.Unlock()
+		write(w, map[string]any{"ok": true})
+	})
 	h.HandleFunc("/api/transfer/server", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
 			mu.Lock()
@@ -159,6 +195,10 @@ func fakeTransferEngine(t *testing.T) (*httptest.Server, func() []map[string]any
 	})
 	h.HandleFunc("/api/explorer-transfer", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
+			if r.URL.Query().Get("id") == "prepared1" {
+				write(w, map[string]any{"state": "ready"})
+				return
+			}
 			write(w, map[string]any{"state": "finished", "message": "Copied 2 items to Windows Explorer.", "entries": 2, "bytes": 18022})
 			return
 		}
@@ -167,6 +207,10 @@ func fakeTransferEngine(t *testing.T) (*httptest.Server, func() []map[string]any
 		mu.Lock()
 		posts = append(posts, body)
 		mu.Unlock()
+		if body["action"] == "prepare" {
+			write(w, map[string]any{"id": "prepared1", "state": "ready"})
+			return
+		}
 		write(w, map[string]any{"id": "drag1", "state": "ready"})
 	})
 	srv := httptest.NewServer(h)
@@ -285,5 +329,328 @@ func TestTransferNamesAndPaths(t *testing.T) {
 	}
 	if rbBytes(float64(9830)) != "9.6 KB" || rbBytes(float64(512)) != "512 B" || rbBytes(nil) != "-" {
 		t.Errorf("bytes %q %q", rbBytes(float64(9830)), rbBytes(float64(512)))
+	}
+}
+
+func TestTransferExplorerDropUpload(t *testing.T) {
+	for _, surface := range []string{"file row", "folder address", "empty pane"} {
+		t.Run(surface, func(t *testing.T) { testTransferExplorerDropUpload(t, surface, false) })
+	}
+	t.Run("existing name with manual overwrite enabled", func(t *testing.T) {
+		testTransferExplorerDropUpload(t, "folder address", true)
+	})
+}
+
+func testTransferExplorerDropUpload(t *testing.T, surface string, existing bool) {
+	h := newTransferHarness(t, ui.Dark)
+	h.page.setMode("client")
+	v := h.page.views["ssh"]
+	c := v.c
+	c.cfg.Host, c.cfg.Username, c.cfg.Fingerprint = "192.0.2.12", "operator", "SHA256:exampleexampleexample"
+	c.cfg.password = "example"
+	c.connect()
+	h.settle("connection", func() bool { return c.connected && c.remote.loaded && c.local.loaded })
+	name := "test fixture.cfg"
+	if existing {
+		name = "ap-floor2.cfg"
+		if !slices.ContainsFunc(c.remote.entries, func(e rbEntry) bool { return e.Name == name }) {
+			t.Fatal("existing remote destination is missing from the synthetic listing")
+		}
+		c.overwrite = true // the user enabled Overwrite for explicit transfers
+	}
+	path := filepath.Join(t.TempDir(), name)
+	if err := os.WriteFile(path, []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	list := c.remote.lists[0]
+	bounds := list.Bounds
+	var at = ui.Point{X: bounds.X + 12, Y: bounds.Y + 42}
+	if surface == "folder address" {
+		b := v.panes.remote.path.Bounds
+		at = ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2}
+		if h.ui.Ctx.PointerTarget(at) == list {
+			t.Fatal("address fixture accidentally targets the file list")
+		}
+	}
+	if surface == "empty pane" {
+		// A filter leaves the open directory in place but clears the rows.
+		c.remote.filter = "fixture no existing matches"
+		if len(list.rows()) != 0 {
+			t.Fatal("fixture list is not empty")
+		}
+	}
+	if !h.ui.Ctx.PointerWithin(v.panes.remote, at) {
+		t.Fatalf("hidden or covered pane at %+v", at)
+	}
+	h.ui.Dispatch(&ui.Event{Kind: ui.FileDrop, Pos: at, Files: []string{path}})
+	h.settle("upload confirmation", func() bool { return len(h.ui.Overlays()) > 0 })
+	var upload *ui.Button
+	overlay := h.ui.Overlays()[len(h.ui.Overlays())-1]
+	ui.Walk(overlay.Widget, func(e ui.Widget) bool {
+		if b, ok := e.(*ui.Button); ok && b.Text == "Upload" {
+			upload = b
+		}
+		return true
+	})
+	for _, r := range h.posts() {
+		if r["action"] == "upload" {
+			t.Fatal("drop uploaded without confirmation")
+		}
+	}
+	if upload == nil {
+		t.Fatal("missing upload button")
+	}
+	upload.OnClick()
+	h.settle("upload", func() bool { return !c.busy })
+	for _, r := range h.posts() {
+		if r["action"] == "upload" && r["localPath"] == path && r["path"] == "/backups/"+name && r["connectionId"] == "conn1" {
+			if r["overwrite"] != false {
+				t.Fatalf("unrelated manual Overwrite selection leaked into a Windows Explorer drop onto an existing name: %v", r)
+			}
+			if existing && !c.overwrite {
+				t.Fatal("drop cleared the manual transfer preference")
+			}
+			return
+		}
+	}
+	t.Fatalf("missing exact upload request: %v", h.posts())
+}
+
+// The independent, manual file picker still honors a deliberately enabled
+// manual Overwrite option. Only the external Explorer path loses that option.
+func TestManualSFTPUploadKeepsOverwriteChoice(t *testing.T) {
+	h := newTransferHarness(t, ui.Dark)
+	h.page.setMode("client")
+	v := h.page.views["ssh"]
+	c := v.c
+	c.cfg.Host, c.cfg.Username, c.cfg.Fingerprint = "192.0.2.12", "operator", "SHA256:exampleexampleexample"
+	c.cfg.password = "fixture"
+	c.connect()
+	h.settle("connection", func() bool { return c.connected && c.remote.loaded })
+	path := filepath.Join(t.TempDir(), "ap-floor2.cfg")
+	if err := os.WriteFile(path, []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c.overwrite = true
+	v.uploadPaths([]string{path}, false)
+	h.settle("manual upload confirmation", func() bool { return len(h.ui.Overlays()) > 0 })
+	for _, req := range h.posts() {
+		if req["action"] == "upload" {
+			t.Fatal("manual selection bypassed confirmation")
+		}
+	}
+	var upload *ui.Button
+	ui.Walk(h.ui.Overlays()[0].Widget, func(w ui.Widget) bool {
+		if b, ok := w.(*ui.Button); ok && b.Text == "Upload" {
+			upload = b
+		}
+		return true
+	})
+	if upload == nil {
+		t.Fatal("manual Upload confirmation is missing")
+	}
+	upload.OnClick()
+	h.settle("manual upload", func() bool { return !c.busy })
+	for _, req := range h.posts() {
+		if req["action"] == "upload" && req["path"] == "/backups/ap-floor2.cfg" && req["overwrite"] == true {
+			return
+		}
+	}
+	t.Fatal("manual file chooser did not honor explicit Overwrite")
+}
+
+func TestTransferExplorerDropRefusesFTPRemotePane(t *testing.T) {
+	h := newTransferHarness(t, ui.Dark)
+	h.page.setProtocol("ftp")
+	h.page.setMode("client")
+	v := h.page.views["ftp"]
+	c := v.c
+	c.cfg.Host, c.cfg.Username, c.cfg.Security = "192.0.2.12", "operator", "plain"
+	c.cfg.password = "fixture"
+	c.connect()
+	h.settle("connection", func() bool { return c.connected && c.remote.loaded })
+	b := v.panes.remote.path.Bounds
+	at := ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2}
+	if !h.ui.Ctx.PointerWithin(v.panes.remote, at) {
+		t.Fatal("FTP address control was not hit")
+	}
+	h.ui.Dispatch(&ui.Event{Kind: ui.FileDrop, Pos: at, Files: []string{filepath.Join(t.TempDir(), "fixture.cfg")}})
+	if !strings.Contains(c.note, "atomic collision handling") || len(h.ui.Overlays()) != 0 || c.busy {
+		t.Fatalf("FTP drop should be refused without review or transfer: %q", c.note)
+	}
+	for _, p := range h.posts() {
+		if p["action"] == "upload" {
+			t.Fatal("FTP external drop started a transfer")
+		}
+	}
+}
+
+func TestTransferExplorerDropWaitsForValidConfirmation(t *testing.T) {
+	for _, mode := range []string{"Cancel", "Remote changed", "Local changed", "Reconnected"} {
+		t.Run(mode, func(t *testing.T) {
+			h := newTransferHarness(t, ui.Dark)
+			h.page.setMode("client")
+			c := h.page.views["ssh"].c
+			c.cfg.Host, c.cfg.Username, c.cfg.Fingerprint = "192.0.2.12", "operator", "SHA256:exampleexampleexample"
+			c.cfg.password = "fictional"
+			c.connect()
+			h.settle("connection", func() bool { return c.connected && c.remote.loaded && c.local.loaded })
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "fixture.cfg"), []byte("fixture"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			b := c.remote.lists[0].Bounds
+			h.ui.Dispatch(&ui.Event{Kind: ui.FileDrop, Pos: ui.Point{X: b.X + 12, Y: b.Y + 42}, Files: []string{dir}})
+			h.settle("folder drop confirmation", func() bool { return len(h.ui.Overlays()) > 0 })
+			text := "Upload"
+			switch mode {
+			case "Cancel":
+				text = "Cancel"
+			case "Remote changed":
+				c.remote.request++
+			case "Local changed":
+				c.local.request++
+			case "Reconnected":
+				c.epoch++
+			}
+			var chosen *ui.Button
+			top := h.ui.Overlays()[len(h.ui.Overlays())-1]
+			ui.Walk(top.Widget, func(w ui.Widget) bool {
+				if b, ok := w.(*ui.Button); ok && b.Text == text {
+					chosen = b
+				}
+				return true
+			})
+			if chosen == nil {
+				t.Fatalf("missing %s button", text)
+			}
+			chosen.OnClick()
+			if c.busy {
+				t.Fatal("queued a transfer after cancel or a changed target")
+			}
+			for _, req := range h.posts() {
+				if req["action"] == "upload" || req["action"] == "mkdir" {
+					t.Fatalf("sent filesystem operation after invalid confirmation: %v", req["action"])
+				}
+			}
+		})
+	}
+}
+
+func TestTransferDragBetweenPanes(t *testing.T) {
+	for _, tc := range []struct {
+		name, from, to, action, path, local string
+		cancel, stale, covered, address     bool
+		captureLost, staleSource            bool
+	}{
+		{name: "upload", from: "local", to: "remote", action: "upload", path: "/backups/switch-2-2026-11-01.cfg", local: `C:\Users\operator\switch-2-2026-11-01.cfg`},
+		{name: "download", from: "remote", to: "local", action: "download", path: "/backups/ap-floor2.cfg", local: `C:\Users\operator\ap-floor2.cfg`},
+		{name: "address upload", from: "local", to: "remote", action: "upload", path: "/backups/switch-2-2026-11-01.cfg", local: `C:\Users\operator\switch-2-2026-11-01.cfg`, address: true},
+		{name: "escape", from: "local", to: "remote", cancel: true},
+		{name: "capture stolen", from: "local", to: "remote", captureLost: true},
+		{name: "source list refreshed", from: "local", to: "remote", staleSource: true},
+		{name: "same pane", from: "local", to: "local"},
+		{name: "refreshed target", from: "local", to: "remote", stale: true},
+		{name: "modal covers target", from: "local", to: "remote", covered: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newTransferHarness(t, ui.Dark)
+			h.page.setMode("client")
+			c := h.page.views["ssh"].c
+			c.cfg.Host, c.cfg.Username, c.cfg.Fingerprint = "192.0.2.12", "operator", "SHA256:exampleexampleexample"
+			c.cfg.password = "fictional"
+			c.connect()
+			h.settle("connection", func() bool { return c.connected && c.remote.loaded && c.local.loaded })
+			row := func(side string) ui.Point {
+				b := c.pane(side).lists[0].Bounds
+				return ui.Point{X: b.X + 38, Y: b.Y + fileHeadH + 1.5*fileRowH}
+			}
+			from, to := row(tc.from), row(tc.to)
+			if tc.address {
+				b := c.view.panes.remote.path.Bounds
+				to = ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2}
+				if h.ui.Ctx.PointerTarget(to) == c.remote.lists[0] || !h.ui.Ctx.PointerWithin(c.view.panes.remote, to) {
+					t.Fatal("address fixture does not hit the pane outside the list")
+				}
+			}
+			if tc.from == tc.to {
+				to.X += 15
+			}
+			cueVisible := func() bool {
+				cv := &textCanvas{}
+				h.ui.Paint(cv)
+				return strings.Contains(strings.Join(cv.texts, " "), fileCopyDragHint)
+			}
+			target := h.ui.Ctx.PointerTarget(to)
+			h.ui.Dispatch(&ui.Event{Kind: ui.MouseDown, Pos: from, Button: ui.ButtonLeft})
+			if cueVisible() {
+				t.Fatal("showed copy cue before the pointer moved")
+			}
+			h.ui.Dispatch(&ui.Event{Kind: ui.MouseMove, Pos: to})
+			if !cueVisible() || h.ui.Ctx.PointerTarget(to) != target || len(c.pane(tc.from).chosen()) != 1 {
+				t.Fatal("active copy cue did not paint, intercepted the target, or reset the selection")
+			}
+			if tc.captureLost && !h.ui.CancelCopyDragHint() {
+				t.Fatal("could not cancel captured drag without dropping")
+			}
+			if tc.staleSource {
+				c.pane(tc.from).request++
+				h.ui.Dispatch(&ui.Event{Kind: ui.MouseMove, Pos: to})
+			}
+			if (tc.captureLost || tc.staleSource) && cueVisible() {
+				t.Fatal("cue persisted after cancellation or a stale source")
+			}
+			if tc.cancel {
+				h.ui.Dispatch(&ui.Event{Kind: ui.KeyDown, Key: ui.KeyEscape})
+			}
+			if tc.stale {
+				c.remote.request++
+			}
+			var cover *ui.Dialog
+			if tc.covered {
+				cover = ui.NewDialog("Unrelated dialog", ui.Text("Fixture", 12, ui.WeightNormal, ui.ToneText))
+				cover.Show(c.page.x)
+			}
+			h.ui.Dispatch(&ui.Event{Kind: ui.MouseUp, Pos: to, Button: ui.ButtonLeft})
+			if cueVisible() {
+				t.Fatal("copy cue leaked into the drop review")
+			}
+			if cover != nil {
+				cover.Close()
+			}
+			var dialog ui.Widget
+			for _, o := range h.ui.Overlays() {
+				if o.Modal {
+					dialog = o.Widget
+				}
+			}
+			if tc.action == "" {
+				if dialog != nil || c.busy {
+					t.Fatal("invalid drag started a transfer")
+				}
+				return
+			}
+			if dialog == nil || c.busy {
+				t.Fatal("cross-pane drag must confirm before transferring")
+			}
+			var confirm *ui.Button
+			ui.Walk(dialog, func(w ui.Widget) bool {
+				if b, ok := w.(*ui.Button); ok && strings.EqualFold(b.Text, tc.action) {
+					confirm = b
+				}
+				return true
+			})
+			if confirm == nil {
+				t.Fatal("wrong confirmation")
+			}
+			confirm.OnClick()
+			h.settle("copy completion", func() bool { return !c.busy })
+			for _, p := range h.posts() {
+				if p["action"] == tc.action && p["path"] == tc.path && p["localPath"] == tc.local && p["connectionId"] == "conn1" && p["overwrite"] == false {
+					return
+				}
+			}
+			t.Fatalf("did not copy to the opposite pane: %v", h.posts())
+		})
 	}
 }

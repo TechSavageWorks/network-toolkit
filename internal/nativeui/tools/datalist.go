@@ -115,6 +115,8 @@ type ListConfig struct {
 	// Results is a result table (.auto-fit-results): 6 px cell padding,
 	// the sort label right after the heading.
 	Results bool
+	// PinHorizontalBar keeps a wide table's bar at the visible results edge.
+	PinHorizontalBar bool
 	// Graph is the graph workspace's results panel (graph-workspace.css):
 	// a one-row toolbar, 3 px cell and 5 px heading padding, cells on one
 	// line, the rows scrolling under a fixed heading, a "1-60 of 60" foot.
@@ -936,10 +938,14 @@ func (t *listTable) headPad() (float64, float64) {
 }
 
 // copyW is what a cell's copy button takes from its text.
-func copyW(c ListCol) float64 {
+func (t *listTable) copyW(c ListCol) float64 {
 	if c.CopyAtEnd {
-		// .value-copy-cell: padding-right 30 px instead of 6.
-		return 24
+		// Copy controls replace the cell's regular right padding. Result
+		// tables use the .auto-fit-results override in discovery-workspace.css.
+		if t.list.cfg.Results {
+			return 30 - t.pad()
+		}
+		return 28 - t.pad()
 	}
 	return listCopyW
 }
@@ -955,7 +961,7 @@ func (t *listTable) cellWidth(x *ui.Ctx, c ListCol, row any) float64 {
 		}
 		w := pillWidth(x, st, tx)
 		if c.Copy != nil && c.CopyAtEnd && c.Copy(row) != "" {
-			w += copyW(c)
+			w += t.copyW(c)
 		}
 		return w
 	case c.Button != nil:
@@ -981,7 +987,7 @@ func (t *listTable) cellWidth(x *ui.Ctx, c ListCol, row any) float64 {
 		w += listGlyphW
 	}
 	if c.Copy != nil && c.Copy(row) != "" {
-		w += copyW(c)
+		w += t.copyW(c)
 	}
 	return w
 }
@@ -1087,7 +1093,7 @@ func (t *listTable) cellLines(x *ui.Ctx, ci int, row any) []string {
 		w -= listGlyphW
 	}
 	if c.Copy != nil && c.Copy(row) != "" {
-		w -= copyW(c)
+		w -= t.copyW(c)
 	}
 	if c.NoWrap || t.list.cfg.Graph {
 		return []string{c.text(row)}
@@ -1109,7 +1115,7 @@ func (t *listTable) subLines(x *ui.Ctx, ci int, row any) []string {
 	}
 	w := t.widths[ci] - 2*t.pad()
 	if c.Copy != nil && c.Copy(row) != "" {
-		w -= copyW(c)
+		w -= t.copyW(c)
 	}
 	return wrapAnywhere(x, x.Theme.SansFont(9, ui.WeightNormal), s, math.Min(w, 180)+0.5)
 }
@@ -1243,7 +1249,14 @@ func (t *listTable) overflow() bool { return t.contentW > t.Bounds.W+0.5 }
 
 func (t *listTable) hbar() (track, thumb ui.Rect) {
 	r := t.Bounds
-	track = ui.Rect{X: r.X, Y: r.Bottom() - hbarH + 2, W: r.W, H: hbarH - 4}
+	bottom := r.Bottom()
+	if t.list.cfg.PinHorizontalBar && t.list.stick != nil {
+		bottom = math.Min(bottom, t.list.stick.Bounds.Bottom())
+		if bottom-hbarH < t.headY()+t.thH() {
+			return ui.Rect{}, ui.Rect{}
+		}
+	}
+	track = ui.Rect{X: r.X, Y: bottom - hbarH + 2, W: r.W, H: hbarH - 4}
 	tw := math.Max(30, r.W*r.W/t.contentW)
 	max := t.contentW - r.W
 	tx := track.X
@@ -1529,6 +1542,12 @@ func (t *listTable) paintHBar(x *ui.Ctx, c ui.Canvas) {
 		return
 	}
 	track, thumb := t.hbar()
+	if track.Empty() {
+		return
+	}
+	if t.list.cfg.PinHorizontalBar {
+		c.FillRect(ui.Rect{X: track.X, Y: track.Y - 2, W: track.W, H: hbarH}, x.Theme.Panel)
+	}
 	c.FillRoundRect(track, 3, x.Theme.Panel2)
 	col := x.Theme.Faint.WithAlpha(0.55)
 	if t.thumbDrag != nil || (x.Hovered(t) && track.Contains(x.Pointer())) {
@@ -1608,7 +1627,7 @@ func (t *listTable) Event(x *ui.Ctx, e *ui.Event) bool {
 		track, thumb := t.hbar()
 		switch e.Kind {
 		case ui.MouseWheel:
-			if e.Shift() {
+			if e.Shift() && !e.Ctrl() {
 				t.scrollTo(t.sx - e.Wheel*40)
 				return true
 			}

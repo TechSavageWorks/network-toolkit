@@ -72,6 +72,18 @@ test('a save says what the page started from, only for the shared keys it change
  c.state.profiles=[];c.state.resultTimePreferences={hourFormat:'24'};c.stateRevision++;
  assert.deepEqual(plain(save(h,{sharedData:{revision:'r5'}})._sharedBase),{profiles:[{id:'t',name:'Gateway'}],resultTimePreferences:{hourFormat:'12'}});
 });
+test('ordinary Classic settings saves do not invent an interface choice',()=>{
+ for(const initial of [undefined,'native','classic','future']){
+  const h=harness(),{c,shared}=h;
+  const mode=shared.normalize({interfaceMode:initial}).interfaceMode;
+  if(mode!==undefined)c.state.interfaceMode=mode;
+  shared.loaded();
+  c.state.theme='light';c.stateRevision++;
+  const body=save(h,{sharedData:{revision:'r1'}});
+  assert.equal(body.interfaceMode,['native','classic'].includes(initial)?initial:undefined);
+  assert(!Object.hasOwn(body._sharedBase,'interfaceMode'));
+ }
+});
 test('a default the page fills in for a setting nobody saved is not sent as a change',()=>{
  const h=harness(),{c,shared}=h;
  delete c.state.terminalInteraction;delete c.state.terminalHighlight;

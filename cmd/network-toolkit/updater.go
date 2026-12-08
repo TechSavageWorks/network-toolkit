@@ -27,7 +27,7 @@ import (
 const updateMaxPackage = 128 << 20
 const updateMaxEXE = 96 << 20
 const updateReleasesURL = "https://github.com/TechSavage1989/network-toolkit/releases/latest"
-const updateBuildChannel = "beta" // Release build channel; opt-in beta builds use "beta".
+const updateBuildChannel = "stable" // Release build channel; opt-in beta builds use "beta".
 
 var updateVersionPattern = regexp.MustCompile(`^(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})$`)
 
@@ -63,6 +63,7 @@ type appUpdater struct {
 	// companionsInstall: the last install of the separate programs in this
 	// run (automatic after an update, or the manual button); memory only.
 	companionsInstall *companionInstallState
+	cleanup           updateCleanupStatus
 }
 
 func updateNewer(candidate, current string) bool {
@@ -310,7 +311,7 @@ func updateExtractRelease(filename string, archive, checksums []byte, current st
 	}
 	return pkg, nil
 }
-func (a *application) updateBusy() []string {
+func (a *application) workspaceRestartBusy() []string {
 	busy := []string{}
 	a.mu.RLock()
 	for _, j := range a.jobs {
@@ -355,6 +356,11 @@ func (a *application) updateBusy() []string {
 		busy = append(busy, "Remote file connections")
 	}
 	a.browserMu.Unlock()
+	return busy
+}
+
+func (a *application) updateBusy() []string {
+	busy := a.workspaceRestartBusy()
 	if a.editorViews != nil && a.editorViews.hasLiveViews() {
 		busy = append(busy, "Detached editor documents or window transfers")
 	}
@@ -365,7 +371,12 @@ func (a *application) updateBusy() []string {
 	return busy
 }
 func (a *application) updateStatusLocked() map[string]any {
-	return map[string]any{"currentVersion": model.Version, "executable": updateNamingStatus(), "restartedAfterUpdate": a.updateHealthDir != "", "finalizing": a.updateFinalizing.Load(), "supported": runtime.GOOS == "windows" && runtime.GOARCH == "amd64" && a.windowMode == "main", "mode": "direct", "currentChannel": updateBuildChannel, "channel": func() string {if a.updater.channel == "beta" {return "beta"};return "stable"}(), "latest": a.updater.latest, "checked": a.updater.checked, "checkAfter": a.updater.feed.checkAfterMillis(), "hasUpdate": a.updater.latest != nil && updateNewer(a.updater.latest.Version, model.Version), "releasesUrl": updateReleasesURL, "staged": a.updater.staged, "installing": a.updater.installing, "networkBusy": a.updater.networkBusy, "progress": a.updater.progress, "busy": a.updateBusy(), "companions": a.companionStatusLocked(), "companionsInstall": a.updater.companionsInstall}
+	return map[string]any{"currentVersion": model.Version, "executable": updateNamingStatus(), "cleanup": a.updater.cleanup, "restartedAfterUpdate": a.updateHealthDir != "", "finalizing": a.updateFinalizing.Load(), "supported": runtime.GOOS == "windows" && runtime.GOARCH == "amd64" && a.windowMode == "main", "mode": "direct", "currentChannel": updateBuildChannel, "channel": func() string {
+		if a.updater.channel == "beta" {
+			return "beta"
+		}
+		return "stable"
+	}(), "latest": a.updater.latest, "checked": a.updater.checked, "checkAfter": a.updater.feed.checkAfterMillis(), "hasUpdate": a.updater.latest != nil && updateNewer(a.updater.latest.Version, model.Version), "releasesUrl": updateReleasesURL, "staged": a.updater.staged, "installing": a.updater.installing, "networkBusy": a.updater.networkBusy, "progress": a.updater.progress, "busy": a.updateBusy(), "companions": a.companionStatusLocked(), "companionsInstall": a.updater.companionsInstall}
 }
 func (a *application) handleUpdates(w http.ResponseWriter, r *http.Request) {
 	a.updater.mu.Lock()
@@ -394,6 +405,13 @@ func (a *application) handleUpdates(w http.ResponseWriter, r *http.Request) {
 	}
 	if a.updater.installing {
 		jsonError(w, 409, "An update is already installing.")
+		return
+	}
+	if a.updater.cleanup.Busy && r.URL.Path != "/api/updates/cleanup-show" {
+		jsonError(w, 409, "Update cleanup is running. Please wait.")
+		return
+	}
+	if a.handleUpdateCleanupLocked(w, r) {
 		return
 	}
 	if a.handleUpdateFeedLocked(w, r) || a.handleUpdateCompanionsLocked(w, r) {
@@ -451,8 +469,9 @@ func (a *application) handleUpdates(w http.ResponseWriter, r *http.Request) {
 		jsonResponse(w, 200, a.updateStatusLocked())
 	case "/api/updates/install":
 		var request struct {
-			Confirm bool   `json:"confirm"`
-			Version string `json:"version"`
+			Confirm         bool   `json:"confirm"`
+			Version         string `json:"version"`
+			CloseActivities bool   `json:"closeActivities"`
 		}
 		if e := decodeBody(w, r, 4096, &request); e != nil {
 			jsonError(w, 400, e.Error())
@@ -463,11 +482,37 @@ func (a *application) handleUpdates(w http.ResponseWriter, r *http.Request) {
 			jsonError(w, 409, "Review the staged update and explicitly confirm its version before installing.")
 			return
 		}
-		if busy := a.updateBusy(); len(busy) > 0 {
-			jsonError(w, 409, "Finish or stop these activities before updating: "+strings.Join(busy, ", ")+".")
+		if r.Context().Err() != nil {
 			return
 		}
-		if e := startUpdateInstaller(staged); e != nil {
+		prepared := false
+		defer func() {
+			if prepared && !a.updater.installing {
+				_ = a.editorViews.cancelHomeClose()
+			}
+		}()
+		if !request.CloseActivities {
+			if busy := a.updateBusy(); len(busy) > 0 {
+				jsonError(w, 409, "Finish or stop these activities before updating: "+strings.Join(busy, ", ")+".")
+				return
+			}
+		}
+		beforeLaunch := func() error {
+			if err := r.Context().Err(); err != nil {
+				return err
+			}
+			if !request.CloseActivities {
+				return nil
+			}
+			if a.editorViews != nil {
+				if err := a.editorViews.beginHomeClose(); err != nil {
+					return err
+				}
+				prepared = true
+			}
+			return a.closeActivitiesForRestart(r.Context(), true)
+		}
+		if e := startUpdateInstaller(staged, beforeLaunch); e != nil {
 			jsonError(w, 409, "Update could not start; the current app is unchanged. "+e.Error())
 			return
 		}

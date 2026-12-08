@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"networktoolkit/internal/nativeui"
+	"networktoolkit/internal/nativeui/appstate"
 	"networktoolkit/internal/nativeui/engine"
 )
 
@@ -70,14 +71,14 @@ var pages = map[string]Page{}
 // the last one used. Pages call SetNavMember and SetNavOpen from init.
 var (
 	navMembers = map[string]string{}
-	navOpen    = map[string]func() string{}
+	navOpen    = map[string]func(*Shell) string{}
 )
 
 // SetNavMember lights the sidebar entry navID while page is shown.
 func SetNavMember(page, navID string) { navMembers[page] = navID }
 
 // SetNavOpen makes the sidebar entry navID open the page fn returns.
-func SetNavOpen(navID string, fn func() string) { navOpen[navID] = fn }
+func SetNavOpen(navID string, fn func(*Shell) string) { navOpen[navID] = fn }
 
 // active is the entry of the shown page or of a page grouped under it.
 // Register adds a page. Each thread registers its own pages from an init
@@ -122,6 +123,12 @@ type Shell struct {
 	OnWelcome func()
 	// OnQuit closes the window and stops the app (Quit app); set by the host.
 	OnQuit func()
+	// OnWindowFocus runs when the native host regains keyboard focus.
+	OnWindowFocus func()
+	// OnInterfaceRestart closes the main window after its restart preflight.
+	OnInterfaceRestart func(mode string, closeActivities bool)
+	// OnInterfaceSwitch opens the existing restart confirmation from the footer.
+	OnInterfaceSwitch func()
 	// InstallBlockers name work that must be closed before an update installs
 	// (the Text Editor adds unsaved documents and pending moves); "" means none.
 	InstallBlockers []func() string
@@ -151,6 +158,9 @@ type Shell struct {
 	app string
 	// page is the shown page's registration.
 	page Page
+	// Only the full main window persists its workspace route.
+	workspaceState      *appstate.Store
+	navigatedBeforeLoad bool
 	// version and footSlot are parts of the footer (.app-version and
 	// #appNavigationFooterSlot).
 	version  *nativeui.Label
@@ -209,7 +219,7 @@ func NewShell(e *engine.Client, version string) *Shell {
 	s.buildSidebar()
 	s.Children = []nativeui.Widget{s.side, s.content, s.divider}
 	s.heading.navSlot = s.navSlot
-	s.Show("overview")
+	s.showWorkspacePage("overview")
 	s.connectState()
 	return s
 }
@@ -267,6 +277,13 @@ func newShell(e *engine.Client, version string) *Shell {
 // Show switches to page id. Unknown or unbuilt pages show a placeholder so
 // the shell is usable while the pages are written.
 func (s *Shell) Show(id string) {
+	s.showWorkspacePage(id)
+	if s.app == "" && s.view == nil {
+		s.rememberWorkspacePage()
+	}
+}
+
+func (s *Shell) showWorkspacePage(id string) {
 	// A standalone app shows its one tool; nothing else opens in it.
 	if s.app != "" {
 		return
@@ -451,10 +468,10 @@ func (s *Shell) Event(x *nativeui.Ctx, e *nativeui.Event) bool {
 			s.drawer = false
 			s.placeChrome()
 			return true
-		case e.Key == nativeui.KeyF1 && s.OnHelp != nil:
+		case e.Key == nativeui.KeyF1 && e.Mods == 0 && s.OnHelp != nil:
 			s.OnHelp()
 			return true
-		case e.Key == nativeui.Key('P') && e.Ctrl() && e.Shift() && s.OnSearch != nil:
+		case e.Key == nativeui.Key('P') && e.Mods == nativeui.ModCtrl|nativeui.ModShift && s.OnSearch != nil:
 			s.OnSearch()
 			return true
 		case e.Key == nativeui.Key('T') && e.Ctrl() && e.Shift() && !e.Alt():

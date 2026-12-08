@@ -49,6 +49,21 @@ func (x *Ctx) Hovered(w Widget) bool {
 	return x.UI.hover == w || x.UI.hoverChain[w]
 }
 
+// PointerTarget reports the visible target at p, respecting modal overlays.
+func (x *Ctx) PointerTarget(p Point) Widget {
+	if x.UI == nil {
+		return nil
+	}
+	return x.UI.hit(p)
+}
+
+// PointerWithin reports whether p belongs to a visible subtree, with the
+// same modal, overlapping-window and scroll visibility checks as dispatch.
+func (x *Ctx) PointerWithin(root Widget, p Point) bool {
+	target := x.PointerTarget(p)
+	return root != nil && target != nil && target == HitTest(root, p)
+}
+
 // Pressed reports whether w holds the pointer capture with a button down.
 func (x *Ctx) Pressed(w Widget) bool { return x.UI != nil && x.UI.capture == w && x.UI.buttonDown }
 
@@ -88,6 +103,9 @@ type Overlay struct {
 	Widget Widget
 	// Modal overlays draw the backdrop and keep input from what is under them.
 	Modal bool
+	// PassShortcuts lets passive notifications coexist with window commands.
+	// Menus and dialogs underneath a notification still reserve their keys.
+	PassShortcuts bool
 	// Dismiss is called on Escape and, for non-modal overlays, on a press
 	// and release both outside the overlay (never on a drag that ends outside).
 	Dismiss func()
@@ -100,10 +118,13 @@ type Overlay struct {
 
 // UI is one window's interface: a root widget plus overlays.
 type UI struct {
-	Ctx      Ctx
-	Root     Widget
-	overlays []*Overlay
-	size     Size
+	Ctx        Ctx
+	Root       Widget
+	overlays   []*Overlay
+	size       Size
+	fileDrag   bool
+	fileDragAt Point
+	copyHint   copyDragHint
 
 	focus      Widget
 	hover      Widget
@@ -188,6 +209,8 @@ func (u *UI) Paint(c Canvas) {
 		}
 		o.Widget.Paint(x, c)
 	}
+	u.paintFileDrop(c, win)
+	u.paintCopyDragHint(c, win)
 	if u.tooltip != "" {
 		paintTooltip(x, c, u.tooltip, u.tooltipAt, win)
 	}
@@ -276,6 +299,9 @@ func (u *UI) Dispatch(e *Event) {
 	}
 	switch e.Kind {
 	case MouseMove, MouseLeave:
+		if e.Kind == MouseLeave {
+			u.clearCopyDragHint()
+		}
 		var target Widget
 		if e.Kind == MouseMove {
 			target = u.hit(e.Pos)
@@ -293,6 +319,7 @@ func (u *UI) Dispatch(e *Event) {
 			x.Host.SetCursor(u.cursorAt(u.hover))
 		}
 	case MouseDown:
+		u.clearCopyDragHint()
 		u.hideTooltip()
 		u.buttonDown = true
 		u.keyboard = false
@@ -315,6 +342,7 @@ func (u *UI) Dispatch(e *Event) {
 		u.bubble(target, e)
 		x.Invalidate()
 	case MouseUp:
+		u.clearCopyDragHint()
 		u.buttonDown = false
 		cap := u.capture
 		u.capture = nil
@@ -330,6 +358,10 @@ func (u *UI) Dispatch(e *Event) {
 			u.bubble(cap, e)
 		}
 		x.Invalidate()
+	case FileDrop:
+		if t := u.hit(e.Pos); t != nil && len(e.Files) > 0 && u.bubble(t, e) {
+			x.Invalidate()
+		}
 	case MouseWheel:
 		taken := false
 		if t := u.hit(e.Pos); t != nil {
@@ -346,6 +378,10 @@ func (u *UI) Dispatch(e *Event) {
 			u.keyboard = true
 		}
 		if e.Kind == KeyDown && e.Key == KeyEscape {
+			if u.copyHint.owner != nil {
+				u.CancelCopyDragHint()
+				return
+			}
 			if o := u.top(); o != nil && o.Dismiss != nil {
 				if u.focus == nil || !u.focus.Event(x, e) {
 					o.Dismiss()
@@ -354,7 +390,7 @@ func (u *UI) Dispatch(e *Event) {
 				return
 			}
 		}
-		if e.Kind == KeyDown && u.Shortcut != nil && u.top() == nil && u.Shortcut(x, e) {
+		if e.Kind == KeyDown && u.Shortcut != nil && u.allowWindowShortcuts() && u.Shortcut(x, e) {
 			x.Invalidate()
 			return
 		}
@@ -367,6 +403,15 @@ func (u *UI) Dispatch(e *Event) {
 			x.Invalidate()
 		}
 	}
+}
+
+func (u *UI) allowWindowShortcuts() bool {
+	for _, overlay := range u.overlays {
+		if overlay.Modal || !overlay.PassShortcuts {
+			return false
+		}
+	}
+	return true
 }
 
 // bubble sends e to target, then its ancestors, until one handles it.

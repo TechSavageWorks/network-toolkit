@@ -148,14 +148,14 @@ func TestSavedUIScaleReadsTheSharedSetting(t *testing.T) {
 	}
 }
 
-func TestNativeInterfaceIsTheDefaultUnlessClassicIsChosen(t *testing.T) {
+func TestClassicInterfaceIsTheToolkitDefault(t *testing.T) {
 	dir := t.TempDir()
 	a := &application{dataPath: filepath.Join(dir, "Network_Toolkit.json")}
 	t.Setenv("NETWORK_TOOLKIT_WINDOW", "")
-	if !a.nativeInterfaceChosen() {
-		t.Fatal("missing file: want native")
+	if a.nativeInterfaceChosen() || !a.nativeInterfaceChosenWithDefault(true) {
+		t.Fatal("missing file: want Classic for Toolkit and Native for standalone")
 	}
-	for raw, want := range map[string]bool{`{"interfaceMode":"classic"}`: false, `{"interfaceMode":"native"}`: true, `{"interfaceMode":1}`: true, `{"theme":"dark"}`: true, `not json`: true} {
+	for raw, want := range map[string]bool{`{"interfaceMode":"classic"}`: false, `{"interfaceMode":"native"}`: true, `{"interfaceMode":"future"}`: false, `{"interfaceMode":1}`: false, `{"theme":"dark"}`: false, `not json`: false} {
 		if err := os.WriteFile(a.dataPath, []byte(raw), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -164,6 +164,13 @@ func TestNativeInterfaceIsTheDefaultUnlessClassicIsChosen(t *testing.T) {
 		}
 	}
 	for env, want := range map[string]bool{"webview2": false, "browser": false, "native": true} {
+		saved := "native"
+		if want {
+			saved = "classic"
+		}
+		if err := os.WriteFile(a.dataPath, []byte(`{"interfaceMode":"`+saved+`"}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
 		t.Setenv("NETWORK_TOOLKIT_WINDOW", env)
 		if got := a.nativeInterfaceChosen(); got != want {
 			t.Errorf("NETWORK_TOOLKIT_WINDOW=%s: native = %v, want %v", env, got, want)

@@ -251,6 +251,7 @@ type pane struct {
 	max     *ibtn
 	hide    *ibtn
 	welcome *ui.Box
+	options *btn
 	wkey    string
 	// note is the notice shown for a session another window shows.
 	note     *ui.Box
@@ -315,6 +316,13 @@ func newPane(w *Workspace, i int) *pane {
 		return ui.Style{Background: bg, Border: x.Theme.Line, BorderW: 1, BorderSides: ui.Sides(false, false, true, false), Padding: ui.Sym(2, 6)}
 	}, num, p.pick, p.dot, p.max, p.hide)
 	p.head.FixedH = 35
+	p.options = newBtn("Connection options", "refresh", kindGhost, func() {
+		if s := p.session(); s != nil {
+			s.showEndedOutput = false
+			w.sync()
+			w.shell.Relayout(w.x)
+		}
+	})
 	return p
 }
 
@@ -325,7 +333,7 @@ func (p *pane) sync() {
 	o := []ui.Option{{Value: "", Text: "Choose a session"}}
 	for _, id := range w.order {
 		s := w.sessions[id]
-		name, _ := tabLabels(s.info)
+		name, _ := w.sessionLabels(s)
 		o = append(o, ui.Option{Value: id, Text: name + " · " + StatusLabel(s.info.State)})
 	}
 	p.pick.Options, p.pick.Value = o, w.panes[p.index]
@@ -336,11 +344,30 @@ func (p *pane) sync() {
 	} else {
 		p.max.Icon, p.max.Tooltip = "maximize", "Maximize pane"
 	}
-	key := w.welcomeKey() + strconv.FormatBool(p.compact)
+}
+
+func (p *pane) syncWelcome(compact, tiny, veryNarrow bool, ended *session) {
+	w := p.w
+	key := w.welcomeKey() + strconv.FormatBool(compact) + strconv.FormatBool(tiny) + strconv.FormatBool(veryNarrow)
+	if ended != nil {
+		key += ":" + ended.info.ID + ":" + strconv.FormatBool(ended.reconnectBusy) + ":" +
+			strconv.FormatBool(w.canReconnect(ended)) + ":" + strconv.FormatBool(w.behavior().ReconnectKeys)
+	}
 	if p.welcome == nil || p.wkey != key {
-		p.welcome = w.welcomeCard(p.index, p.compact)
+		if p.focusInWelcome(w.x) && w.x != nil {
+			w.x.Focus(nil)
+		}
+		p.welcome = w.welcomeCard(p.index, compact, tiny, veryNarrow, ended)
 		p.wkey = key
 	}
+}
+
+func (p *pane) focusInWelcome(x *ui.Ctx) bool {
+	if p.welcome == nil || x == nil || x.UI == nil || x.UI.Focus() == nil {
+		return false
+	}
+	focus := x.UI.Focus()
+	return focus == p.welcome || ui.Parent(p.welcome, focus) != nil
 }
 
 func (p *pane) Measure(*ui.Ctx, ui.Size) ui.Size { return ui.Size{W: 100, H: 100} }
@@ -357,11 +384,8 @@ func (p *pane) viewBoundsFor(body ui.Rect) ui.Rect {
 		body.Y += 35
 		body.H -= 35
 	}
-	in := ui.Insets{Top: 4, Right: 6, Bottom: 4, Left: 6}
-	if p.compact {
-		in = ui.Insets{Top: 7, Right: 8, Bottom: 7, Left: 8}
-	}
-	return body.Inset(in)
+	// discovery-workspace.css uses the same terminal-view inset in each pane.
+	return body.Inset(ui.Sym(4, 6))
 }
 
 func (p *pane) Layout(x *ui.Ctx, r ui.Rect) {
@@ -386,17 +410,50 @@ func (p *pane) Layout(x *ui.Ctx, r ui.Rect) {
 		p.Children = append(p.Children, p.note)
 		return
 	}
-	if s := p.session(); s != nil {
-		s.view.Layout(x, p.viewBounds())
-		p.Children = append(p.Children, s.view)
-		return
+	s := p.session()
+	var ended *session
+	var focusReconnect bool
+	if s != nil {
+		onEndedScreen := terminalEnded(s.info.State) || s.reconnectBusy
+		if !onEndedScreen || s.showEndedOutput {
+			view := p.viewBounds()
+			if onEndedScreen {
+				p.options.Layout(x, ui.Rect{X: body.X + 6, Y: body.Y, W: 144, H: 28})
+				p.Children = append(p.Children, p.options)
+				view.Y += 28
+				view.H = math.Max(0, view.H-28)
+			}
+			s.view.Layout(x, view)
+			p.Children = append(p.Children, s.view)
+			if p.focusInWelcome(x) || !onEndedScreen && x.Focused(p.options) {
+				x.Focus(s.view)
+			}
+			return
+		}
+		ended = s
+		focusedDisconnect := p.index == p.w.paneFocus && p.w.actionBtns["disconnect"] != nil &&
+			x.Focused(p.w.actionBtns["disconnect"])
+		focusReconnect = x.Focused(s.view) || x.Focused(p.options) || focusedDisconnect
+		if focusReconnect {
+			x.Focus(nil)
+		}
 	}
+	p.syncWelcome(p.compact || ended != nil && (body.H < 285 || body.W < 410), ended != nil && body.H < 90, ended != nil && body.W < 330, ended)
 	p.welcome.Layout(x, body)
 	p.Children = append(p.Children, p.welcome)
+	if focusReconnect && p.w.canReconnect(ended) {
+		ui.Walk(p.welcome, func(widget ui.Widget) bool {
+			if b, ok := widget.(*welcomeBtn); ok && b.Text == "Reconnect" {
+				x.Focus(b)
+				return false
+			}
+			return true
+		})
+	}
 }
 
 func (p *pane) Paint(x *ui.Ctx, c ui.Canvas) {
-	if s := p.session(); s != nil && p.w.placeholder(s) == "" {
+	if s := p.session(); s != nil && p.w.placeholder(s) == "" && (!terminalEnded(s.info.State) && !s.reconnectBusy || s.showEndedOutput) {
 		c.FillRect(p.Bounds, s.view.Background())
 	}
 	ui.PaintChildren(x, c, &p.Node)
@@ -410,6 +467,9 @@ func (p *pane) Paint(x *ui.Ctx, c ui.Canvas) {
 
 // Event makes a pressed pane the one the toolbar acts on.
 func (p *pane) Event(x *ui.Ctx, e *ui.Event) bool {
+	if (p.focusInWelcome(x) || x.Focused(p.options)) && p.w.endedSessionShortcut(p.session(), e) {
+		return true
+	}
 	if e.Kind == ui.MouseDown && p.w.paneFocus != p.index {
 		p.w.paneFocus = p.index
 		p.w.active = p.w.panes[p.index]

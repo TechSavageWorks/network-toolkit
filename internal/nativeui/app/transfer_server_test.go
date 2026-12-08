@@ -2,6 +2,8 @@ package app
 
 import (
 	"strings"
+	"os"
+	"path/filepath"
 	"testing"
 
 	ui "networktoolkit/internal/nativeui"
@@ -52,6 +54,30 @@ func TestTransferServerStartsAndListsSharedFiles(t *testing.T) {
 		t.Errorf("adapter option %+v", o)
 	}
 	nativeuitest.Render(t, h.ui, ui.Size{W: 1440, H: 900}, "transfer-server")
+	// At the smallest supported window, the file rows remain reachable by
+	// scrolling beneath the address and folder controls.
+	h.ui.Resize(ui.Size{W: 960, H: 600})
+	h.ui.Layout()
+	v.primaryScroll.ScrollTo(&h.ui.Ctx, v.files.Bounds.Y-v.primary.Bounds.Y, v.files.Bounds.Bottom()-v.primary.Bounds.Y)
+	v.files.ScrollTo(&h.ui.Ctx, v.list.Bounds.Y-v.files.Content.Base().Bounds.Y, v.list.Bounds.Bottom()-v.files.Content.Base().Bounds.Y)
+	if v.list.Bounds.H <= 0 || v.list.Bounds.Intersect(v.files.Bounds).Intersect(v.primaryScroll.Bounds).H < 32 {
+		t.Fatalf("shared file rows are inaccessible at 960x600: list=%v viewport=%v", v.list.Bounds, v.files.Bounds)
+	}
+	// Drag the horizontal scrollbar until the full Actions column is in view.
+	list := v.list
+	thumb := list.horizontalThumb()
+	press := ui.Point{X: thumb.X + thumb.W/2, Y: thumb.Y + thumb.H/2}
+	list.Event(&h.ui.Ctx, &ui.Event{Kind: ui.MouseDown, Button: ui.ButtonLeft, Pos: press})
+	end := ui.Point{X: list.Bounds.Right(), Y: press.Y}
+	list.Event(&h.ui.Ctx, &ui.Event{Kind: ui.MouseMove, Pos: end})
+	list.Event(&h.ui.Ctx, &ui.Event{Kind: ui.MouseUp, Button: ui.ButtonLeft, Pos: end})
+	cols := list.widths()
+	right := list.Bounds.X - list.hx + cols[0] + cols[1] + cols[2] + cols[3]
+	if list.hx == 0 || right > list.Bounds.Right()-7 {
+		t.Fatalf("the last shared file action is outside the scroll range: right=%v list=%v", right, list.Bounds)
+	}
+	h.ui.Resize(ui.Size{W: 1440, H: 900})
+	h.ui.Layout()
 	// The sidebar's rail button is a toggle.
 	v.toggleSidebar()
 	if !v.sidebar().Collapsed {
@@ -172,5 +198,92 @@ func TestTransferTFTPClientRunsAndRemembers(t *testing.T) {
 	c.selectTab("recent", false)
 	if !strings.Contains(h.text(), "192.0.2.30:69 / download") {
 		t.Error("the Recent tab does not list the transfer")
+	}
+}
+
+func TestSharedFileDropReviewAndBytes(t *testing.T) {
+	for _, mode := range []string{"copy", "cancel", "changed folder", "conflict defaults to skip"} {
+		t.Run(mode, func(t *testing.T) {
+			h := newTransferHarness(t, ui.Light)
+			h.page.setMode("server")
+			v := h.page.servers["sftp:server"].(*srvView)
+			h.settle("shared listing", func() bool { return v.loaded })
+			name := "synthetic.bin"
+			if mode == "conflict defaults to skip" {
+				name = "core-sw1.cfg"
+			}
+			source := filepath.Join(t.TempDir(), name)
+			payload := []byte{0, 128, 255, 0, 9}
+			if err := os.WriteFile(source, payload, 0600); err != nil {
+				t.Fatal(err)
+			}
+			b := v.list.Bounds
+			h.ui.Dispatch(&ui.Event{Kind: ui.FileDrop, Pos: ui.Point{X: b.X+20, Y: b.Y+30}, Files: []string{source}})
+			var review ui.Widget
+			h.settle("shared drop review", func() bool {
+				for _, overlay := range h.ui.Overlays() {
+					if overlay.Modal {
+						review = overlay.Widget
+						return true
+					}
+				}
+				return false
+			})
+			var button *ui.Button
+			label := "Copy files"
+			if mode == "cancel" {
+				label = "Cancel"
+			}
+			if mode == "changed folder" {
+				v.dropEpoch++
+			}
+			ui.Walk(review, func(w ui.Widget) bool {
+				if b, ok := w.(*ui.Button); ok && b.Text == label {
+					button = b
+				}
+				return true
+			})
+			if button == nil {
+				t.Fatalf("no %s button", label)
+			}
+			for _, req := range h.posts() {
+				if req["action"] == "drop-upload" {
+					t.Fatal("sent file before approval")
+				}
+			}
+			button.OnClick()
+			h.settle("review closed", func() bool {
+				for _, overlay := range h.ui.Overlays() {
+					if overlay.Modal {
+						return false
+					}
+				}
+				return true
+			})
+			var copied int
+			for _, req := range h.posts() {
+				if req["action"] == "drop-upload" {
+					copied++
+					if req["root"] != v.root || req["path"] != "" || req["name"] != name || req["overwrite"] != false || req["bytes"] != string(payload) {
+						t.Fatalf("wrong destination or file contents: %v", req)
+					}
+				}
+			}
+			if (mode == "copy" && copied != 1) || (mode != "copy" && copied != 0) {
+				t.Fatalf("%d copies in %s", copied, mode)
+			}
+		})
+	}
+}
+
+func TestSharedFileMixedDropRejectsWholeSelection(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "file.txt")
+	if err := os.WriteFile(file, []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	items, err := inspectSharedFiles([]string{file, dir})
+	if err == nil || items != nil {
+		t.Fatal("accepted part of a mixed file/folder drop")
 	}
 }

@@ -43,7 +43,14 @@ type updateStatus struct {
 	RestartedAfterUpdate bool   `json:"restartedAfterUpdate"`
 	Supported            *bool  `json:"supported"`
 	Channel              string `json:"channel"`
-	Executable           *struct {
+	Cleanup              *struct {
+		Pending   bool                        `json:"pending"`
+		Busy      bool                        `json:"busy"`
+		Message   string                      `json:"message"`
+		NextRetry int64                       `json:"nextRetry"`
+		Files     []struct{ ID, Path string } `json:"files"`
+	} `json:"cleanup"`
+	Executable *struct {
 		CurrentPath   string `json:"currentPath"`
 		CanonicalPath string `json:"canonicalPath"`
 		Warning       string `json:"warning"`
@@ -93,6 +100,7 @@ type updater struct {
 	e                                 *env
 	data                              *updateStatus
 	busy                              bool
+	cleanupPoll                       bool
 	err, message, backgroundErr       string
 	checkAfter                        float64
 	progress                          *updateProgress
@@ -170,13 +178,27 @@ func (u *updater) render() {
 	}
 	u.renderNotice()
 	d := u.data
+	if d != nil && d.Cleanup != nil && (d.Cleanup.Busy || d.Cleanup.NextRetry != 0) && !u.cleanupPoll && !u.busy {
+		u.cleanupPoll = true
+		delay := 5 * time.Second
+		if d.Cleanup.Busy {
+			delay = time.Second
+		}
+		time.AfterFunc(delay, func() { u.e.shell.Post(func() { u.cleanupPoll = false; u.load(true) }) })
+	}
 	if d != nil && d.RestartedAfterUpdate && !u.welcomed {
 		u.welcomed = true
 		u.e.toast("Now running Network Toolkit "+d.CurrentVersion+". Your saved settings are kept.", "")
 	}
 	if d != nil && d.Executable != nil && d.Executable.Warning != "" && !u.warned {
 		u.warned = true
-		u.e.toast("The app is running, but stable filename setup needs attention. Open App settings > Updates.", "error")
+		message := "The app is running, but stable filename setup needs attention."
+		if d.Cleanup != nil && d.Cleanup.Pending {
+			message = "Some update files were preserved. Open Updates to retry cleanup."
+		}
+		u.e.shell.ToastAction(message, "error", "Open Updates", func() {
+			u.e.openAppSettings("updates")
+		})
 	}
 	if d != nil && d.CompanionsInstall != nil {
 		run := d.CompanionsInstall
@@ -388,7 +410,7 @@ func (u *updater) installBlock() string {
 	return ""
 }
 
-func (u *updater) install(version string, done func()) {
+func (u *updater) install(version string, closeActivities bool, done func()) {
 	d := u.data
 	finish := func() {
 		u.busy = false
@@ -429,7 +451,7 @@ func (u *updater) install(version string, done func()) {
 			return
 		}
 		u.prepareInstall(func() {
-			u.installChecked(version, fail, finish)
+			u.installChecked(version, closeActivities, fail, finish)
 		})
 	})
 }
@@ -458,7 +480,7 @@ func (u *updater) installReview() (lost []string, kept int) {
 	return lost, kept
 }
 
-func (u *updater) installChecked(version string, fail func(string), finish func()) {
+func (u *updater) installChecked(version string, closeActivities bool, fail func(string), finish func()) {
 	if r := u.installBlock(); r != "" {
 		fail(r)
 		return
@@ -477,7 +499,7 @@ func (u *updater) installChecked(version string, fail func(string), finish func(
 			fail("The staged update changed. Refresh update status and try again.")
 			return
 		}
-		if len(cur.Busy) > 0 {
+		if len(cur.Busy) > 0 && !closeActivities {
 			fail("Finish or stop active operations first: " + strings.Join(cur.Busy, ", "))
 			return
 		}
@@ -489,7 +511,11 @@ func (u *updater) installChecked(version string, fail func(string), finish func(
 			return
 		}
 		app.Go(u.e.shell, func() (*updateStatus, error) {
-			return u.call("POST", "/api/updates/install", map[string]any{"confirm": true, "version": version}, 30*time.Second)
+			request := map[string]any{"confirm": true, "version": version}
+			if closeActivities {
+				request["closeActivities"] = true
+			}
+			return u.call("POST", "/api/updates/install", request, 30*time.Second)
 		}, func(res *updateStatus, err error) {
 			if err == nil && !res.Restarting {
 				err = fmt.Errorf("The app did not confirm a restart. Refresh status before trying again.")
@@ -631,6 +657,19 @@ func (e *env) startUpdates() {
 	if u.generation > 0 {
 		return
 	}
+	e.shell.OnWindowFocus = u.wake
+	online := e.app.Jobs.Online()
+	e.app.Jobs.Subscribe(func() {
+		current := e.app.Jobs.Online()
+		if current == online {
+			return
+		}
+		online = current
+		u.render()
+		if online {
+			u.wake()
+		}
+	})
 	u.schedule(0, u.nextGen(), "check")
 }
 
@@ -682,7 +721,7 @@ func (u *updater) fire(gen int) {
 	// Never contact the release feed with default preferences: wait for the
 	// saved choice first.
 	if !u.e.app.State.Loaded() {
-		after("retry")
+		u.schedule(time.Second, gen, "waiting")
 		return
 	}
 	if !u.prefs().Enabled || !u.e.app.Jobs.Online() || float64(time.Now().UnixMilli()) < u.checkAfter {
@@ -734,7 +773,8 @@ func (u *updater) reset() {
 
 // wake is the focus/reconnect check after more than ten minutes away.
 func (u *updater) wake() {
-	if u.generation == 0 || u.running || !u.prefs().Enabled || u.nextKind == "retry" || float64(time.Now().UnixMilli()) < u.checkAfter {
+	if u.generation == 0 || u.running || !u.e.app.State.Loaded() || !u.e.app.Jobs.Online() ||
+		!u.prefs().Enabled || u.nextKind == "retry" || float64(time.Now().UnixMilli()) < u.checkAfter {
 		return
 	}
 	if !u.lastAttempt.IsZero() && time.Since(u.lastAttempt) < updateFreshness {
@@ -1290,10 +1330,11 @@ func (u *updater) confirmInstall(version string) {
 	}
 	errL := &ui.Label{Size: 12, Tone: ui.ToneMuted, Wrap: true}
 	progress := stack(0)
+	closeWork := ui.NewCheckbox("Close connections and stop safe diagnostic tools for me", false, nil)
 	var confirm *ui.Button
 	confirm = ui.NewButton("Install and restart", "", ui.BtnPrimary, func() {
 		confirm.Disabled = true
-		u.install(version, func() {
+		u.install(version, closeWork.Checked, func() {
 			errL.Text = orText(u.err, u.message)
 			confirm.Disabled = u.data != nil && u.data.Installing
 		})
@@ -1301,7 +1342,7 @@ func (u *updater) confirmInstall(version string) {
 	})
 	body := stack(0, u.releaseNotesCard(version),
 		&ui.Label{Text: "Replace the current app with version " + version + " and restart?", Size: 13, Tone: ui.ToneText, Wrap: true},
-		u.openWorkNote(), progress, errL)
+		u.openWorkNote(), closeWork, helpLine("Export results and terminal output you want to keep. In-flight transfers and unsaved work are still protected."), progress, errL)
 	var dlg *ui.Dialog
 	dlg = ui.NewDialog("Install Network Toolkit "+version, body, ui.NewButton("Cancel", "", ui.BtnGhost, func() { dlg.Close() }), confirm)
 	dlg.Wide = true
@@ -1385,6 +1426,7 @@ func (s *settingsDialog) renderUpdates() {
 			kids = append(kids, notice("warn", "", "", d.Executable.Warning))
 		}
 	}
+	kids = append(kids, u.cleanupWidgets(disabled)...)
 	kids = append(kids, helpLine("Update channel: "+onOff(p.Beta, "Beta (opted in)", "Stable")+". Check the official public binary-release feed. Downloads are verified before installation; the public main repository provides a binary-only update package. Nothing installs until you confirm."))
 	check := smallBtn("Check for updates", "", "primary", func() {
 		u.check(false, func(r string) { u.manualChecked(r) })
