@@ -1,6 +1,7 @@
 ## 1.21.158 - Native startup default
 
 - Windows starts in Native when no valid interface choice is saved.
+- Classic Terminal: panes refit when xterm settles its cell size after a resize, and Ctrl+Shift+P is kept out of device input as in Native.
 
 ## 1.21.157 - Cleanup recovery and clearer everyday controls
 
