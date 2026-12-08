@@ -515,6 +515,9 @@ func (l *fileList) Event(x *ui.Ctx, e *ui.Event) bool {
 			if l.DragAcross != nil {
 				l.across, l.from = l.DragAcross(), e.Pos
 			}
+			if l.out != nil {
+				l.out.notice = x.ShowExplorerCopyNotice
+			}
 			if l.out != nil || l.across != nil {
 				if l.DragCheck != nil {
 					l.dragValid = l.DragCheck()

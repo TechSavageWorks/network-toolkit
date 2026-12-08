@@ -118,13 +118,14 @@ type Overlay struct {
 
 // UI is one window's interface: a root widget plus overlays.
 type UI struct {
-	Ctx        Ctx
-	Root       Widget
-	overlays   []*Overlay
-	size       Size
-	fileDrag   bool
-	fileDragAt Point
-	copyHint   copyDragHint
+	Ctx            Ctx
+	Root           Widget
+	overlays       []*Overlay
+	size           Size
+	fileDrag       bool
+	fileDragAt     Point
+	copyHint       copyDragHint
+	explorerNotice *explorerCopyNotice
 
 	focus      Widget
 	hover      Widget
@@ -211,6 +212,7 @@ func (u *UI) Paint(c Canvas) {
 	}
 	u.paintFileDrop(c, win)
 	u.paintCopyDragHint(c, win)
+	u.paintExplorerCopyNotice(c, win)
 	if u.tooltip != "" {
 		paintTooltip(x, c, u.tooltip, u.tooltipAt, win)
 	}

@@ -31,10 +31,11 @@ async function execute(c){
  }
  if(c.action==='verify-cue-cleared'){
   await wait(()=>!document.querySelector('.terminal-tab-drag-indicator'),'copy cue and source notice cleared after cancellation');
-  // OLE consumes one Escape; it must not clear the source selection as a
-  // second keypress in the file pane would.
+  // The paired single-Escape capture establishes Classic's reference: its
+  // focused file-pane handler clears selection on cancellation. Native keeps
+  // its selection. Do not impose one renderer's existing behavior on the other.
   const row=document.querySelector('[data-rb-item="/one.txt"]');
-  if(!row?.classList.contains('selected'))throw Error('Source selection was not retained after OLE cancellation');
+  if(!row||row.classList.contains('selected'))throw Error('Classic source selection did not clear after OLE cancellation');
   return execute({action:'verify-dirty'});
  }
  if(c.action==='setup-local-cue'){

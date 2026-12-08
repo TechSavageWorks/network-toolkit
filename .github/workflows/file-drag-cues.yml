@@ -1,0 +1,85 @@
+name: File drag cue gestures
+
+# Synthetic, hosted Windows input and exact fixture-window captures only.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/file-drag-cues.yml
+      - scripts/native-file-cue-capture.ps1
+      - scripts/native-editor-file-cue.ps1
+      - scripts/native-terminal-sftp123.ps1
+      - scripts/sftp-direct121-native-driver.js
+      - internal/nativeui/editor/file_cue_windows_test.go
+      - internal/nativeui/app/native_explorer_transfer_windows_test.go
+      - internal/nativeui/app/explorer_out.go
+      - internal/nativeui/app/transfer_list.go
+      - internal/nativeui/explorer_copy_notice.go
+      - cmd/network-toolkit/native_explorer_transfer_windows_test.go
+      - cmd/network-toolkit/sftp_direct121_windows_test.go
+      - cmd/network-toolkit/editor_file_cue_windows_test.go
+
+permissions:
+  contents: read
+
+concurrency:
+  group: file-cues-${{ github.event_name }}-${{ (github.ref == 'refs/heads/main' && github.run_id) || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  file-drag-cues:
+    # Actual held-pointer/OLE observations need an interactive hosted desktop.
+    # Probe a second hosted desktop: windows-latest reports a hidden/null OS
+    # cursor. Keep the same strict pixel and cancellation gates on this image.
+    runs-on: windows-2022
+    timeout-minutes: 15
+    env:
+      NETWORK_TOOLKIT_UI_SCALE: '1'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Check source notice lifetime and build the Native fixture
+        shell: pwsh
+        run: |
+          go test -mod=vendor ./internal/nativeui/app -run '^TestFileRowSourceNoticeSurvivesOLEAndClears$' -count=1 -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go test -mod=vendor -tags toolkit_native_drag_trace122 -c -o "$env:RUNNER_TEMP/native-cue.test.exe" ./internal/nativeui/app
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Observe Native held copy and no-drop feedback then cancel without writes
+        env:
+          NTK_NATIVE_TRANSFER_TEST_EXE: ${{ runner.temp }}/native-cue.test.exe
+          TOOLKIT_NATIVE_TEST_OUTPUT: ${{ runner.temp }}/file-drag-cues
+        run: go test -mod=vendor ./cmd/network-toolkit -run '^TestNativeSFTPDragCueCancellationWindows$' -count=1 -timeout=3m -v
+      - name: Hold move cancel and release rows in the actual Native Editor Files window
+        if: success() || failure()
+        env:
+          NTK_EDITOR_FILE_CUE_WINDOWS: '1'
+          TOOLKIT_NATIVE_TEST_OUTPUT: ${{ runner.temp }}/file-drag-cues
+        run: go test -mod=vendor ./internal/nativeui/editor -run '^TestEditorFilesHeldCueWindows$' -count=1 -timeout=5m -v
+      - name: Observe Classic outbound held copy and no-drop feedback then cancel
+        if: success() || failure()
+        env:
+          NETWORK_TOOLKIT_NATIVE_SFTP121_TEST: '1'
+          NETWORK_TOOLKIT_FILE_CUE_TEST: '1'
+          TOOLKIT_NATIVE_TEST_OUTPUT: ${{ runner.temp }}/file-drag-cues/classic-outbound
+        run: go test -mod=vendor ./cmd/network-toolkit -run '^TestNativeSFTPDirect121InstalledWebView2$' -count=1 -timeout=8m -v
+      - name: Hold move cancel and release rows in the actual Classic Editor Files window
+        if: success() || failure()
+        env:
+          NETWORK_TOOLKIT_NATIVE_SFTP121_TEST: '1'
+          NETWORK_TOOLKIT_FILE_CUE_TEST: '1'
+          NETWORK_TOOLKIT_FILE_CUE_EDITOR_ONLY: '1'
+          TOOLKIT_NATIVE_TEST_OUTPUT: ${{ runner.temp }}/file-drag-cues/classic-editor
+        run: go test -mod=vendor ./cmd/network-toolkit -run '^TestNativeSFTPDirect121InstalledWebView2$' -count=1 -timeout=5m -v
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: file-drag-cues
+          path: ${{ runner.temp }}/file-drag-cues
+          if-no-files-found: error
+          retention-days: 14

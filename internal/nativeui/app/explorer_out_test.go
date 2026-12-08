@@ -1,11 +1,62 @@
 package app
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
 	ui "networktoolkit/internal/nativeui"
 )
+
+func TestFileRowSourceNoticeSurvivesOLEAndClears(t *testing.T) {
+	for _, result := range []string{"copied", "cancelled", "unavailable", "error"} {
+		t.Run(result, func(t *testing.T) {
+			h := newTransferHarness(t, ui.Dark)
+			h.page.setMode("client")
+			c := h.page.views["ssh"].c
+			h.settle("local files", func() bool { return c.local.loaded })
+			l := c.local.lists[0]
+			at := ui.Point{X: l.Bounds.X + 40, Y: l.Bounds.Y + fileHeadH + 1.5*fileRowH}
+			visible := func() bool {
+				cv := &textCanvas{}
+				h.ui.Paint(cv)
+				return strings.Contains(strings.Join(cv.texts, " "), "Copying to Windows Explorer")
+			}
+			ran := false
+			h.shell.SetExplorerDrag(func() (string, error) {
+				ran = true
+				if !visible() || len(h.ui.Overlays()) != 0 {
+					t.Fatal("handoff needs a painted, noninteractive source notice")
+				}
+				// OLE owns capture now; ending the widget pointer cannot erase
+				// the independently owned source notice while the host is busy.
+				h.ui.CancelCopyDragHint()
+				h.ui.Dispatch(&ui.Event{Kind: ui.MouseUp, Button: ui.ButtonLeft, Pos: at})
+				if !visible() || h.ui.Ctx.PointerTarget(at) != l || len(c.local.chosen()) != 1 {
+					t.Fatal("OLE capture transition hid the source notice or changed selection/hit testing")
+				}
+				if result == "error" {
+					return "", errors.New("fixture failure")
+				}
+				if result == "unavailable" {
+					return "", nil
+				}
+				return result, nil
+			})
+			h.ui.Dispatch(&ui.Event{Kind: ui.MouseDown, Button: ui.ButtonLeft, Pos: at})
+			h.ui.Dispatch(&ui.Event{Kind: ui.MouseMove, Pos: ui.Point{X: h.shell.Bounds.Right() + 20, Y: at.Y}})
+			h.settle("OLE outcome", func() bool { return ran })
+			if visible() {
+				t.Fatal("source notice survived terminal outcome")
+			}
+			for _, p := range h.posts() {
+				if p["action"] == "upload" || p["action"] == "download" || p["action"] == "copy" {
+					t.Fatal("presentation started a destination write")
+				}
+			}
+		})
+	}
+}
 
 // Dragging a pane's selection out of the window hands a "direct" job to
 // Windows' copy drag; a drag that stays inside cancels it.

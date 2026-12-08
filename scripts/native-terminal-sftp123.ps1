@@ -51,7 +51,13 @@ public static class SFTPDirectInput {
  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h,IntPtr after,int x,int y,int w,int z,uint flags);
  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h,int show);
  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
- [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y);
+ // SetCursorPos alone is not mouse input: on a desktop with no mouse device
+ // Windows keeps the cursor suppressed (GetCursorInfo flags=2), so the OLE
+ // Copy/no-drop cursor is never drawn. Follow it with the same absolute move as
+ // real mouse input (MOUSEEVENTF_MOVE|ABSOLUTE), which a hand on a mouse sends.
+ [DllImport("user32.dll",EntryPoint="SetCursorPos")] static extern bool NativeSetCursorPos(int x,int y);
+ [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
+ public static bool SetCursorPos(int x,int y){bool ok=NativeSetCursorPos(x,y);int w=System.Math.Max(2,GetSystemMetrics(0)),h=System.Math.Max(2,GetSystemMetrics(1));mouse_event(0x8001,(uint)((long)x*65535/(w-1)),(uint)((long)y*65535/(h-1)),0,UIntPtr.Zero);return ok;}
  [DllImport("user32.dll")] public static extern void mouse_event(uint flags,uint dx,uint dy,uint data,UIntPtr extra);
  [DllImport("user32.dll")] public static extern void keybd_event(byte key,byte scan,uint flags,UIntPtr extra);
  [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT p);
