@@ -56,9 +56,9 @@ try {
 $cursor=New-Object FileCueCapture+CURSORINFO
 $cursor.cbSize=[Runtime.InteropServices.Marshal]::SizeOf($cursor)
 if(![FileCueCapture]::GetCursorInfo([ref]$cursor)){throw 'Cannot observe Windows cursor'}
-@{held=$down;windowClass=$WindowClass;capture='visible exact fixture client crop';clip=@($clip.X,$clip.Y,$clip.Width,$clip.Height);cursor=@($cursor.point.X,$cursor.point.Y);cursorVisible=($cursor.flags -band 1) -ne 0;cursorHandle=$cursor.cursor.ToInt64()}|ConvertTo-Json -Compress
+@{held=$down;windowClass=$WindowClass;capture='visible exact fixture client crop';clip=@($clip.X,$clip.Y,$clip.Width,$clip.Height);cursor=@($cursor.point.X,$cursor.point.Y);cursorFlags=$cursor.flags;cursorSuppressed=($cursor.flags -band 2) -ne 0;cursorVisible=($cursor.flags -band 1) -ne 0;cursorHandle=$cursor.cursor.ToInt64()}|ConvertTo-Json -Compress
 if($cursor.cursor -eq [IntPtr]::Zero -or ($cursor.flags -band 1) -eq 0){
- if($OutputFile -match 'held-ole-'){throw 'Windows OLE cursor was not visible'}
+ if($OutputFile -match 'held-ole-'){throw ('Windows OLE cursor was not visible (flags={0}; handle={1})' -f $cursor.flags,$cursor.cursor.ToInt64())}
  exit
 }
 $icon=[FileCueCapture]::CopyIcon($cursor.cursor)
