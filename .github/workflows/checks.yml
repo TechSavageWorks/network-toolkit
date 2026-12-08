@@ -172,7 +172,7 @@ jobs:
           retention-days: 14
   windows-browser-window:
     # Quick gate: start both interfaces in the actual app, including the
-    # Classic default. Windows without the WebView2 Runtime (Windows
+    # Native default. Windows without the WebView2 Runtime (Windows
     # Server) opens the interface in an Edge or Chrome app window, checked
     # with a stand-in browser.
     runs-on: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.repository == 'TechSavage1989/network-toolkit' || github.repository == 'TechSavageWorks/network-toolkit') && contains(fromJSON(vars.NTK_SERVER2025_JOBS || '[]'), 'windows-browser-window') && fromJSON('["self-hosted","windows","server2025"]') || 'windows-latest' }}
@@ -190,7 +190,7 @@ jobs:
           GOTOOLCHAIN: local
           NETWORK_TOOLKIT_BROWSER_WINDOW_TEST: '1'
         run: go test -mod=vendor ./cmd/network-toolkit -run '^TestWindowsBrowserWindow$' -count=1 -timeout=8m -v
-      - name: Start Classic by default and verify Native selections
+      - name: Start Native by default and verify saved choices
         env:
           GOTOOLCHAIN: local
           NETWORK_TOOLKIT_NATIVE_MAIN_TEST: '1'

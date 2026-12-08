@@ -24,10 +24,10 @@ func TestWindowsBrowserWindow(t *testing.T) {
 	if os.Getenv("NETWORK_TOOLKIT_BROWSER_WINDOW_TEST") != "1" {
 		t.Skip("set NETWORK_TOOLKIT_BROWSER_WINDOW_TEST=1 to run the app with a stand-in browser")
 	}
-	testWindowsBrowserWindow(t, "browser")
+	testWindowsBrowserWindow(t, "browser", "")
 }
 
-func testWindowsBrowserWindow(t *testing.T, override string) {
+func testWindowsBrowserWindow(t *testing.T, override, savedMode string) {
 	t.Helper()
 	work := t.TempDir()
 	app, standin := filepath.Join(work, "Network_Toolkit.exe"), filepath.Join(work, "browser", "msedge.exe")
@@ -37,7 +37,16 @@ func testWindowsBrowserWindow(t *testing.T, override string) {
 			t.Fatalf("build %s: %v\n%s", build[1], err, out)
 		}
 	}
-	cmd := exec.Command(app, "--data-dir", filepath.Join(work, "data"))
+	dataDir := filepath.Join(work, "data")
+	if savedMode != "" {
+		if err := os.MkdirAll(dataDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dataDir, "Network_Toolkit.settings.json"), []byte(`{"interfaceMode":"`+savedMode+`"}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.Command(app, "--data-dir", dataDir)
 	cmd.Env = append(os.Environ(), "NETWORK_TOOLKIT_WINDOW="+override, "NETWORK_TOOLKIT_BROWSER="+standin)
 	// The app's output goes to a file, never a pipe: a pipe kept open by a
 	// process the app started would hold cmd.Wait, and with it the cleanup,
