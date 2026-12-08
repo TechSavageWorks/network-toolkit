@@ -1,0 +1,7 @@
+Network Toolkit 1.21.159
+
+What's New
+- When you drag files from the Native app to Explorer, the copy notice in the app stays visible until Windows finishes the copy, and it clears when you cancel.
+
+Additional details
+- This full release is available on the Stable update channel.

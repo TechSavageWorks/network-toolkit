@@ -4,7 +4,10 @@ Stable [1.21.157](https://github.com/TechSavageWorks/network-toolkit/releases/ta
 
 The release signing job ran on GitHub-hosted windows-latest. After public verification, the temporary NTK_SERVER2025_JOBS=[] routing was restored and re-read as its original ["sign-package"]. No owner devices, networks or original files were used for app tests. James has standing authorization for the sole Codex writer to continue through checks, merge and release; routine approval questions are unnecessary.
 
-## Remaining outbound source notice
+## Outbound source notice (Stable 1.21.159)
+
+The strict cursor gate failed only because the drag fixture moved the pointer with SetCursorPos, which is not mouse input, so a hosted desktop without a mouse kept the cursor suppressed (GetCursorInfo flags=2). `scripts/native-terminal-sftp123.ps1` now follows each SetCursorPos with an absolute MOUSEEVENTF_MOVE; the gate itself is unchanged and passed in hosted run 48016241325 (`e2c3ad0`). The notes below are the earlier history.
+
 
 Draft #373 keeps a separate paint-only source notice alive through OLE handoff and clears it on every outcome. Windows retains the target-owned Copy/no-drop cursor and destination authority. The source notice is not in 1.21.157. Exact windows-latest run 47943382518 (`4c8d5ea3`) and windows-2022 run 47944911011 (`df09d5a5`) reach verified cancellation in both renderers, with zero Native materializations, empty destination and unchanged source. Both still fail the strict pixel gate because GetCursorInfo reports a hidden/null Windows cursor. Source-notice images were inspected while held and after cancellation; actual Windows Copy/no-drop cursor pixels remain unverified.
 

@@ -1,3 +1,7 @@
+## 1.21.159 - Outbound copy notice
+
+- Native: the in-app copy notice stays visible through the Windows drag to Explorer and clears on copy, cancel, unavailable or error. Windows keeps its own Copy/no-drop cursor.
+
 ## 1.21.158 - Native startup default
 
 - Windows starts in Native when no valid interface choice is saved.
