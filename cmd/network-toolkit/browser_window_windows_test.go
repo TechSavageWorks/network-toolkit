@@ -29,7 +29,7 @@ func TestWindowsBrowserWindow(t *testing.T) {
 
 func testWindowsBrowserWindow(t *testing.T, override, savedMode string) {
 	t.Helper()
-	work := t.TempDir()
+	work := webViewTempDir(t)
 	app, standin := filepath.Join(work, "Network_Toolkit.exe"), filepath.Join(work, "browser", "msedge.exe")
 	for _, build := range [][2]string{{app, "."}, {standin, "./testdata/browser-window-standin"}} {
 		out, err := exec.Command("go", "build", "-mod=vendor", "-o", build[0], build[1]).CombinedOutput()

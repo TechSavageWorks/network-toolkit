@@ -114,7 +114,7 @@ func startWindowsInterface(t *testing.T, want, override, savedMode string, nativ
 	if os.Getenv("NETWORK_TOOLKIT_NATIVE_MAIN_TEST") != "1" {
 		t.Skip("set NETWORK_TOOLKIT_NATIVE_MAIN_TEST=1 to start the Windows app")
 	}
-	work := t.TempDir()
+	work := webViewTempDir(t)
 	app := filepath.Join(work, "Network_Toolkit.exe")
 	if out, err := exec.Command("go", "build", "-mod=vendor", "-o", app, ".").CombinedOutput(); err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
@@ -272,6 +272,35 @@ func startWindowsInterface(t *testing.T, want, override, savedMode string, nativ
 	}
 	t.Logf("%s started as %q; saved preference %q left intact", want, wantClass, savedMode)
 	return nativeWindowRun{hwnd: hwnd, pid: cmd.Process.Pid, exited: exited, log: appLog}
+}
+
+// webViewTempDir is t.TempDir for a run that starts WebView2. The app's
+// msedgewebview2.exe processes are not its children and can keep the profile
+// files in the data folder open for a few seconds after the app ended, so
+// t.TempDir's one RemoveAll fails ("being used by another process", "Access
+// is denied") although the app behaved. Removal is retried for 30 s, then
+// only logged: a leftover temporary folder is not a launch failure.
+func webViewTempDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "ntk-window-test-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		deadline := time.Now().Add(30 * time.Second)
+		for {
+			err := os.RemoveAll(dir)
+			if err == nil {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Logf("temporary folder left behind (WebView2 still holds it): %v", err)
+				return
+			}
+			time.Sleep(500 * time.Millisecond)
+		}
+	})
+	return dir
 }
 
 // Report only the isolated app's windows. If desktop.Run aborts before the

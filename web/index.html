@@ -1977,7 +1977,10 @@ function sizeTerminalStage(){const stage=$('#terminalStage');if(state.activePage
 // without resizing the outer stage. The observer follows the same node on moves.
 function cancelTerminalFit(entry){clearTimeout(entry.fitTimer);entry.fitTimer=null;entry.fitDueAt=null;}
 function cancelTerminalResizeTimer(entry){clearTimeout(entry.resizeTimer);entry.resizeTimer=null;entry.resizeDueAt=null;}
-function observeTerminalGeometry(entry){if(typeof ResizeObserver!=='function'||!entry.element)return;const observer=new ResizeObserver(()=>scheduleTerminalFit());observer.observe(entry.element);entry.disposables.push({dispose:()=>observer.disconnect()});}
+// xterm can change its cell size after a resize (font measure on the next
+// frame) while the pane keeps its size, so a ResizeObserver alone can leave a
+// pane one column short of its fit. Refit when the renderer's cell size changes.
+function observeTerminalGeometry(entry){const renderer=entry.xterm?._core?._renderService;if(typeof renderer?.onDimensionsChange==='function')entry.disposables.push(renderer.onDimensionsChange(()=>scheduleTerminalFit()));if(typeof ResizeObserver!=='function'||!entry.element)return;const observer=new ResizeObserver(()=>scheduleTerminalFit());observer.observe(entry.element);entry.disposables.push({dispose:()=>observer.disconnect()});}
 // Coalesce events to a bounded frame-sized deadline, not a trailing debounce.
 // Continuous splitter/window movement must keep reflowing the visible grids.
 // During fast splitter motion, repeated ResizeObserver callbacks must not
