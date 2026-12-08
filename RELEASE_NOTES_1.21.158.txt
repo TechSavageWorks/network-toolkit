@@ -3,7 +3,7 @@ Network Toolkit 1.21.158
 What's New
 - Toolkit on Windows opens in Native when there is no saved interface choice.
 - Saved interface choices still apply, and you can switch between Native and Classic in Settings.
-- In Classic, terminal panes fill their full width again after you resize the window, and Ctrl+Shift+P no longer sends Ctrl+P to the device.
+- In Classic, terminal panes fill their full width again after you resize the window.
 
 Additional details
 - This full release is available on the Stable update channel.

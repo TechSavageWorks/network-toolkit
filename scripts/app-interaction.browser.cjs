@@ -219,7 +219,9 @@ async function checkTerminal(mode){
   assert.equal(await page.locator('#uxCommandOverlay').count(),0);
   assert(await page.evaluate(()=>currentTerminal()?.xterm?.textarea===document.activeElement));
   await page.waitForFunction(()=>!currentTerminal().inputChunks?.length);
-  assert.equal(shortcutInput.join(''),'\x1bOP','The palette chord must not send Ctrl+P');
+  // A focused terminal sends Ctrl+Shift+P to the device as Ctrl-P (owner
+  // decision 2026-12-07, 80896e6; Native matches): only the palette stays shut.
+  assert.equal(shortcutInput.join(''),'\x1bOP\x10','A focused terminal sends Ctrl+Shift+P as Ctrl-P');
   const controlP=page.waitForRequest(r=>r.method()==='POST' && r.url().endsWith('/api/terminals/interaction-fixture/input'));
   await page.keyboard.press('Control+p');
   assert.equal(Buffer.from((await controlP).postDataJSON().data,'base64').toString('latin1'),'\x10');
