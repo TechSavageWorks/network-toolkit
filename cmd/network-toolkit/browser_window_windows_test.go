@@ -134,8 +134,9 @@ func testWindowsBrowserWindow(t *testing.T, override, savedMode string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, present := settings.members["interfaceMode"]; present {
-		t.Fatal("the browser launch wrote an interface preference")
+	value, present := settings.state("interfaceMode")["interfaceMode"]
+	if present != (savedMode != "") || (present && value != savedMode) {
+		t.Fatalf("the browser launch changed the interface preference to %v (present=%v); want %q", value, present, savedMode)
 	}
 	t.Logf("real Toolkit startup opened a Classic browser window (launch override %q); settings left intact", override)
 	// Closing the window: the stand-in exits and stops polling; the app stops.
