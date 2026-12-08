@@ -1,3 +1,7 @@
+## 1.21.158 - Native startup default
+
+- Windows starts in Native when no valid interface choice is saved.
+
 ## 1.21.157 - Cleanup recovery and clearer everyday controls
 
 - Recover preserved update files with Show file in folder, Retry cleanup and limited automatic retries while keeping the current app and rollback copy.
