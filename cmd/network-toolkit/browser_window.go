@@ -114,12 +114,9 @@ func browserUIZoom() float64 { return float64(appBrowserZoom.Load()) / 1000 }
 
 // nativeInterfaceChosen decides, once at start, whether the Windows main
 // window opens Native: a launch override wins, then a valid saved choice.
-// Toolkit defaults to Classic; standalone apps retain their Native default.
+// Native is the fallback for Toolkit and the standalone apps.
 func (a *application) nativeInterfaceChosen() bool {
-	return a.nativeInterfaceChosenWithDefault(false)
-}
 
-func (a *application) nativeInterfaceChosenWithDefault(defaultNative bool) bool {
 	switch windowModeChoice() {
 	case "native":
 		return true
@@ -128,11 +125,11 @@ func (a *application) nativeInterfaceChosenWithDefault(defaultNative bool) bool 
 	}
 	settings, err := readRootSettings(a.sharedSettingsPath())
 	if err != nil || settings == nil || settings.members == nil {
-		return defaultNative
+		return true
 	}
 	var mode string
 	if json.Unmarshal(settings.members["interfaceMode"], &mode) != nil || !validInterfaceMode(mode) {
-		return defaultNative
+		return true
 	}
 	return mode == "native"
 }

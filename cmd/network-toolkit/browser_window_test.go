@@ -148,14 +148,14 @@ func TestSavedUIScaleReadsTheSharedSetting(t *testing.T) {
 	}
 }
 
-func TestClassicInterfaceIsTheToolkitDefault(t *testing.T) {
+func TestNativeInterfaceIsTheToolkitDefault(t *testing.T) {
 	dir := t.TempDir()
 	a := &application{dataPath: filepath.Join(dir, "Network_Toolkit.json")}
 	t.Setenv("NETWORK_TOOLKIT_WINDOW", "")
-	if a.nativeInterfaceChosen() || !a.nativeInterfaceChosenWithDefault(true) {
-		t.Fatal("missing file: want Classic for Toolkit and Native for standalone")
+	if !a.nativeInterfaceChosen() {
+		t.Fatal("missing file: want Native")
 	}
-	for raw, want := range map[string]bool{`{"interfaceMode":"classic"}`: false, `{"interfaceMode":"native"}`: true, `{"interfaceMode":"future"}`: false, `{"interfaceMode":1}`: false, `{"theme":"dark"}`: false, `not json`: false} {
+	for raw, want := range map[string]bool{`{"interfaceMode":"classic"}`: false, `{"interfaceMode":"native"}`: true, `{"interfaceMode":"future"}`: true, `{"interfaceMode":1}`: true, `{"theme":"dark"}`: true, `not json`: true} {
 		if err := os.WriteFile(a.dataPath, []byte(raw), 0o600); err != nil {
 			t.Fatal(err)
 		}

@@ -18,9 +18,9 @@ In-app cue integration run 47941222082 passed paired actual local/dark and remot
 
 Show file in folder, Retry cleanup and four quiet automatic retry opportunities are shipped. Exact reveal, real lock/late-metadata recovery, changed/unknown refusal and current/rollback preservation passed in source run 47942498964 and merged run 47945594560. Classic and Native controls were inspected in dark/light. A bounded fixed-member receipt preserves proof after partial cleanup, and manual retries serialize with updater/companion operations without resetting the automatic budget. The original screenshot does not prove lock versus permissions. Hosted retention fixtures use a plain temporary directory; do not weaken junction/reparse-point checks. See [cleanup evidence](releases/UPDATE_CLEANUP_RECOVERY_HANDOFF.md) and [cue audit](releases/NATIVE_IN_APP_FILE_CUE_AUDIT.md).
 
-## Classic is the temporary Toolkit startup default
+## Native is the Toolkit startup default
 
-Owner direction for Stable 1.21.156 and later builds until changed: start the main Windows Toolkit window in Classic when no valid interface choice is saved. Keep both renderers, the existing mode switch, and restart safeguards. Explicit overrides and saved choices keep their precedence. Standalone Terminal/Text Editor retain their Native fallback. Do not persist the default or an override as a user choice; the guarded restart path records deliberate switches.
+Owner direction, 2026-12-07: start the main Windows Toolkit window in Native when no valid interface choice is saved. Keep both renderers, the existing mode switch, and restart safeguards. Explicit overrides and saved choices keep their precedence. Standalone Terminal/Text Editor retain their Native fallback. Do not persist the default or an override as a user choice; the guarded restart path records deliberate switches.
 
 ## Native file drop surfaces and Explorer hover
 
