@@ -275,7 +275,7 @@ Started from the portable package, Network Toolkit can do the same as Setup from
 ## Requirements
 
 - Windows 10 or Windows Server 2016 or later, x64, for setup and the portable application. Older Windows (Server 2012 and 2012 R2) cannot run it.
-- Windows shows the app in its own window with the Microsoft Edge WebView2 Runtime, which Windows 11 and current Windows 10 include. Windows Server does not, even with Edge installed: there the app opens in a Microsoft Edge or Google Chrome app window instead, without pop-out Terminal and Text Editor windows or dragging files out to Explorer. Setup installs the runtime when it is missing, and a portable copy offers a one-click install (see [Troubleshooting](#troubleshooting)).
+- On Windows the app draws its own window directly with Windows. It needs neither the WebView2 Runtime nor a browser, so it opens the same way on Windows Server.
 - Linux beta: a 64-bit x86 or Arm Linux desktop (Ubuntu, Debian, Mint, Fedora, Arch and similar). Google Chrome, Chromium, Microsoft Edge, Brave or Vivaldi gives the app its own window; otherwise it opens in your default browser.
 - Network access and permissions appropriate to the tools being used.
 - Windows administrative approval for protected system changes, when requested.
@@ -327,8 +327,6 @@ If update cleanup is pending, **Show file in folder** selects the preserved file
 
 Use **Check for updates** to check manually; automatic checks run while enabled. Beta updates are available only after opting in to the beta channel. Downloading and installing an update requires explicit approval, and packages are verified against `SHA256SUMS` before installation. Your saved profiles, settings and credential vault are kept. An update does not run Setup: if an older Setup offered the Text Editor for only some file types, **App settings → Updates** offers to run this version's Setup once ([details](docs/guide/settings-and-updates.md#updates)).
 
-On Windows, Toolkit opens in Native until you choose an interface. Choose **App settings → General → Interface** to switch between Native and Classic. Toolkit restarts in the mode you confirm and keeps your choice.
-
 Open **App settings** to search General, Appearance, Terminal, Editor, Graphs, Transfers, Network, Updates and Confirmations. Settings search includes available choices, such as 24-hour time. Command search opens the Hosts file editor or a specific file transfer protocol. On small or low-resolution displays the window scales down automatically; choose your own **Interface size** (50% to 125%) under **App settings → General**. Diagnostic results stay in the current session until you export them. See the [change history](CHANGELOG.md) for what each release changed.
 
 | What | Where |
@@ -341,7 +339,6 @@ Preferences, saved targets and connection profiles are shared by Network Toolkit
 
 ## Troubleshooting
 
-- **The app opens in Edge or Chrome instead of its own window (Windows Server):** the WebView2 Runtime is missing. Setup installs it; a portable copy shows **Open in its own window**, which installs it with one click (no administrator approval) from Microsoft's small installer that the program carries. Only where a network also blocks Microsoft's update servers, copy Microsoft's [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) Evergreen Standalone Installer (x64) next to `Network_Toolkit.exe` or into Downloads and click it again.
 - **It won't start on Windows Server 2012 or 2012 R2:** those versions can't run it; use Windows 10 or Windows Server 2016 or later.
 - **The Text Editor is offered for only some file types after an update:** open **App settings → Updates** and run this version's Setup once when offered.
 - **Packet capture questions:** see [packet troubleshooting](docs/PACKET_TROUBLESHOOTING.txt) and [packet capture privileges](docs/PACKET_CAPTURE_PRIVILEGES.md).

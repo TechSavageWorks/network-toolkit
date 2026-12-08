@@ -48,7 +48,7 @@ func NewViewShell(e *engine.Client, version string, v ViewInfo) *Shell {
 		w = build(s)
 	}
 	if w == nil {
-		w = nativeui.Notice("info", "This window is not in the native interface yet. Set NETWORK_TOOLKIT_WINDOW to webview2 to use it meanwhile.", nativeui.ToneAccent)
+		w = nativeui.Notice("info", "This window is not available.", nativeui.ToneAccent)
 	}
 	s.built[v.Kind] = w
 	s.slot.Children = []nativeui.Widget{w}
@@ -82,7 +82,7 @@ func NewStandaloneShell(e *engine.Client, version, kind string) *Shell {
 		w = p.Build(s)
 	}
 	if w == nil {
-		w = nativeui.Notice("info", "This app is not in the native interface yet. Choose the Classic interface to use it meanwhile.", nativeui.ToneAccent)
+		w = nativeui.Notice("info", "This app is not available.", nativeui.ToneAccent)
 	}
 	s.built[kind] = w
 	s.slot.Children = []nativeui.Widget{w}

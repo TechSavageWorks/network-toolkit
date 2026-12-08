@@ -125,10 +125,6 @@ type Shell struct {
 	OnQuit func()
 	// OnWindowFocus runs when the native host regains keyboard focus.
 	OnWindowFocus func()
-	// OnInterfaceRestart closes the main window after its restart preflight.
-	OnInterfaceRestart func(mode string, closeActivities bool)
-	// OnInterfaceSwitch opens the existing restart confirmation from the footer.
-	OnInterfaceSwitch func()
 	// InstallBlockers name work that must be closed before an update installs
 	// (the Text Editor adds unsaved documents and pending moves); "" means none.
 	InstallBlockers []func() string
@@ -309,7 +305,7 @@ func (s *Shell) showWorkspacePage(id string) {
 			w = p.Build(s)
 		}
 		if w == nil {
-			w = nativeui.Notice("info", "This page is not in the native window yet. Set NETWORK_TOOLKIT_WINDOW to webview2 to use it meanwhile.", nativeui.ToneAccent)
+			w = nativeui.Notice("info", "This page is not available.", nativeui.ToneAccent)
 		}
 		s.built[id] = w
 		if p.Actions != nil {

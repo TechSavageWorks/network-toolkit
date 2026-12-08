@@ -76,7 +76,6 @@ type application struct {
 	host                         string
 	extraHost                    string
 	primaryShutdownMu            sync.Mutex
-	interfaceRestarting          atomic.Bool
 	uiHost                       string
 	dataPath                     string
 	stateMu                      sync.Mutex
@@ -135,8 +134,7 @@ type application struct {
 	dragTickets                  map[string]remoteDragTicket
 	httpGate                     sync.RWMutex
 	updater                      appUpdater
-	fullInstall                  fullInstallState    // "Install the full version" (full_install.go)
-	webViewRuntime               webViewRuntimeState // Own window on Windows Server (webview_runtime_install.go)
+	fullInstall                  fullInstallState // "Install the full version" (full_install.go)
 	updateHealthDir              string
 	updateFinalizing             atomic.Bool
 	// updateCommitPending: started by the update helper (--update-health),
@@ -458,16 +456,7 @@ func main() {
 	if editorLaunch != nil {
 		a.editorLaunchInbox.add(*editorLaunch)
 	}
-	// Windows without the WebView2 Runtime (Windows Server) shows the interface
-	// in an Edge or Chrome window, as the Linux edition does (browser_window.go).
-	// Native is the startup fallback when there is no saved choice or override.
-	nativeMain := runtime.GOOS == "windows" && !*noBrowser && a.nativeInterfaceChosen()
-	if nativeMain {
-		// Detached Terminal and Text Editor windows inherit the choice.
-		_ = os.Setenv("NETWORK_TOOLKIT_WINDOW", "native")
-	}
-	browserWindow := runtime.GOOS == "windows" && !*noBrowser && !nativeMain && decideBrowserWindow()
-	if runtime.GOOS == "windows" && !browserWindow || *noBrowser {
+	if runtime.GOOS == "windows" || *noBrowser {
 		// The engine keeps each detached window's process identifier while it
 		// runs, to let that window come to the front (window_raise.go).
 		if !editorStandalone {
@@ -499,20 +488,15 @@ func main() {
 	// After an update: the Updates page shows from its first status read that
 	// the separate programs will be added (updater_companions_auto.go).
 	a.markCompanionsPending()
-	if runtime.GOOS == "windows" && !*noBrowser && !browserWindow {
-		a.uiHost = "webview2"
+	if runtime.GOOS == "windows" && !*noBrowser {
+		a.uiHost = "native"
 	}
-	if (runtime.GOOS == "linux" || browserWindow) && !*noBrowser {
+	if runtime.GOOS == "linux" && !*noBrowser {
 		// Browser window: the page is opened through a one-time launch link and
 		// only that window receives the session token (browser_launch_gate.go).
 		nativeHostBootstrap = false
-		desktop.SetBrowserHosted(browserWindow)
 		a.launchGate = newBrowserLaunchGate()
 		setAppLaunchGate(a.launchGate)
-		appUIScaleChoice = a.savedUIScale
-	}
-	if webViewInstallSupported() && (a.windowMode == "main" || a.windowMode == "terminal" || a.windowMode == standaloneEditorMode) {
-		appWebViewInstall = a.installRuntimeForNativeWindow
 	}
 	var serverShutdownDone chan struct{}
 	defer func() {
@@ -707,10 +691,6 @@ func (a *application) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, http.StatusServiceUnavailable, "The application is restarting to install an update.")
 		return
 	}
-	if a.interfaceRestarting.Load() && r.Method != http.MethodGet && r.Method != http.MethodHead {
-		jsonError(w, http.StatusServiceUnavailable, "Network Toolkit is restarting in the selected interface.")
-		return
-	}
 	if a.updateFinalizing.Load() && r.Method != http.MethodGet && r.Method != http.MethodHead {
 		jsonError(w, http.StatusServiceUnavailable, "Finishing the update and reopening the current executable. Please wait.")
 		return
@@ -839,8 +819,6 @@ func (a *application) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		a.handlePeerHandover(w, r) // the main window's tabs to the standalone Text Editor
 	case strings.HasPrefix(r.URL.Path, "/api/updates/"):
 		a.handleUpdates(w, r)
-	case r.URL.Path == "/api/webview-runtime":
-		a.handleWebViewRuntime(w, r)
 	case r.URL.Path == "/api/admin-restart":
 		a.handleAdminRestart(w, r)
 	case r.URL.Path == "/api/activity":
@@ -858,7 +836,7 @@ func (a *application) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		a.stateMu.Lock()
 		writable, storageErr := a.storageWritable, a.storageError
 		a.stateMu.Unlock()
-		jsonResponse(w, 200, map[string]any{"name": appName, "version": model.Version, "os": runtime.GOOS, "arch": runtime.GOARCH, "uiHost": a.currentUIHost(), "uiZoom": browserUIZoom(), "windowMode": a.windowMode, "localShellAvailable": terminal.LocalShellAvailable(), "processElevated": processElevated(), "adminRestartAvailable": a.adminRestartAvailable(), "terminalWindowAvailable": a.windowMode == "terminal" || a.openTerminalWindow != nil, "terminalDetachAvailable": a.launchTerminalView != nil, "editorDiskAvailable": a.editorViews != nil, "editorWindowAvailable": a.launchEditorView != nil && a.editorViews != nil, "editorLaunchAvailable": a.editorLaunchAvailable, "editorLaunchReusable": a.editorLaunchReusable, "editorSessionAvailable": a.windowMode == "main" || a.windowMode == standaloneEditorMode, "peerReceive": a.peerReceiveAvailable(), "windowSend": a.windowSendAvailable(), "connectionLaunchAvailable": runtime.GOOS == "windows", "started": a.started.UTC().Format(time.RFC3339), "portable": true, "storagePath": a.dataPath, "storageWritable": writable, "storageError": storageErr, "capabilities": capabilities, "limits": map[string]int{"maxJobs": maxConcurrent, "maxHistory": maxRetained}, "system": a.getSystem(false)})
+		jsonResponse(w, 200, map[string]any{"name": appName, "version": model.Version, "os": runtime.GOOS, "arch": runtime.GOARCH, "uiHost": a.currentUIHost(), "windowMode": a.windowMode, "localShellAvailable": terminal.LocalShellAvailable(), "processElevated": processElevated(), "adminRestartAvailable": a.adminRestartAvailable(), "terminalWindowAvailable": a.windowMode == "terminal" || a.openTerminalWindow != nil, "terminalDetachAvailable": a.launchTerminalView != nil, "editorDiskAvailable": a.editorViews != nil, "editorWindowAvailable": a.launchEditorView != nil && a.editorViews != nil, "editorLaunchAvailable": a.editorLaunchAvailable, "editorLaunchReusable": a.editorLaunchReusable, "editorSessionAvailable": a.windowMode == "main" || a.windowMode == standaloneEditorMode, "peerReceive": a.peerReceiveAvailable(), "windowSend": a.windowSendAvailable(), "connectionLaunchAvailable": runtime.GOOS == "windows", "started": a.started.UTC().Format(time.RFC3339), "portable": true, "storagePath": a.dataPath, "storageWritable": writable, "storageError": storageErr, "capabilities": capabilities, "limits": map[string]int{"maxJobs": maxConcurrent, "maxHistory": maxRetained}, "system": a.getSystem(false)})
 	case r.URL.Path == "/api/terminal-views" || strings.HasPrefix(r.URL.Path, "/api/terminal-views/"):
 		a.handleTerminalViews(w, r)
 	case strings.HasPrefix(r.URL.Path, "/api/terminal-automation/"):
@@ -966,53 +944,8 @@ func (a *application) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		a.primaryShutdownMu.Lock()
 		defer a.primaryShutdownMu.Unlock()
-		if _, switching := r.URL.Query()["interface"]; switching && a.shutdownRequested.Load() {
-			jsonError(w, http.StatusConflict, "Network Toolkit is already closing.")
-			return
-		}
 		if a.editorViews != nil {
 			if err := a.editorViews.beginHomeClose(); err != nil {
-				jsonError(w, http.StatusConflict, err.Error())
-				return
-			}
-		}
-		if modes, switchMode := r.URL.Query()["interface"]; switchMode {
-			if len(modes) != 1 || !validInterfaceMode(modes[0]) {
-				if a.editorViews != nil {
-					_ = a.editorViews.cancelHomeClose()
-				}
-				jsonError(w, http.StatusBadRequest, "Choose Native or Classic.")
-				return
-			}
-			err := r.Context().Err()
-			var options struct {
-				CloseActivities bool `json:"closeActivities"`
-			}
-			if err == nil && r.Body != nil && r.ContentLength != 0 {
-				if parseErr := decodeBody(w, r, 4096, &options); parseErr != nil {
-					if a.editorViews != nil {
-						_ = a.editorViews.cancelHomeClose()
-					}
-					jsonError(w, http.StatusBadRequest, parseErr.Error())
-					return
-				}
-			}
-			if err == nil && options.CloseActivities {
-				err = a.checkInterfaceRestartHost()
-				if err == nil {
-					err = a.closeActivitiesForRestart(r.Context(), false)
-				}
-			}
-			if err == nil {
-				err = r.Context().Err()
-			}
-			if err == nil {
-				err = a.startInterfaceRestart(modes[0])
-			}
-			if err != nil {
-				if a.editorViews != nil {
-					_ = a.editorViews.cancelHomeClose()
-				}
 				jsonError(w, http.StatusConflict, err.Error())
 				return
 			}
@@ -1022,9 +955,6 @@ func (a *application) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				jsonError(w, http.StatusConflict, err.Error())
 				return
 			}
-		}
-		if switching {
-			a.interfaceRestarting.Store(true)
 		}
 		// Stop accepting window activations before acknowledging shutdown.
 		// The short response grace must not make a closing host look reusable.

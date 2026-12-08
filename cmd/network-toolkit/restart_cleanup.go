@@ -156,3 +156,31 @@ func (a *application) closeActivitiesForRestart(ctx context.Context, install boo
 		}
 	}
 }
+
+// interfaceRestartHasDetachedViews reports popped-out Terminal or Text Editor
+// windows (or their recovery), which a restart of the main window would leave.
+func (a *application) interfaceRestartHasDetachedViews() bool {
+	if a.views != nil && a.views.count() > 0 {
+		return true
+	}
+	if a.editorViews == nil {
+		return false
+	}
+	m := a.editorViews
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(m.recovery) > 0 {
+		return true
+	}
+	for _, view := range m.views {
+		if view.info.State != "closed" {
+			return true
+		}
+	}
+	for _, doc := range m.documents {
+		if doc.orphan || doc.owner != "" {
+			return true
+		}
+	}
+	return false
+}

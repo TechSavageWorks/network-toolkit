@@ -280,7 +280,7 @@ func (p *transferPage) buildServer(proto, mode string) ui.Widget {
 	if transferServerBuilder != nil {
 		return transferServerBuilder(p, proto, mode)
 	}
-	return ui.Notice("info", "The "+strings.ToUpper(proto)+" "+mode+" is not in the native window yet. Set NETWORK_TOOLKIT_WINDOW to webview2 to use it meanwhile.", ui.ToneAccent)
+	return ui.Notice("info", "The "+strings.ToUpper(proto)+" "+mode+" is not available.", ui.ToneAccent)
 }
 
 // resetLayout is resetLayout(): the default sidebar and activity sizes.

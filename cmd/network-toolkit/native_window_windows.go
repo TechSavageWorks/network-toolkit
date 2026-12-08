@@ -20,17 +20,13 @@ import (
 	"networktoolkit/internal/nativeui/win32"
 )
 
-// nativeWindowChosen reports NETWORK_TOOLKIT_WINDOW=native: the main window
-// or the standalone Text Editor opens the native interface (no WebView2, no
-// browser); the web interface stays the fallback.
+// nativeWindowChosen reports that the window opens the native interface: the
+// main window, the standalone Text Editor and the standalone Terminal. Classic
+// (the web interface in WebView2 or a browser) is gone on Windows (owner,
+// 2026-12-08); the Linux edition keeps the web interface.
 func nativeWindowChosen(title string) bool {
-	return windowModeChoice() == "native" && (title == appName || title == standaloneEditorTitle || title == appName+" Terminal")
+	return title == appName || title == standaloneEditorTitle || title == appName+" Terminal"
 }
-
-// nativeViewChosen reports that a detached Terminal or Text Editor window
-// opens natively (the owner engine runs the native interface, and its child
-// inherits NETWORK_TOOLKIT_WINDOW).
-func nativeViewChosen() bool { return windowModeChoice() == "native" }
 
 type nativeWindowSpec struct {
 	title         string
@@ -173,24 +169,6 @@ func runNativeShell(ctx context.Context, url, token string, stop context.CancelF
 				window.Close()
 			}
 		},
-	}
-	if shell.View() == nil && shell.App() == "" && shell.Standalone() == "" {
-		shell.OnInterfaceRestart = func(mode string, closeActivities bool) {
-			if !validInterfaceMode(mode) {
-				return
-			}
-			// The settings action has saved any restorable editor session and
-			// checked for unsaved work. The normal host close sequence now
-			// flushes preferences and lets the engine prepare the replacement.
-			primaryClose.requestWith(func(done func(error)) {
-				go func() {
-					restartCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-					defer cancel()
-					err := shell.Engine.Post(restartCtx, "/api/shutdown?interface="+mode, map[string]any{"closeActivities": closeActivities}, nil)
-					shell.Post(func() { done(err) })
-				}()
-			}, true)
-		}
 	}
 	// The window opens where it was last closed (as the WebView2 window
 	// does) and saves its place whenever the user moves, resizes, maximizes
