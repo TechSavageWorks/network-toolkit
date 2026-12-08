@@ -181,7 +181,7 @@ jobs:
   windows-browser-window:
     needs: hosted-overflow
     # Quick gate: start both interfaces in the actual app, including the
-    # Classic default. Windows without the WebView2 Runtime (Windows
+    # Native default. Windows without the WebView2 Runtime (Windows
     # Server) opens the interface in an Edge or Chrome app window, checked
     # with a stand-in browser.
     runs-on: ${{ fromJSON(needs.hosted-overflow.outputs.runners)['windows-browser-window'] }}
@@ -199,7 +199,7 @@ jobs:
           GOTOOLCHAIN: local
           NETWORK_TOOLKIT_BROWSER_WINDOW_TEST: '1'
         run: go test -mod=vendor ./cmd/network-toolkit -run '^TestWindowsBrowserWindow$' -count=1 -timeout=8m -v
-      - name: Start Classic by default and verify Native selections
+      - name: Start Native by default and verify saved choices
         env:
           GOTOOLCHAIN: local
           NETWORK_TOOLKIT_NATIVE_MAIN_TEST: '1'

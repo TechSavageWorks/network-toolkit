@@ -16,9 +16,9 @@ The owner approved Show file in folder, Retry cleanup and bounded automatic retr
 
 Draft #374: hosted run 47938076248 on `f0dafc95` passed real locked-swap recovery, late metadata-lock recovery across a fresh retention call, read-only cleanup, current/rollback byte preservation, existing retention tests and all 52 Classic updater tests. A durable receipt now keeps the exact remaining stage members recoverable after partial deletion; changed files, unknown members, links and out-of-installation paths remain preserved. Manual retries serialize with update/Setup/companion operations. The next checkpoint also checks real Explorer selection of a filename containing spaces and a comma and Native button-to-endpoint/result behavior. Check the draft's Resume here for exact current gates. Hosted fixtures must use a plain workspace temporary directory: the runner account's default TEMP traverses a junction and is correctly refused by retention.
 
-## Classic is the temporary Toolkit startup default
+## Native is the Toolkit startup default
 
-Owner direction for Stable 1.21.156 and later builds until changed: start the main Windows Toolkit window in Classic when no valid interface choice is saved. Keep both renderers, the existing mode switch, and restart safeguards. Explicit overrides and saved choices keep their precedence. Standalone Terminal/Text Editor retain their Native fallback. Do not persist the default or an override as a user choice; the guarded restart path records deliberate switches.
+Owner direction, 2026-12-07: start the main Windows Toolkit window in Native when no valid interface choice is saved. Keep both renderers, the existing mode switch, and restart safeguards. Explicit overrides and saved choices keep their precedence. Standalone Terminal/Text Editor retain their Native fallback. Do not persist the default or an override as a user choice; the guarded restart path records deliberate switches.
 
 ## Native file drop surfaces and Explorer hover
 
