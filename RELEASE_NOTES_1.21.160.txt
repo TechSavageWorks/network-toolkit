@@ -1,0 +1,8 @@
+Network Toolkit 1.21.160
+
+What's New
+- Network Toolkit on Windows now always opens in the Native interface. Classic mode and the interface switch are gone, and a copy that last used Classic opens Native with all its settings and data.
+
+Additional details
+- The app no longer needs or installs the Microsoft Edge WebView2 Runtime, and Setup no longer carries its installer.
+- This full release is available on the Stable update channel.
