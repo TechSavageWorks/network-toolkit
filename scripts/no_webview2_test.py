@@ -19,6 +19,12 @@ class NoWebView2Test(unittest.TestCase):
         self.assertNotIn('NTK_WEBVIEW2_BOOTSTRAPPER', build)
         self.assertFalse((ROOT / 'cmd/network-toolkit/webview_bootstrapper_embed_windows.go').exists())
 
+    def test_release_downloads_no_webview2_installer(self):
+        workflow = (ROOT / '.github/workflows/release.yml').read_text(encoding='utf-8')
+        self.assertNotIn('MicrosoftEdgeWebview2Setup', workflow)
+        self.assertNotIn('--webview2-bootstrapper', workflow)
+        self.assertNotIn('NTK_WEBVIEW2_BOOTSTRAPPER', workflow)
+
 
 if __name__ == '__main__':
     unittest.main()
