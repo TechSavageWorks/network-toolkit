@@ -1,0 +1,10 @@
+Network Toolkit 1.21.161
+
+What's New
+- The Reconnect button shows the R shortcut when the disconnected session can use it.
+- Choose a detected COM port by name or refresh the list in the Serial connection form. You can also enter a port manually.
+- Apostrophes in unquoted network configuration names no longer change the highlighting of the following lines.
+
+Additional details
+- Serial port discovery preserves saved and manually edited port names.
+- This full release is available on the Stable update channel.
