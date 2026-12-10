@@ -8,6 +8,7 @@ import (
 
 	ui "networktoolkit/internal/nativeui"
 	"networktoolkit/internal/nativeui/app"
+	transport "networktoolkit/internal/terminal"
 )
 
 // connectForm is #terminalConnectForm ("New terminal connection").
@@ -29,8 +30,9 @@ type connectForm struct {
 	password, passphrase *ui.TextField
 	privateKey           *ui.TextField
 	// The Saved credential field (SSH and Telnet).
-	credSel    *ui.Select
-	credStatus *ui.Label
+	portRequest int
+	credSel     *ui.Select
+	credStatus  *ui.Label
 }
 
 // openConnect is openTerminalConnect: start from the last connection's
@@ -179,6 +181,7 @@ func numField(v int) *ui.TextField {
 
 // renderFields is renderTerminalConnectFields.
 func (f *connectForm) renderFields() {
+	f.portRequest++
 	c := f.draft
 	var kids []ui.Widget
 	f.password, f.privateKey, f.passphrase = nil, nil, nil
@@ -222,7 +225,7 @@ func (f *connectForm) renderFields() {
 			toggle(c.RunAsAdministrator, "Run as administrator", "", func(v bool) { f.draft.RunAsAdministrator = v }), hint(admin))
 	case c.Type == "serial":
 		port := text(c.SerialPort, "COM3", func(v string) { f.draft.SerialPort = v })
-		kids = append(kids, field("Serial port", port, hint("Choose a reported port or enter its exact device name.")),
+		kids = append(kids, field("Serial port", port, f.serialPorts(port)),
 			grid(field("Baud rate", num(c.BaudRate, func(n int) { f.draft.BaudRate = n })),
 				field("Data bits", sel(strconv.Itoa(c.DataBits), [][2]string{{"5", "5"}, {"6", "6"}, {"7", "7"}, {"8", "8"}}, func(v string) { f.draft.DataBits, _ = strconv.Atoi(v) })),
 				field("Stop bits", sel(c.StopBits, [][2]string{{"1", "1"}, {"1.5", "1.5"}, {"2", "2"}}, func(v string) { f.draft.StopBits = v })),
@@ -232,7 +235,6 @@ func (f *connectForm) renderFields() {
 				field("Line width", sel(c.SerialWidth, [][2]string{{"80", "80 columns (most devices)"}, {"132", "132 columns"}, {"fit", "Fit window"}}, func(v string) { f.draft.SerialWidth = v })),
 			),
 			toggle(c.LocalEcho, "Local echo", "Show input locally when the connected serial device does not echo it.", func(v bool) { f.draft.LocalEcho = v }))
-		f.w.serialPorts(port)
 	default:
 		kids = append(kids, grid(field("Host or IP address", text(c.Host, "", func(v string) { f.draft.Host = v })),
 			field("Port", num(c.Port, func(n int) { f.draft.Port = n }))))
@@ -484,8 +486,67 @@ func (w *Workspace) prospectivePaneSize(i int, c Config, reconnecting *session) 
 	return w.paneSizeIn(w.stage.panes[i], rects[i])
 }
 
-// serialPorts fills nothing yet: the port list arrives with the combobox.
-func (w *Workspace) serialPorts(*ui.TextField) {}
+// The engine only enumerates ports. Selecting an option edits the connection draft.
+func (f *connectForm) serialPorts(port *ui.TextField) ui.Widget {
+	edited := false
+	picker := ui.NewSelect(nil, "", nil)
+	picker.Label = "Detected serial ports"
+	set := func(v string) { port.SetValue(v); f.draft.SerialPort = v }
+	picker.OnChange = func(v string) {
+		if v != "" {
+			edited = true
+			set(v)
+		}
+	}
+	port.OnChange = func(v string) { edited = true; f.draft.SerialPort = v; picker.Value = v }
+	status := hint("Enter a COM number or select a detected port.")
+	refresh := func() {
+		if f.w.api.E == nil {
+			return
+		}
+		f.portRequest++
+		request := f.portRequest
+		app.Go(f.w.shell, func() ([]transport.SerialPort, error) {
+			var out struct{ Ports []transport.SerialPort }
+			err := f.w.api.E.Get(context.Background(), "/api/terminals/serial-ports", &out)
+			return out.Ports, err
+		}, func(ports []transport.SerialPort, err error) {
+			if request != f.portRequest || f.w.cform != f || f.draft.Type != "serial" {
+				return
+			}
+			picker.Options = []ui.Option{{Text: "Choose a detected port"}}
+			status.Text = "Choose a detected port or enter a COM number."
+			if err != nil {
+				status.Text = "Port discovery failed. Refresh or enter a COM number."
+			} else if len(ports) == 0 {
+				status.Text = "No serial ports detected. Refresh or enter a COM number."
+			} else {
+				for _, p := range ports {
+					label := p.Name
+					if p.Description != "" && p.Description != p.Name {
+						label = p.Description + " (" + p.Name + ")"
+					}
+					picker.Options = append(picker.Options, ui.Option{Value: p.Name, Text: label})
+				}
+				if len(ports) == 1 && port.Value == "" && !edited {
+					set(ports[0].Name)
+				}
+			}
+			picker.Disabled = len(picker.Options) <= 1
+			picker.Value = ""
+			for _, o := range picker.Options {
+				if strings.EqualFold(port.Value, o.Value) {
+					picker.Value = o.Value
+					break
+				}
+			}
+			f.w.shell.Relayout(f.w.x)
+		})
+	}
+	picker.Disabled = true
+	refresh()
+	return ui.VBox(4, ui.HBox(6, picker, ui.NewButton("Refresh", "refresh", ui.BtnGhost, refresh)), status)
+}
 
 func (f *connectForm) saveProfile() {
 	c := f.draft.Normalize()

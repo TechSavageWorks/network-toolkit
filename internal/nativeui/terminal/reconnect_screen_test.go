@@ -47,7 +47,7 @@ func TestDisconnectShowsStartScreenAndReconnectsOriginalSession(t *testing.T) {
 			if ui.Parent(p, screen) != nil || u.Focus() == screen || p.welcome == nil {
 				t.Fatal("closed transport kept showing or focusing the live console")
 			}
-			if b, ok := u.Focus().(*welcomeBtn); !ok || b.Text != "Reconnect" {
+			if b, ok := u.Focus().(*welcomeBtn); !ok || b.Text != "Reconnect" || b.keycap != "R" || !strings.Contains(b.Label, "R") {
 				t.Fatalf("focus did not move to the reconnect action: %T", u.Focus())
 			}
 			if via == "toolbar then R" {

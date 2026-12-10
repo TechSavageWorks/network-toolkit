@@ -732,6 +732,11 @@ func (p *painter) values(s []rune, st *cliState) {
 			continue
 		}
 		if m[1]-m[0] == 1 && isQuote(s[m[0]]) {
+			if s[m[0]] == '\'' && m[0] > 0 && reWordChar.test(s[m[0]-1:m[0]]) {
+				p.plain(s[m[0]:m[1]])
+				at, from = m[1], m[1]
+				continue
+			}
 			end := quoteEnd(s, m[0]+1, s[m[0]])
 			if end < 0 {
 				st.quote = s[m[0]]
