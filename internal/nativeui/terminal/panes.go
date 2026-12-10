@@ -60,7 +60,7 @@ func (w *Workspace) normalizePanes() {
 	seen := map[string]bool{}
 	for i := range w.panes {
 		id := w.panes[i]
-		if id != "" && (w.sessions[id] == nil || seen[id] || i >= n) {
+		if id != "" && ((w.sessions[id] == nil && w.chooserIndex(id) < 0) || seen[id] || i >= n) {
 			w.panes[i] = ""
 			continue
 		}

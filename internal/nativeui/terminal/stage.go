@@ -49,6 +49,9 @@ func (w *Workspace) newTabs() *ui.TabStrip {
 			}
 			out = append(out, it)
 		}
+		for range w.chooserTabs {
+			out = append(out, ui.StripTab{Name: "Start a terminal", Tip: "Choose a terminal connection"})
+		}
 		return out
 	}, func() int {
 		for i, id := range w.order {
@@ -56,17 +59,30 @@ func (w *Workspace) newTabs() *ui.TabStrip {
 				return i
 			}
 		}
+		if i := w.chooserIndex(w.active); i >= 0 {
+			return len(w.order) + i
+		}
 		return -1
 	})
 	at := func(i int) string {
 		if i >= 0 && i < len(w.order) {
 			return w.order[i]
 		}
+		if n := i - len(w.order); n >= 0 && n < len(w.chooserTabs) {
+			return w.chooserTabs[n]
+		}
 		return ""
 	}
 	t.OnSelect = func(i int) { w.activate(at(i)) }
-	t.OnClose = func(i int) { w.closeTab(at(i)) }
-	t.OnNew = func() { w.openConnect("ssh", nil) }
+	t.OnClose = func(i int) {
+		id := at(i)
+		if w.chooserIndex(id) >= 0 {
+			w.closeChooser(id)
+		} else {
+			w.closeTab(id)
+		}
+	}
+	t.OnNew = w.newChooser
 	t.OnMenu = func(x *ui.Ctx, i int, p ui.Point) { w.tabMenu(x, at(i), ui.Rect{X: p.X, Y: p.Y}) }
 	t.OnMove = func(from, to int) {
 		if from < 0 || to < 0 || from >= len(w.order) || to >= len(w.order) {
@@ -84,8 +100,57 @@ func (w *Workspace) newTabs() *ui.TabStrip {
 	return t
 }
 
+func (w *Workspace) chooserIndex(id string) int {
+	for i, v := range w.chooserTabs {
+		if v == id {
+			return i
+		}
+	}
+	return -1
+}
+
+func (w *Workspace) newChooser() {
+	w.nextChooser++
+	id := "chooser:" + strconv.Itoa(w.nextChooser)
+	w.chooserTabs = append(w.chooserTabs, id)
+	w.activate(id)
+}
+
+func (w *Workspace) closeChooser(id string) {
+	i := w.chooserIndex(id)
+	if i < 0 {
+		return
+	}
+	w.chooserTabs = append(w.chooserTabs[:i], w.chooserTabs[i+1:]...)
+	for n, v := range w.panes {
+		if v == id {
+			w.panes[n] = ""
+		}
+	}
+	if w.active == id {
+		w.active = ""
+		if len(w.chooserTabs) > 0 {
+			w.activate(w.chooserTabs[min(i, len(w.chooserTabs)-1)])
+			return
+		}
+		if len(w.order) > 0 {
+			w.activate(w.order[len(w.order)-1])
+			return
+		}
+	}
+	w.sync()
+}
+
 // activate shows a tab and focuses its console.
 func (w *Workspace) activate(id string) {
+	if w.chooserIndex(id) >= 0 {
+		w.showInPane(id)
+		w.sync()
+		if w.x != nil {
+			w.x.Focus(nil)
+		}
+		return
+	}
 	if w.sessions[id] == nil {
 		return
 	}

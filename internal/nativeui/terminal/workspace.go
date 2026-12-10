@@ -49,6 +49,8 @@ type session struct {
 // Workspace is #terminalWorkspace: the terminal panel, the divider and the
 // session sidebar.
 type Workspace struct {
+	chooserTabs []string // Window-local tabs with no engine session.
+	nextChooser int
 	ui.Box
 	shell                          *app.Shell
 	app                            *appstate.App
@@ -620,6 +622,8 @@ func (w *Workspace) drop(id string) {
 		w.active = ""
 		if len(w.order) > 0 {
 			w.showInPane(w.order[len(w.order)-1])
+		} else if len(w.chooserTabs) > 0 {
+			w.showInPane(w.chooserTabs[len(w.chooserTabs)-1])
 		}
 	}
 }
