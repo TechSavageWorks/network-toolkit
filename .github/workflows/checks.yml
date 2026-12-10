@@ -160,6 +160,9 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      - name: Verify Native reconnect, serial port discovery and configuration highlighting
+        if: runner.environment == 'github-hosted'
+        run: go test -mod=vendor ./internal/nativeui/terminal ./internal/nativeui/syntax -run '^(TestDisconnectShowsStartScreenAndReconnectsOriginalSession|TestSerialPickerDiscovery|TestArubaUnquotedApostrophe)$' -count=1 -v
       - name: Start the native window, also for a saved Classic choice
         env:
           GOTOOLCHAIN: local

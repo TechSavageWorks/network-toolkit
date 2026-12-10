@@ -1,3 +1,9 @@
+## 1.21.161 - Terminal and editor improvements
+
+- The Reconnect button shows the R shortcut when the disconnected session can use it.
+- Choose a detected COM port by name or refresh the list in the Serial connection form. You can also enter a port manually.
+- Apostrophes in unquoted network configuration names no longer change the highlighting of the following lines.
+
 ## 1.21.160 - Native only
 
 - Windows always opens the Native interface. Classic, the interface switch and the WebView2 install are gone, and a copy that last used Classic opens Native with all its settings and data.

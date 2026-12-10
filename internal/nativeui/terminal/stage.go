@@ -179,6 +179,8 @@ func (w *Workspace) welcomeCard(pane int, compact, tiny, veryNarrow bool, ended 
 		retry := &welcomeBtn{btn: newBtn(primary, "refresh", kindDefault, func() { w.reconnect(ended) }), primary: true}
 		retry.Disabled = !w.canReconnect(ended)
 		if !retry.Disabled && w.behavior().ReconnectKeys {
+			retry.keycap = "R"
+			retry.Label = "Reconnect (shortcut R)"
 			retry.Tooltip = "Press R to reconnect or S to save this session"
 		}
 		output := &welcomeBtn{btn: newBtn("View output", "terminal", kindGhost, func() {
@@ -264,6 +266,15 @@ func (t *welcomeText) Event(*ui.Ctx, *ui.Event) bool { return false }
 type welcomeBtn struct {
 	*btn
 	primary bool
+	keycap  string
+}
+
+func (b *welcomeBtn) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
+	s := b.btn.Measure(x, avail)
+	if b.keycap != "" {
+		s.W += 22
+	}
+	return s
 }
 
 func (b *welcomeBtn) Paint(x *ui.Ctx, c ui.Canvas) {
@@ -290,9 +301,18 @@ func (b *welcomeBtn) Paint(x *ui.Ctx, c ui.Canvas) {
 	f := b.font(x)
 	tw := c.MeasureText(f, b.Text).W
 	content := b.IconSize + b.Gap + tw
+	if b.keycap != "" {
+		content += 22
+	}
 	px := r.X + (r.W-content)/2
 	ui.Icon(c, b.Icon, ui.Rect{X: px, Y: r.Y + (r.H-b.IconSize)/2, W: b.IconSize, H: b.IconSize}, fg)
 	ui.TextCentered(c, f, fg, px+b.IconSize+b.Gap, r, b.Text)
+	if b.keycap != "" {
+		cap := ui.Rect{X: px + content - 17, Y: r.Y + (r.H-16)/2, W: 17, H: 16}
+		c.StrokeRoundRect(cap, 3, 1, fg)
+		kf := x.Theme.SansFont(10, ui.WeightBold)
+		ui.TextCentered(c, kf, fg, cap.X+(cap.W-c.MeasureText(kf, b.keycap).W)/2, cap, b.keycap)
+	}
 	if x.FocusVisible(b) {
 		ring(c, x, r)
 	}
