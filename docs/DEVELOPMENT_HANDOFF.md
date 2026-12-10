@@ -1,6 +1,6 @@
 ## Terminal new tab on Windows
 
-The terminal tab strip's + opens a fresh inline Start a terminal tab. Each chooser belongs to its window. The shared main and standalone terminal test clicks the strip twice, switches to the existing session, opens SSH explicitly, cancels the form and closes both chooser tabs. Follow the pull request for the exact Windows test runs and signed release evidence.
+The terminal tab strip's + opens a fresh inline Start a terminal tab. Each chooser belongs to its window. The shared main and standalone terminal test clicks the strip twice, switches to the existing session, opens SSH explicitly, cancels the form and closes both chooser tabs. The required dependency check reported five reachable standard-library advisories in Go 1.26.11 and identified Go 1.26.12 as the patched version. The build uses that patch. Follow [PR 382](https://github.com/TechSavageWorks/network-toolkit/pull/382) for exact Windows runs and release evidence.
 
 ## December 10 Native Windows changes
 

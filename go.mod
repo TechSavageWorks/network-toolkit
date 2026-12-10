@@ -1,6 +1,6 @@
 module networktoolkit
 
-go 1.26.11
+go 1.26.12
 
 require (
 	github.com/dop251/goja v0.0.0-20261203221755-2444fb574d84
