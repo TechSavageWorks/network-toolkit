@@ -234,14 +234,38 @@ func TestSpeedServerAndFileShareControls(t *testing.T) {
 		return
 	}
 	p.setMode("lan")
-	choose("LAN test method", "share")
+	choice := func(label string, selected bool) *xbtn {
+		t.Helper()
+		var found *xbtn
+		ui.Walk(p, func(w ui.Widget) bool {
+			if button, ok := w.(*xbtn); ok && button.Text == label {
+				found = button
+			}
+			return true
+		})
+		if found == nil || found.Disabled || found.Selected != selected {
+			t.Fatalf("missing enabled %q button with selected=%t", label, selected)
+		}
+		return found
+	}
+	choice("Toolkit peer", true)
+	choice("File Share (SMB)", false).OnClick()
+	choice("File Share (SMB)", true)
+	choice("Toolkit peer", false)
+	choice("Read existing file", true)
+	choice("Write temporary file", false)
+	if se.posted("/api/speed-test/start")["site"] != "hetzner-hel" {
+		t.Fatal("selecting LAN method started a test")
+	}
 	p.sharePath.SetValue(`\\fixture\share\existing.bin`)
 	run()
 	got = se.posted("/api/speed-test/start")
 	if got["download"] != true || got["kind"] != "share" || got["sharePath"] != p.sharePath.Value {
 		t.Fatal("incorrect share read")
 	}
-	choose("File share operation", "write")
+	choice("Write temporary file", false).OnClick()
+	choice("Read existing file", false)
+	choice("Write temporary file", true)
 	if p.sharePath.Value != "" {
 		t.Fatal("write reused a read path")
 	}
@@ -258,6 +282,10 @@ func TestSpeedServerAndFileShareControls(t *testing.T) {
 	const original = `\\fixture\share`
 	const nested = original + `\selected folder`
 	p.sharePath.SetValue(original)
+	choice("Write temporary file", true).OnClick()
+	if p.sharePath.Value != original {
+		t.Fatal("reselecting write cleared the destination")
+	}
 	var answer string
 	p.chooseFolder = func(done func(string, error)) { done(answer, nil) }
 	for _, tc := range []struct{ picked, want string }{{"", original}, {`C:\local`, original}, {nested, nested}} {
