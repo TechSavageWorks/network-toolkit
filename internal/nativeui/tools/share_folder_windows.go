@@ -18,3 +18,5 @@ func chooseShareFolder(s *app.Shell, done func(string, error)) {
 		s.Post(func() { done(path, err) })
 	}()
 }
+
+func serverDiskShares(server string) ([]string, error) { return platform.DiskShares(server) }

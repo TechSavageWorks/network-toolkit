@@ -10,3 +10,7 @@ import (
 func chooseShareFolder(_ *app.Shell, done func(string, error)) {
 	done("", errors.New("File Share testing requires Windows."))
 }
+
+func serverDiskShares(string) ([]string, error) {
+	return nil, errors.New("Browsing SMB shares requires Windows.")
+}

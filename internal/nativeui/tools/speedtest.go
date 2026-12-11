@@ -121,6 +121,7 @@ type speedTestPage struct {
 	share, shareWrite bool
 	sharePath         *ui.TextField
 	chooseFolder      func(func(string, error))
+	browseShares      func(string, bool) ([]string, error)
 	// request numbers polls so a late answer never replaces a newer one.
 	request     int
 	stop        func()
@@ -139,6 +140,7 @@ func newSpeedTestPage(e *env) ui.Widget {
 	f := e.speedPrefs()
 	p.mode = f.Mode
 	p.site = "cloudflare"
+	p.browseShares = listShareFolders
 	p.chooseFolder = func(done func(string, error)) { chooseShareFolder(e.shell, done) }
 	p.sharePath = ui.NewTextField("Enter a network share path", nil)
 	p.sharePath.Label = "SMB path"
@@ -857,7 +859,15 @@ func (p *speedTestPage) sharePanel(running bool) ui.Widget {
 		})
 	}
 	browse.Disabled = disabled
-	box.Children = append(box.Children, browse)
+	if p.shareWrite {
+		server := ui.NewButton("Browse server shares", "network", ui.BtnDefault, func() { p.openShareBrowser(p.browseShares) })
+		server.Disabled = disabled
+		choices := ui.HBox(8, server, browse)
+		choices.Wrap = true
+		box.Children = append(box.Children, choices)
+	} else {
+		box.Children = append(box.Children, browse)
+	}
 	box.Children = append(box.Children, helpLine("Read up to 32 MiB from an existing file, or create a new 32 MiB file in the shared folder you choose or enter. Windows removes the test file on close."), p.runButton(running, start))
 	return speedPanel("File Share (SMB)", "File-transfer throughput includes storage and cache effects. Uses your current Windows access.", iconBox("folder"), box)
 }

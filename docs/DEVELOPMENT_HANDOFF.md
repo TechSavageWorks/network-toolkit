@@ -1,6 +1,6 @@
 ## LAN method and operation buttons
 
-Windows LAN Speed test shows both methods as buttons. File Share shows both operations, with a check on the selected option. Choosing a mode only updates the form.
+Windows LAN Speed test shows both methods as buttons. File Share shows both operations, with a check on the selected option. Browse server shares lists disk shares on the server the user enters and lets them choose a subfolder using their Windows access. Choosing a mode or folder only updates the form.
 
 ## SMB write destination picker
 
