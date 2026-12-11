@@ -166,7 +166,7 @@ jobs:
           NTK_HOSTED_SHARE_FIXTURE: '1'
         run: go test -mod=vendor ./internal/speedtest ./internal/nativeui/tools -run '^(TestRegionalDownloads|TestShareOwnedTransfer|TestShortFileIsPartial|TestHostedShareThroughput|TestSpeedServerAndFileShareControls)$' -count=1 -v
       - name: Verify the terminal tab chooser and command bar completion
-        run: go test -mod=vendor ./internal/nativeui/terminal -run '^(TestPlusOpensInlineTerminalChooser|TestCommandBarTabCompletion)$' -count=1 -v
+        run: go test -mod=vendor ./internal/nativeui/terminal -run '^(TestPlusOpensInlineTerminalChooser|TestCommandBarTabCompletion|TestBottomCommandBarOverlay)$' -count=1 -v
       - name: Verify Native reconnect, serial port discovery and configuration highlighting
         if: runner.environment == 'github-hosted'
         run: go test -mod=vendor ./internal/nativeui/terminal ./internal/nativeui/syntax -run '^(TestDisconnectShowsStartScreenAndReconnectsOriginalSession|TestSerialPickerDiscovery|TestSerialFormProfilePasswordLink|TestArubaUnquotedApostrophe)$' -count=1 -v

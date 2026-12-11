@@ -70,6 +70,7 @@ type Workspace struct {
 	feedErr     string
 
 	panel         *ui.Box
+	commandLayer  *commandStage
 	layoutSel     *ui.Select
 	layoutHelp    *ibtn
 	detach        *btn
@@ -82,6 +83,7 @@ type Workspace struct {
 	composerT     *btn
 	settingsT     *btn
 	composer      *ui.Box
+	composerFocus ui.Widget
 	actions       *ui.Box
 	actionBtns    map[string]*btn
 	notices       *ui.Box
@@ -219,11 +221,10 @@ func (w *Workspace) build() {
 	w.findB = newIbtn("search", "Find in terminal (Ctrl+Shift+F). Press again to close.", func() { w.toggleFind(w.find.Hidden) })
 	w.copyB = newIbtn("copy", "Copy selection", func() { w.copySelection() })
 	w.pasteB = newIbtn("upload", "Paste into terminal", func() { w.pasteClipboard() })
-	w.composerT = newBtn("Command bar", "terminal", kindGhost, func() {
-		_ = w.store().Set("terminalComposerCollapsed", !w.composer.Hidden)
-		w.mac.renderComposer()
-	})
-	w.composerT.Tooltip = "Show or hide the command bar. Press again to hide it."
+	w.composerT = newBtn("Command bar", "terminal", kindGhost, w.toggleCommandBar)
+	w.composerT.ID = "terminal-command-bar-toggle"
+	w.composerT.Font, w.composerT.H = 11, 28
+	w.composerT.Tooltip = "Show or hide the command bar (Ctrl+Shift+Space). Esc keeps your draft."
 	w.settingsT = newBtn("Settings", "settings", kindGhost, func() {
 		if w.single() {
 			w.displaySettings()
@@ -235,7 +236,7 @@ func (w *Workspace) build() {
 	w.files = newSFTPUI(w)
 	w.composer = w.mac.buildComposer()
 	w.mac.buildPanel()
-	quick := ui.HBox(5, w.findB, w.copyB, w.pasteB, w.mac.activity, w.composerT, w.settingsT)
+	quick := ui.HBox(5, w.findB, w.copyB, w.pasteB, w.mac.activity, w.settingsT)
 	cmdbar := boxed(ui.AxisRow, 6, func(x *ui.Ctx) ui.Style {
 		return ui.Style{Background: t(x).Panel2, Border: t(x).Line, BorderW: 1, BorderSides: ui.Sides(false, false, true, false), Padding: ui.Insets{Top: 6, Right: 8, Bottom: 7, Left: 8}}
 	}, ui.HBox(5, w.layoutSel, layoutHelp), w.detach, ui.Spacer(), quick)
@@ -245,10 +246,6 @@ func (w *Workspace) build() {
 		cmdbar.Children = append([]ui.Widget{nav}, cmdbar.Children...)
 	}
 	w.layoutSel.FixedW = 145
-
-	// Command composer (Command bar).
-	w.composer.Hidden = w.store().Bool("terminalComposerCollapsed", false)
-	w.composerT.Selected = !w.composer.Hidden
 
 	// Active session actions.
 	w.actions = w.buildActions()
@@ -265,17 +262,19 @@ func (w *Workspace) build() {
 
 	w.status = ui.Text("No terminal sessions", 10, ui.WeightNormal, ui.ToneMuted)
 	w.focusLbl = ui.Text("Toolbar acts on pane 1", 10, ui.WeightBold, ui.ToneAccent)
+	w.status.Shrink, w.focusLbl.Shrink = true, true
 	statusbar := boxed(ui.AxisRow, 10, func(x *ui.Ctx) ui.Style {
 		return ui.Style{Border: t(x).Line, BorderW: 1, BorderSides: ui.Sides(true, false, false, false), Padding: ui.Sym(4, 8)}
-	}, w.status, ui.Spacer(), w.focusLbl)
+	}, w.status, ui.Spacer(), w.focusLbl, w.composerT)
 
-	w.panel = &ui.Box{Node: ui.Node{Children: []ui.Widget{cmdbar, w.composer, w.actions, w.find, w.notices, w.promptSlot, w.tabs, w.stage, w.console, statusbar}, Grow: 1, Shrink: true}, Axis: ui.AxisColumn, Align: ui.AlignStretch}
+	w.panel = &ui.Box{Node: ui.Node{Children: []ui.Widget{cmdbar, w.actions, w.find, w.notices, w.promptSlot, w.tabs, w.stage, w.console, statusbar}, Grow: 1, Shrink: true}, Axis: ui.AxisColumn, Align: ui.AlignStretch}
 	w.panel.StyleFn = func(x *ui.Ctx) ui.Style {
 		return ui.Style{Background: t(x).Panel, Border: t(x).Border, BorderW: 1, Radius: 12, Padding: ui.Uniform(1)}
 	}
+	w.commandLayer = newCommandStage(w.panel, statusbar, w.composer, w.mac)
 	w.divider = newSideDivider(w)
 	w.sidebar = newSidebar(w)
-	w.Children = []ui.Widget{w.panel, w.divider, w.sidebar}
+	w.Children = []ui.Widget{w.commandLayer, w.divider, w.sidebar}
 }
 
 // actionGroup uses the full flex line when its action buttons wrap, just
@@ -343,7 +342,7 @@ func (w *Workspace) placeActions() {
 			kids = append(kids, c)
 		}
 	}
-	at := 2
+	at := 1
 	if w.store().String("terminalActiveActionsPosition", "top") == "bottom" {
 		for i, c := range kids {
 			if c == ui.Widget(w.console) {

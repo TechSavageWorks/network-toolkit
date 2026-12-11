@@ -155,7 +155,7 @@ func click(x *ui.Ctx, e *ui.Event, n *ui.Node, fn func()) bool {
 		}
 		return true
 	case ui.KeyDown:
-		if (e.Key == ui.KeyEnter || e.Key == ui.KeySpace) && fn != nil && !n.Disabled {
+		if (e.Key == ui.KeyEnter || (e.Key == ui.KeySpace && e.Mods == 0)) && fn != nil && !n.Disabled {
 			fn()
 			return true
 		}
