@@ -245,6 +245,8 @@ func (m *macroUI) buildComposer() *ui.Box {
 	m.input.Grow, m.input.Shrink, m.input.MinW = 1, true, 40
 	m.input.FixedH = 30
 	m.input.Pad, m.input.NoBar = &ui.Insets{Top: 6, Right: 9, Bottom: 6, Left: 9}, true
+	m.input.Complete = m.completeDraft
+	m.input.Tooltip = "Tab: local command suggestions for the current terminal. Shift+Tab: leave the command bar."
 	m.input.OnSubmit = func() { m.send(true) }
 	m.insertB = newBtn("Insert only", "", kindDefault, func() { m.send(false) })
 	m.insertB.PadH = 8

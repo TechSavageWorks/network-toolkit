@@ -187,3 +187,9 @@ Text sent from the Text Editor app with **Send to terminal** arrives here throug
 Use the Macros library only for commands you are authorized to send. Review command targets and content before running macros in multiple sessions. Preferences, profiles, histories and active sessions must be preserved through upgrades.
 
 For file browsing over SSH see [Transfers](transfers.md).
+
+## Command bar Tab completion
+
+Choose **Current terminal** and place the caret in a word in the command bar. Tab completes a unique local syntax match. If there are several, the notice lists alternatives. Type more letters and press Tab again. Shift+Tab leaves the field. Other draft lines stay in place. Run and Insert retain their usual review.
+
+Suggestions are built into Toolkit. At a simple device prompt such as edge-a# or edge-a> on SSH, Telnet or Serial, try **show ip rou** or **show ver**. At a default Windows PowerShell drive prompt, try **Get-NetAd** or **Test-NetConnection -Comp**. At a Command Prompt drive prompt, try **ipcon** or **netstat -a**. The list covers common literal command words and options. Live shell customizations, filenames, device-specific commands and configuration modes have no native completion provider. Login prompts, disconnected sessions and multiple-recipient modes leave the draft alone. Tab never transmits the draft or a keystroke to a terminal.
