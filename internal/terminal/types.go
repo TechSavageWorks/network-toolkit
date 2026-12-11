@@ -66,18 +66,20 @@ type SessionInfo struct {
 	SerialPort             string `json:"serialPort,omitempty"`
 	// SSHServer is the server's identification line (cleaned); SFTPLikely
 	// says whether it names software that offers SFTP (sftp_hint.go).
-	SSHServer     string  `json:"sshServer,omitempty"`
-	SFTPLikely    bool    `json:"sftpLikely,omitempty"`
-	State         string  `json:"state"`
-	CreatedAt     string  `json:"createdAt"`
-	UpdatedAt     string  `json:"updatedAt"`
-	Cols          int     `json:"cols"`
-	Rows          int     `json:"rows"`
-	BytesReceived uint64  `json:"bytesReceived"`
-	BytesSent     uint64  `json:"bytesSent"`
-	Error         string  `json:"error,omitempty"`
-	ErrorCode     string  `json:"errorCode,omitempty"`
-	Prompt        *Prompt `json:"prompt,omitempty"`
+	SSHServer      string  `json:"sshServer,omitempty"`
+	SFTPLikely     bool    `json:"sftpLikely,omitempty"`
+	State          string  `json:"state"`
+	CreatedAt      string  `json:"createdAt"`
+	UpdatedAt      string  `json:"updatedAt"`
+	Cols           int     `json:"cols"`
+	Rows           int     `json:"rows"`
+	BytesReceived  uint64  `json:"bytesReceived"`
+	BytesSent      uint64  `json:"bytesSent"`
+	LastOutputSeq  uint64  `json:"lastOutputSeq,omitempty"`
+	LiveTabPending bool    `json:"liveTabPending,omitempty"`
+	Error          string  `json:"error,omitempty"`
+	ErrorCode      string  `json:"errorCode,omitempty"`
+	Prompt         *Prompt `json:"prompt,omitempty"`
 }
 
 type PromptField struct {

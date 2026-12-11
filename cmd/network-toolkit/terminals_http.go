@@ -149,7 +149,7 @@ func (a *application) handleTerminals(w http.ResponseWriter, r *http.Request) {
 	}
 	action := parts[1]
 	switch action {
-	case "input", "resize", "disconnect", "reconnect", "respond", "control", "rename", "line-ending":
+	case "input", "live-tab", "resize", "disconnect", "reconnect", "respond", "control", "rename", "line-ending":
 	default:
 		http.NotFound(w, r)
 		return
@@ -188,9 +188,25 @@ func (a *application) handleTerminals(w http.ResponseWriter, r *http.Request) {
 							a.terminalAutomation.ManualInput(id, req.Data)
 						}
 					}
+					if req.Origin == "pager" {
+						return a.terminals.WritePager(id, req.Data)
+					}
 					return a.terminals.Write(id, req.Data)
 				})
 			}
+		}
+	case "live-tab":
+		var req terminal.LiveTabRequest
+		if err = decodeTerminalBody(w, r, 2048, &req); err == nil {
+			err = a.withTerminalOwner(r, id, action, func() error {
+				if r.Context().Err() != nil {
+					return r.Context().Err()
+				}
+				if !req.Clear && a.terminalAutomation != nil && a.terminalAutomation.OwnsPager(id) {
+					return terminal.ErrBusy
+				}
+				return a.terminals.LiveTab(id, req)
+			})
 		}
 	case "resize":
 		var req struct {
@@ -316,7 +332,7 @@ func terminalHTTPError(w http.ResponseWriter, err error) {
 		status = http.StatusNotFound
 	case errors.Is(err, terminal.ErrQueueFull), errors.Is(err, terminal.ErrLimit):
 		status = http.StatusTooManyRequests
-	case errors.Is(err, terminal.ErrBusy), errors.Is(err, terminal.ErrNotConnected):
+	case errors.Is(err, terminal.ErrBusy), errors.Is(err, terminal.ErrNotConnected), errors.Is(err, terminal.ErrLiveTabStaged), errors.Is(err, terminal.ErrLiveTabChanged):
 		status = http.StatusConflict
 	case errors.Is(err, terminal.ErrClosed):
 		status = http.StatusServiceUnavailable

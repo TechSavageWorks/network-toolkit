@@ -55,6 +55,7 @@ type liveSession struct {
 	finished        bool
 	disconnected    bool
 	generation      uint64
+	liveTabAfterSeq uint64
 	automation      map[*AutomationSubscription]struct{}
 }
 
@@ -713,6 +714,10 @@ func (m *Manager) listLocked() []SessionInfo {
 }
 
 func (m *Manager) Write(id string, data []byte) error {
+	return m.writeInput(id, data, false)
+}
+
+func (m *Manager) writeInput(id string, data []byte, pager bool) error {
 	if len(data) == 0 {
 		return nil
 	}
@@ -724,6 +729,9 @@ func (m *Manager) Write(id string, data []byte) error {
 	s, err := m.connectedLocked(id)
 	if err != nil {
 		return err
+	}
+	if pager && s.info.LiveTabPending {
+		return ErrLiveTabStaged
 	}
 	if s.queuedInput+len(data) > maxQueuedInput || len(s.input) == cap(s.input) {
 		return ErrQueueFull
@@ -949,6 +957,7 @@ func (m *Manager) output(s *liveSession, data []byte) {
 		}
 		s.info.BytesReceived += uint64(n)
 		m.appendLocked(Event{SessionID: s.info.ID, Type: "output", Data: chunk})
+		s.info.LastOutputSeq = m.seq
 		for subscriber := range s.automation {
 			subscriber.push(AutomationOutput{Seq: m.seq, Data: chunk})
 		}

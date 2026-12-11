@@ -40,6 +40,12 @@ type session struct {
 	restoring          bool
 	reconnectBusy      bool
 	showEndedOutput    bool
+	liveTabGen         uint64
+	liveTabLocal       bool
+	liveTabAfter       uint64
+	liveTabManual      bool
+	liveTabClearing    bool
+	liveTabPrompt      string
 	viewNote           string
 	outRev, snapRev    uint64
 	promptDisplayName  string
@@ -501,6 +507,9 @@ func (w *Workspace) apply(b *Batch) {
 		}
 	}
 	w.sync()
+	if w.mac != nil {
+		w.mac.reconcileLiveTab()
+	}
 }
 
 // upsert is upsertTerminalSession.
@@ -565,6 +574,10 @@ func (w *Workspace) upsert(info SessionInfo) *session {
 		}
 	} else {
 		prev := s.info
+		if prev.State == "connected" && info.State != "connected" {
+			s.liveTabGen, s.liveTabAfter, s.liveTabPrompt = 0, 0, ""
+			s.liveTabLocal, s.liveTabManual, s.liveTabClearing = false, false, false
+		}
 		if info.NameRevision < prev.NameRevision {
 			info.Label, info.ManualName, info.NameExplicit, info.LabelSource, info.NameRevision = prev.Label, prev.ManualName, prev.NameExplicit, prev.LabelSource, prev.NameRevision
 		}
@@ -666,6 +679,9 @@ func (w *Workspace) send(s *session, data, origin string) {
 	if err := s.input.Send([]byte(data), origin); err != nil {
 		w.toast(err.Error())
 		return
+	}
+	if w.mac != nil && (origin == "user" || origin == "paste") {
+		w.mac.noteLiveTabManual(s)
 	}
 	if s.info.Type == "serial" && s.cfg.LocalEcho {
 		s.view.Write(w.x, []byte(data))
@@ -1136,6 +1152,9 @@ func (w *Workspace) sync() {
 	w.syncSerial()
 	w.syncDetach()
 	w.sidebar.sync()
+	if w.mac != nil {
+		w.mac.refreshLiveTabControls()
+	}
 }
 
 func (w *Workspace) sessionNotices(s *session) []ui.Widget {

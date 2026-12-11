@@ -93,6 +93,9 @@ func (m *Manager) AutomationWriteCursor(id string, generation uint64, data []byt
 	if s.generation != generation || s.reconnecting {
 		return 0, ErrTransportChanged
 	}
+	if s.info.LiveTabPending {
+		return 0, ErrLiveTabStaged
+	}
 	cursor := m.seq
 	if len(data) == 0 {
 		return cursor, nil
@@ -139,6 +142,9 @@ func (m *Manager) AutomationSubscribe(id string, generation uint64) (*Automation
 	}
 	if s.generation != generation || s.reconnecting {
 		return nil, ErrTransportChanged
+	}
+	if s.info.LiveTabPending {
+		return nil, ErrLiveTabStaged
 	}
 	sub := &AutomationSubscription{manager: m, session: s, changed: make(chan struct{})}
 	s.automation[sub] = struct{}{}

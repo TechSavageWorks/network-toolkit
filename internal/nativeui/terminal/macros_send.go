@@ -66,6 +66,10 @@ func httpUncertain(err error) bool {
 func (m *macroUI) send(execute bool) {
 	original := m.input.Value
 	ts := append([]macros.Target(nil), m.chosen()...)
+	if m.liveTabBlocks(ts) {
+		m.liveTabNotice("Clear the unfinished line in the live terminal before sending from the Command Bar.")
+		return
+	}
 	if original == "" || len(ts) == 0 {
 		return
 	}
