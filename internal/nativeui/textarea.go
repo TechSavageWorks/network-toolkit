@@ -23,6 +23,8 @@ type TextArea struct {
 	Rows     int
 	OnChange func(string)
 	OnSubmit func() // Ctrl+Enter
+	// Complete supplies a draft-only insertion for plain Tab. Shift+Tab keeps its focus-navigation behavior.
+	Complete func() string
 	// NoWrap keeps each line on one row and scrolls sideways (wrap="off").
 	NoWrap bool
 	// Clear shows the Clear button at the top right while there is text
@@ -682,6 +684,13 @@ func (a *TextArea) Event(x *Ctx, e *Event) bool {
 		}
 		return false
 	case KeyDown:
+		if e.Key == KeyTab && e.Mods == 0 && a.Complete != nil && !a.ReadOnly {
+			if suffix := a.Complete(); suffix != "" && a.anchor == a.caret {
+				a.insert(x, suffix)
+				a.restartBlink(x)
+			}
+			return true
+		}
 		if a.KeyHook != nil && a.KeyHook(x, e) {
 			return true
 		}

@@ -1,3 +1,7 @@
+## Multiline terminal command completion
+
+At an idle supported prompt in Current terminal mode, Tab completes literal syntax from a local catalog. Both Windows entry points share the composer. No shell or network completion request is issued. Shift+Tab navigates away. The terminal guide documents supported prompts and limits.
+
 ## LAN method and operation buttons
 
 Windows LAN Speed test shows both methods as buttons. File Share shows both operations, with a check on the selected option. Browse server shares lists disk shares on the server the user enters and lets them choose a subfolder using their Windows access. Choosing a mode only updates the form. [PR 386](https://github.com/TechSavageWorks/network-toolkit/pull/386) records the exact checks and release.
