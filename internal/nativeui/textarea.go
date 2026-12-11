@@ -564,6 +564,17 @@ func (a *TextArea) insert(x *Ctx, s string) {
 	a.changed(x)
 }
 
+// InsertAtCaret inserts plain editor text as an undoable edit. It does
+// not invoke OnSubmit and will not replace a selection.
+func (a *TextArea) InsertAtCaret(x *Ctx, text string) bool {
+	a.sync()
+	if a.ReadOnly || a.anchor != a.caret || text == "" {
+		return false
+	}
+	a.insert(x, text)
+	return true
+}
+
 func (a *TextArea) wordLeft(i int) int {
 	for i > 0 && !isWord(a.runes[i-1]) {
 		i--

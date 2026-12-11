@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"networktoolkit/internal/nativeui/engine"
+	core "networktoolkit/internal/terminal"
 )
 
 // SessionInfo is the engine's description of a session (terminal.SessionInfo).
@@ -39,6 +40,8 @@ type SessionInfo struct {
 	Rows                   int     `json:"rows"`
 	BytesReceived          uint64  `json:"bytesReceived"`
 	BytesSent              uint64  `json:"bytesSent"`
+	LastOutputSeq          uint64  `json:"lastOutputSeq,omitempty"`
+	LiveTabPending         bool    `json:"liveTabPending,omitempty"`
 	Error                  string  `json:"error,omitempty"`
 	ErrorCode              string  `json:"errorCode,omitempty"`
 	Prompt                 *Prompt `json:"prompt,omitempty"`
@@ -327,6 +330,11 @@ func (a API) Connect(ctx context.Context, req map[string]any) (SessionInfo, erro
 	}
 	err := a.E.Post(ctx, "/api/terminals", req, &out)
 	return out.Session, err
+}
+
+// LiveTab requests only the dedicated, non-submitting completion path.
+func (a API) LiveTab(ctx context.Context, id string, req core.LiveTabRequest) error {
+	return a.E.Post(a.owned(ctx, id), a.path(id, "live-tab"), req, nil)
 }
 
 // List returns the sessions (GET /api/terminals).

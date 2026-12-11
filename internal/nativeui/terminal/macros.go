@@ -47,18 +47,23 @@ type macroUI struct {
 	review   *composerReview
 
 	// command bar
-	composer   *ui.Box
-	modeSel    *ui.Select
-	chooseB    *btn
-	countL     *ui.Label
-	input      *ui.TextArea
-	insertB    *btn
-	sendB      *btn
-	expandB    *ibtn
-	result     *sendMark
-	pickerOpen bool
-	pickerOv   *ui.Overlay
-	activity   *btn
+	composer    *ui.Box
+	modeSel     *ui.Select
+	chooseB     *btn
+	countL      *ui.Label
+	input       *ui.TextArea
+	insertB     *btn
+	sendB       *btn
+	expandB     *ibtn
+	result      *sendMark
+	pickerOpen  bool
+	pickerOv    *ui.Overlay
+	activity    *btn
+	liveTabB    *btn
+	liveTabHint *ui.Label
+	liveTab     *liveTabAttempt
+	liveAfter   func(time.Duration, func()) func()        // optional fixture time source
+	liveWrite   func(string, liveTabRequest, func(error)) // optional fixture engine
 
 	// sidebar panel
 	panel      *ui.Box
@@ -492,8 +497,9 @@ func (m *macroUI) renderTargets() {
 	}
 	m.chooseB.Tooltip = prefix + list + " · Click to review recipients"
 	m.chooseB.Selected = m.pickerOpen
-	m.sendB.Disabled = len(ts) == 0
-	m.insertB.Disabled = len(ts) == 0
+	blocked := m.liveTabBlocks(ts)
+	m.sendB.Disabled = len(ts) == 0 || blocked
+	m.insertB.Disabled = len(ts) == 0 || blocked
 	if m.pickerOpen && m.pickerOv != nil {
 		m.pickerOv.Widget = m.buildPicker()
 	}

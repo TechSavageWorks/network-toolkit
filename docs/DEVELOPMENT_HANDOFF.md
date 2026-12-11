@@ -1,3 +1,7 @@
+## Visible Live Tab for the selected Bash SSH terminal
+
+The Windows Command bar offers a session-only Live Tab toggle. The only terminal data this route can enqueue is one bounded literal draft prefix in standard Readline bracketed-paste framing followed by HT. There is no Enter, line ending, retry, automatic clear, remote installation, or shell command submission. The authenticated engine checks the owning window, the transport generation, the last output sequence, the write counter and empty input/automation state before staging the packet. Its guard keeps automated input and pager replies out of the staged prompt until the user clears the live line and the frontend sees a fresh empty prompt. A completion is appended only at the original draft caret when the response is an unambiguous same-row extension. If the result is unclear, use the terminal normally; the draft is unchanged. Native main/standalone, byte-level queue and local Bash PTY fixtures cover the flow. No real device was used.
+
 ## Bottom terminal command bar
 
 The Command bar is a footer toggle and opens a 12px-inset overlay with no terminal resize. Ctrl+Shift+Space toggles it in the active terminal workspace; Escape from its controls closes it and preserves the draft. It shares the existing recipient and Run review UI and retains local Tab completion. Mounted main and standalone fixtures cover minimum-size layout, keyboard and pointer paths, focus, review cancellation, and zero queued bytes before an explicit send. This change does not add a remote completion provider.

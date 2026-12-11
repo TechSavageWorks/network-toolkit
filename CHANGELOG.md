@@ -1,3 +1,8 @@
+## 1.21.169 - Live Bash completion
+
+- Use opt-in Live Tab in the Windows Command bar for a single Bash SSH session. Show the active draft line and use the shell's own Tab, with no Enter or command submission.
+- Preserve other draft lines and keep the toolbar's existing review separate from completion.
+
 ## 1.21.168 - Bottom terminal command bar
 
 - Open the Command bar over the bottom of the main or standalone terminal without resizing the active session.

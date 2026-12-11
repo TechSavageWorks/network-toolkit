@@ -1,0 +1,8 @@
+Network Toolkit 1.21.169
+
+What's New
+- Turn on Live Tab in the Windows Command bar to use real Bash completion on one connected SSH terminal.
+- It shows the unfinished line, returns a clear completion to your draft, and never submits the command.
+
+Additional details
+- Open an empty Bash prompt first. Live Tab uses literal paste and Tab only. Clear the live line yourself before sending or completing another draft line.

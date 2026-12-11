@@ -220,6 +220,7 @@ func miniIbtn(icon, label string, w, h, glyph float64, fn func()) *ibtn {
 func (m *macroUI) buildComposer() *ui.Box {
 	m.modeSel = ui.NewSelect([]ui.Option{{Value: "current", Text: "Current terminal"}, {Value: "selected", Text: "Selected terminals"}, {Value: "all", Text: "All connected terminals"}}, "current", func(v string) {
 		m.mode = v
+		m.refreshLiveTabControls()
 		m.renderTargets()
 		m.showPicker(v == "selected")
 	})
@@ -247,7 +248,7 @@ func (m *macroUI) buildComposer() *ui.Box {
 	m.input.FixedH = 62
 	m.input.Pad = &ui.Insets{Top: 7, Right: 9, Bottom: 7, Left: 9}
 	m.input.Complete = m.completeDraft
-	m.input.Tooltip = "Tab: local command suggestions for the current terminal. Shift+Tab: leave the command bar."
+	m.input.Tooltip = "Tab: complete the active line. Live Tab uses the selected SSH prompt; otherwise suggestions are local. Shift+Tab leaves the field."
 	m.input.OnSubmit = func() { m.send(true) }
 	m.insertB = newBtn("Insert only", "", kindDefault, func() { m.send(false) })
 	m.insertB.PadH, m.insertB.MinW = 8, 94
@@ -260,14 +261,19 @@ func (m *macroUI) buildComposer() *ui.Box {
 	m.expandB.Side, m.expandB.Glyph = 30, 15
 	m.result = &sendMark{}
 	m.result.Hidden = true
-	recipients := ui.HBox(8, scope, recips)
+	m.liveTabB = newBtn("Live Tab", "", kindGhost, m.toggleLiveTab)
+	m.liveTabB.ID, m.liveTabB.Hidden = "terminal-live-tab", true
+	m.liveTabB.Tooltip = "Use real Bash Tab for this SSH session. Types one draft line and Tab, never Enter."
+	m.liveTabHint = ui.Text("", 11, ui.WeightNormal, ui.ToneMuted)
+	m.liveTabHint.Hidden = true
+	recipients := ui.HBox(8, scope, recips, m.liveTabB)
 	recipients.Wrap, recipients.RowGap, recipients.Align = true, 4, ui.AlignCenter
 	actions := ui.HBox(6, m.insertB, m.sendB)
 	footer := ui.HBox(6, m.expandB, m.result, ui.Spacer(), actions)
 	footer.Wrap, footer.RowGap, footer.Align = true, 4, ui.AlignCenter
 	b := boxed(ui.AxisColumn, 8, func(x *ui.Ctx) ui.Style {
 		return ui.Style{Background: x.Theme.Panel2, Border: x.Theme.Border, BorderW: 1, Radius: x.Theme.Radius, Padding: ui.Uniform(commandBarInset)}
-	}, recipients, m.input, footer)
+	}, recipients, m.input, m.liveTabHint, footer)
 	b.Align = ui.AlignStretch
 	b.ID, b.Label, b.Hidden = "terminal-command-bar", "Command bar", true
 	m.composer = b

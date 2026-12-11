@@ -109,13 +109,17 @@ func draftInsertion(line []rune, caret int, syntax []string) (string, []string) 
 }
 
 func (m *macroUI) completeDraft() string {
+	if s := m.w.current(); s != nil && s.liveTabGen != 0 {
+		m.startLiveTab(s)
+		return ""
+	}
 	note := func(msg string) string {
 		m.w.shell.Toast(msg, "")
 		return ""
 	}
 	syntax := m.draftSyntax()
 	if len(syntax) == 0 {
-		return note("No local completion at this prompt. Choose Current terminal and an idle, connected command prompt.")
+		return note("Local syntax is unavailable here. For an idle Bash SSH prompt, choose Current terminal and turn on Live Tab.")
 	}
 	lo, hi := m.input.SelectionRange()
 	if lo != hi {

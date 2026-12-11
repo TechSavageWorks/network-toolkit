@@ -158,7 +158,7 @@ func (w *Workspace) macroOwnsPager(id string) bool {
 }
 
 func (w *Workspace) pagerAllowed(s *session) bool {
-	return w.prefs(s).autoPager && !w.macroOwnsPager(s.info.ID) && s.info.State == "connected" && s.view.InputEnabled
+	return !s.liveTabBlocked() && w.prefs(s).autoPager && !w.macroOwnsPager(s.info.ID) && s.info.State == "connected" && s.view.InputEnabled
 }
 
 // schedulePager answers a recognized pager prompt once.
