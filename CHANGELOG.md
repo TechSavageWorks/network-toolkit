@@ -1,3 +1,8 @@
+## 1.21.162 - New terminal tabs
+
+- Click + in the terminal tab strip to choose a connection type in a fresh tab. Existing sessions stay open.
+- Windows and Linux builds use Go 1.26.12 with its standard-library security fixes.
+
 ## 1.21.161 - Terminal and editor improvements
 
 - The Reconnect button shows the R shortcut when the disconnected session can use it.

@@ -359,6 +359,10 @@ func (f *connectForm) submit() {
 	f.busy = true
 	f.connect.Disabled = true
 	f.errLbl.Text = "Starting connection..."
+	chooser := ""
+	if w.connectPane >= 0 && w.connectPane < w.paneCount() {
+		chooser = w.panes[w.connectPane]
+	}
 	profileName := strings.TrimSpace(f.name.Value)
 	app.Go(w.shell, func() (SessionInfo, error) {
 		info, err := w.api.Connect(context.Background(), req)
@@ -394,6 +398,7 @@ func (f *connectForm) submit() {
 		}
 		w.connectPane = -1
 		w.activate(info.ID)
+		w.closeChooser(chooser)
 	})
 }
 

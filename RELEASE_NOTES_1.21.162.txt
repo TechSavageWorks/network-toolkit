@@ -1,0 +1,8 @@
+Network Toolkit 1.21.162
+
+What's New
+- Click + in the terminal tab strip to open a fresh Start a terminal tab. Choose a connection type when you are ready.
+
+Additional details
+- Existing sessions stay open while you choose. The standalone Terminal uses the same tab behavior.
+- This full Stable release includes the Go 1.26.12 security fixes.

@@ -1,3 +1,7 @@
+## Terminal new tab on Windows
+
+The terminal tab strip's + opens a fresh inline Start a terminal tab. Each chooser belongs to its window. The shared main and standalone terminal test clicks the strip twice, switches to the existing session, opens SSH explicitly, cancels the form and closes both chooser tabs. The required dependency check reported five reachable standard-library advisories in Go 1.26.11 and identified Go 1.26.12 as the patched version. The build uses that patch. Follow [PR 382](https://github.com/TechSavageWorks/network-toolkit/pull/382) for exact Windows runs and release evidence.
+
 ## December 10 Native Windows changes
 
 The baseline is signed Stable 1.21.160. This branch adds an R keycap on the disconnected Reconnect action, a detected-port picker and refresh beside manual serial entry, and fixes apostrophes in unquoted network configuration values. Synthetic tests cover saved and edited COM entries and automatic and explicit syntax selection. Serial password references require verifying the actual device or explicit consent for the attachment. The current port list exposes a port name, description and hardware model ID. Terminal draft completion still needs a session-scoped completion source that can answer without modifying the live input line. These two changes remain open.
