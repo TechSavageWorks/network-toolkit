@@ -75,6 +75,7 @@ type Pinger interface {
 
 // Info describes the other end.
 type Info struct {
+	Endpoint string `json:"endpoint,omitempty"`
 	Server   string `json:"server"`
 	Location string `json:"location,omitempty"`
 	ClientIP string `json:"clientIp,omitempty"`

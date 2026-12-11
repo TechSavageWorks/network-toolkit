@@ -160,6 +160,11 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      - name: Test file-share and regional speed controls with fixtures
+        if: runner.environment == 'github-hosted'
+        env:
+          NTK_HOSTED_SHARE_FIXTURE: '1'
+        run: go test -mod=vendor ./internal/speedtest ./internal/nativeui/tools -run '^(TestRegionalDownloads|TestShareOwnedTransfer|TestShortFileIsPartial|TestHostedShareThroughput|TestSpeedServerAndFileShareControls)$' -count=1 -v
       - name: Verify the terminal tab strip opens the inline chooser
         run: go test -mod=vendor ./internal/nativeui/terminal -run '^TestPlusOpensInlineTerminalChooser$' -count=1 -v
       - name: Verify Native reconnect, serial port discovery and configuration highlighting

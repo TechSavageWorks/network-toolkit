@@ -6,6 +6,7 @@ import (
 	"math"
 	"math/big"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -115,7 +116,10 @@ type speedTestPage struct {
 	busy   bool
 	err    string
 	// lanCode is the access code typed this session (memory only).
-	lanCode string
+	lanCode           string
+	site              string
+	share, shareWrite bool
+	sharePath         *ui.TextField
 	// request numbers polls so a late answer never replaces a newer one.
 	request     int
 	stop        func()
@@ -133,6 +137,9 @@ func newSpeedTestPage(e *env) ui.Widget {
 	p.Axis, p.Align = ui.AxisColumn, ui.AlignStretch
 	f := e.speedPrefs()
 	p.mode = f.Mode
+	p.site = "cloudflare"
+	p.sharePath = ui.NewTextField("Enter a network share path", nil)
+	p.sharePath.Label = "SMB path"
 	number := func(v int, enter func()) *ui.TextField {
 		t := ui.NewTextField("", func(string) { p.changed() })
 		t.SetValue(strconv.Itoa(v))
@@ -359,6 +366,19 @@ func (p *speedTestPage) start() {
 		return
 	}
 	f := p.readForm()
+	if p.mode == "internet" && p.site != "cloudflare" {
+		p.act("/start", map[string]any{"kind": "internet", "site": p.site, "download": true}, "")
+		return
+	}
+	if p.mode == "lan" && p.share {
+		path := p.sharePath.Value
+		if err := speedtest.ValidateShare(path); err != nil {
+			p.e.toast(err.Error(), "error")
+			return
+		}
+		p.act("/start", map[string]any{"kind": "share", "sharePath": path, "download": !p.shareWrite, "upload": p.shareWrite}, "")
+		return
+	}
 	if !f.Download && !f.Upload {
 		p.e.toast("Choose download, upload or both.", "error")
 		return
@@ -495,6 +515,9 @@ func speedCount(n int, word string) string {
 }
 
 func speedKindName(kind string) string {
+	if kind == "share" {
+		return "SMB file transfer"
+	}
 	if kind == "lan" {
 		return "LAN"
 	}
@@ -502,10 +525,21 @@ func speedKindName(kind string) string {
 }
 
 // speedSummary is summaryText: the copied result.
+func speedServer(r *speedtest.Result) string {
+	name := r.Server
+	if r.Location != "" && !strings.Contains(name, "("+r.Location+")") {
+		name += " · " + r.Location
+	}
+	if r.Endpoint != "" {
+		name += " · " + r.Endpoint
+	}
+	return name
+}
+
 func speedSummary(r *speedtest.Result) string {
 	lines := []string{"Network Toolkit speed test (" + speedKindName(r.Kind) + ")", dateTime(r.Finished)}
 	if r.Server != "" {
-		lines = append(lines, "Server: "+r.Server)
+		lines = append(lines, "Server: "+speedServer(r))
 	}
 	lines = append(lines, "Download: "+speedMbps(r.DownloadMbps), "Upload: "+speedMbps(r.UploadMbps), "Latency: "+speedMs(r.LatencyMs)+" (jitter "+speedMs(r.JitterMs)+")")
 	if r.DownloadLatencyMs > 0 {
@@ -559,14 +593,41 @@ func (p *speedTestPage) paint(force bool) {
 	}
 	kids = append(kids, p.tabs(running))
 	var run *speedRun
-	if s := p.status; s != nil && s.Run != nil && (running || s.Run.Kind == p.mode) {
+	if s := p.status; s != nil && s.Run != nil && (running || s.Run.Kind == p.mode && !(p.mode == "lan" && p.share) || s.Run.Kind == "share" && p.mode == "lan" && p.share) {
 		run = &speedRun{Kind: s.Run.Kind, Status: s.Run.Status, Error: s.Run.Error, Progress: s.Run.Progress, Result: s.Run.Result}
 	}
 	if p.mode == "internet" {
-		kids = append(kids, speedPanel("Internet speed", "Measures your connection to the Internet through Cloudflare's public speed test service (speed.cloudflare.com).", iconBox("globe"),
-			ui.VBox(14, p.options(running, "Start Internet test"), p.estimate)))
+		choices := []ui.Option{{Value: "cloudflare", Text: "Cloudflare Auto (anycast)"}}
+		for _, s := range speedtest.DownloadSites() {
+			choices = append(choices, ui.Option{Value: s.ID, Text: "Hetzner · " + s.City})
+		}
+		pick := ui.NewSelect(choices, p.site, func(v string) { p.site = v; p.paint(true) })
+		pick.Label = "Internet test server"
+		pick.Disabled = running || p.busy
+		content := ui.VBox(12, speedField("Test server", pick, 0))
+		content.Align = ui.AlignStretch
+		if site, ok := speedtest.SiteByID(p.site); ok {
+			content.Children = append(content.Children, helpLine("One HTTPS download of up to 32 MiB from "+site.Host+". Hetzner receives your public IP. Upload, latency and jitter are unavailable for this test."), p.runButton(running, "Start download test"))
+		} else {
+			content.Children = append(content.Children, p.options(running, "Start Internet test"), p.estimate)
+		}
+		kids = append(kids, speedPanel("Internet speed", "Choose the server for this run.", iconBox("globe"), content))
 	} else {
-		kids = append(kids, p.lanPanels(running))
+		if runtime.GOOS == "windows" {
+			value := "peer"
+			if p.share {
+				value = "share"
+			}
+			method := ui.NewSelect([]ui.Option{{Value: "peer", Text: "Toolkit peer"}, {Value: "share", Text: "File Share (SMB)"}}, value, func(v string) { p.share = v == "share"; p.paint(true) })
+			method.Label = "LAN test method"
+			method.Disabled = running || p.busy
+			kids = append(kids, marginBottom(speedField("LAN test method", method, 0), 12))
+		}
+		if p.share {
+			kids = append(kids, p.sharePanel(running))
+		} else {
+			kids = append(kids, p.lanPanels(running))
+		}
 	}
 	// Result
 	title := "Result"
@@ -718,17 +779,52 @@ func (p *speedTestPage) options(running bool, label string) ui.Widget {
 	dirs.Align = ui.AlignEnd
 	dirs.Style.Padding.Right = 4
 	measure := ui.VBox(6, fieldLabel("Measure", 11), withMinH(dirs, 38))
-	var run ui.Widget
+	run := p.runButton(running, label)
+	return &speedFlow{Node: ui.Node{Children: []ui.Widget{speedField("Seconds each way", p.seconds, 130), speedField("Connections", p.streams, 130), measure, run}}, GapX: 16, GapY: 12}
+}
+
+func (p *speedTestPage) runButton(running bool, label string) ui.Widget {
+
 	if running {
 		b := ui.NewButton("Stop test", "stop", ui.BtnDanger, func() { p.act("/stop", nil, "") })
 		b.Disabled, b.ID = p.busy, "speed-stop"
-		run = b
-	} else {
-		b := ui.NewButton(label, "play", ui.BtnPrimary, p.start)
-		b.Disabled, b.ID = p.busy, "speed-start"
-		run = b
+		return b
 	}
-	return &speedFlow{Node: ui.Node{Children: []ui.Widget{speedField("Seconds each way", p.seconds, 130), speedField("Connections", p.streams, 130), measure, run}}, GapX: 16, GapY: 12}
+	b := ui.NewButton(label, "play", ui.BtnPrimary, p.start)
+	b.Disabled, b.ID = p.busy, "speed-start"
+	return b
+}
+
+func (p *speedTestPage) sharePanel(running bool) ui.Widget {
+	mode := "read"
+	pathLabel := "Existing file on the share"
+	start := "Read selected file"
+	if p.shareWrite {
+		mode = "write"
+		pathLabel = "Authorized folder on the share"
+		start = "Write temporary test file"
+	}
+	sel := ui.NewSelect([]ui.Option{{Value: "read", Text: "Read existing file"}, {Value: "write", Text: "Write temporary file"}}, mode, func(v string) {
+		if (v == "write") != p.shareWrite {
+			p.shareWrite = v == "write"
+			p.sharePath.SetValue("")
+			p.paint(true)
+		}
+	})
+	sel.Label = "File share operation"
+	sel.Disabled = running || p.busy
+	p.sharePath.Disabled = sel.Disabled
+	box := ui.VBox(12, speedField("Operation", sel, 0), speedField(pathLabel, p.sharePath, 0))
+	box.Align = ui.AlignStretch
+	if !p.shareWrite {
+		browse := ui.NewButton("Choose file", "folder", ui.BtnDefault, func() {
+			p.e.shell.OpenFile("Choose a file on a network share", []app.FileFilter{{Label: "All files", Pattern: "*.*"}}, func(path string) { p.sharePath.SetValue(path); p.invalidate() })
+		})
+		browse.Disabled = sel.Disabled
+		box.Children = append(box.Children, browse)
+	}
+	box.Children = append(box.Children, helpLine("Read up to 32 MiB from an existing file, or create a new 32 MiB file in the folder you enter. Windows removes the test file on close."), p.runButton(running, start))
+	return speedPanel("File Share (SMB)", "File-transfer throughput includes storage and cache effects. Uses your current Windows access.", iconBox("folder"), box)
 }
 
 // lanPanels is .speed-lan-grid: the client form and the server, side by
@@ -912,6 +1008,10 @@ func resultView(run *speedRun) ui.Widget {
 	if phase == "upload" {
 		up = current
 	}
+	downLabel, upLabel := "Download", "Upload"
+	if run != nil && run.Kind == "share" {
+		downLabel, upLabel = "SMB download", "SMB upload"
+	}
 	var downFoot, upFoot, latFoot, jitFoot string
 	if r != nil {
 		switch {
@@ -947,8 +1047,8 @@ func resultView(run *speedRun) ui.Widget {
 		}
 	}
 	tiles.Children = []ui.Widget{
-		speedTile("download", "Download", "download", speedMbps(down), downFoot, phase == "download"),
-		speedTile("upload", "Upload", "upload", speedMbps(up), upFoot, phase == "upload"),
+		speedTile("download", downLabel, "download", speedMbps(down), downFoot, phase == "download"),
+		speedTile("upload", upLabel, "upload", speedMbps(up), upFoot, phase == "upload"),
 		speedTile("latency", "Latency", "clock", speedMs(val(func(r *speedtest.Result) float64 { return r.LatencyMs })), latFoot, phase == "latency"),
 		speedTile("jitter", "Jitter", "pulse", speedMs(val(func(r *speedtest.Result) float64 { return r.JitterMs })), jitFoot, false),
 	}
@@ -995,7 +1095,7 @@ func resultView(run *speedRun) ui.Widget {
 	if r != nil && (r.Server != "" || r.ClientIP != "") {
 		var parts []string
 		if r.Server != "" {
-			parts = append(parts, "Server: "+r.Server)
+			parts = append(parts, "Server: "+speedServer(r))
 		}
 		if r.ClientIP != "" {
 			parts = append(parts, "Your public address: "+r.ClientIP)
@@ -1128,7 +1228,7 @@ func historyView(history []speedtest.Result) ui.Widget {
 			case 1:
 				return speedKindName(r.Kind)
 			case 2:
-				return r.Server
+				return speedServer(&r)
 			case 3:
 				return speedMbps(r.DownloadMbps)
 			case 4:
