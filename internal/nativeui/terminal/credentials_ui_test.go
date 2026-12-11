@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	ui "networktoolkit/internal/nativeui"
+	"networktoolkit/internal/nativeui/appstate"
 	"strings"
 	"sync"
 	"testing"
@@ -140,6 +141,9 @@ func TestSerialFormProfilePasswordLink(t *testing.T) {
 		}
 	})
 	w, u, settle := engineWorkspace(t, h)
+	state := *w.app
+	state.State = appstate.New(nil, w.shell.Post)
+	w.app = &state
 	w.openConnect("serial", nil)
 	settle()
 	f := w.cform
