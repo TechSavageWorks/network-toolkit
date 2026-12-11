@@ -54,7 +54,7 @@ func (f *connectForm) credentialField() ui.Widget {
 	c := f.draft
 	m := f.w.creds()
 	kind := ""
-	if c.Type == "telnet" {
+	if c.Type == "telnet" || c.Type == "serial" {
 		kind = "password"
 	}
 	opts := m.Options(kind)
@@ -68,6 +68,13 @@ func (f *connectForm) credentialField() ui.Widget {
 	manage.Small = true
 	head := ui.HBox(8, label("Saved credential"), ui.Spacer(), manage)
 	head.Align = ui.AlignCenter
+	if c.Type == "serial" {
+		f.credStatus = hint("")
+		f.syncCredential()
+		b := ui.VBox(5, head, f.credSel, f.credStatus)
+		b.Align = ui.AlignStretch
+		return b
+	}
 	save := sizedBtn("Save / update credential", 11, 5, 9, 28, f.saveCredential)
 	save.Kind = kindGhost
 	approve := sizedBtn("Approve destination", 11, 5, 9, 28, f.approveCredential)
@@ -81,6 +88,12 @@ func (f *connectForm) credentialField() ui.Widget {
 }
 
 func (f *connectForm) credStatusText() string {
+	if f.draft.Type == "serial" {
+		if f.draft.CredentialID != "" && !f.w.creds().Ready() {
+			return "Saved password link retained. Unlock Password manager to change it. Sign in manually in the terminal."
+		}
+		return "Save profile to keep this password link. Sign in manually in the terminal."
+	}
 	linked := f.draft.CredentialID != "" && f.w.creds().Meta(f.draft.CredentialID) != nil
 	if f.draft.Type == "telnet" {
 		if linked {
@@ -100,7 +113,7 @@ func (f *connectForm) syncCredential() {
 		return
 	}
 	kind := ""
-	if f.draft.Type == "telnet" {
+	if f.draft.Type == "telnet" || f.draft.Type == "serial" {
 		kind = "password"
 	}
 	m := f.w.creds()
@@ -109,6 +122,14 @@ func (f *connectForm) syncCredential() {
 		f.credSel.Value = f.draft.CredentialID
 	} else {
 		f.credSel.Value = ""
+	}
+	if f.draft.Type == "serial" {
+		f.credSel.Options[0].Text = "Manual sign-in (no saved password link)"
+		f.credSel.Disabled = !m.Ready()
+		if id := f.draft.CredentialID; id != "" && m.Meta(id) == nil {
+			f.credSel.Options = append(f.credSel.Options, ui.Option{Value: id, Text: "Linked password (unavailable)"})
+			f.credSel.Value = id
+		}
 	}
 	f.credStatus.Text = f.credStatusText()
 	if f.w.x != nil {
@@ -119,6 +140,18 @@ func (f *connectForm) syncCredential() {
 // applyCredential is applySelection(): a credential brings its username and
 // sign-in method.
 func (f *connectForm) applyCredential(id string) {
+	if f.draft.Type == "serial" {
+		if id != "" {
+			m := f.w.creds()
+			e := m.Meta(id)
+			if !m.Ready() || e == nil || e.Kind != "password" {
+				return
+			}
+		}
+		f.draft.CredentialID = id
+		f.syncCredential()
+		return
+	}
 	f.draft.CredentialID = id
 	if e := f.w.creds().Meta(id); e != nil {
 		if e.Username != "" {

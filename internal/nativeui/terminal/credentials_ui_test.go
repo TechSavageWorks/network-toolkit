@@ -3,6 +3,8 @@ package terminal
 import (
 	"encoding/json"
 	"net/http"
+	ui "networktoolkit/internal/nativeui"
+	"networktoolkit/internal/nativeui/appstate"
 	"strings"
 	"sync"
 	"testing"
@@ -85,5 +87,186 @@ func TestConnectWithSavedCredential(t *testing.T) {
 	f.submit()
 	if !strings.Contains(f.errLbl.Text, "not approved") {
 		t.Fatalf("error %q", f.errLbl.Text)
+	}
+}
+
+func TestSerialFormProfilePasswordLink(t *testing.T) {
+	var locked bool
+	var recordName string
+	var writes int
+	var mu sync.Mutex
+	var requests []map[string]any
+	h := http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		out := json.NewEncoder(rw)
+		switch r.URL.Path {
+		case "/api/credentials":
+			if r.Method == "POST" {
+				var row map[string]any
+				json.NewDecoder(r.Body).Decode(&row)
+				if locked || (writes == 0 && row["secret"] != "synthetic-create") || (writes == 1 && (row["id"] != "ref1" || row["secret"] != "synthetic-edit")) {
+					t.Error("unexpected vault operation")
+				}
+				writes++
+				recordName, _ = row["name"].(string)
+				out.Encode(map[string]any{"entry": map[string]any{"id": "ref1", "name": recordName, "kind": "password"}})
+				return
+			}
+			if locked {
+				out.Encode(map[string]any{"vault": map[string]any{"available": true, "state": "locked"}})
+				return
+			}
+			entries := []map[string]any{{"id": "key1", "kind": "ssh-key"}}
+			if recordName != "" {
+				entries = append(entries, map[string]any{"id": "ref1", "kind": "password", "name": recordName})
+			}
+			out.Encode(map[string]any{"vault": map[string]any{"available": true, "state": "unlocked"}, "entries": entries})
+		case "/api/terminals/serial-ports":
+			out.Encode(map[string]any{"ports": []map[string]any{{"name": "COM5", "description": "Synthetic adapter"}, {"name": "COM9"}}})
+		case "/api/terminals":
+			if r.Method == "POST" {
+				var body map[string]any
+				json.NewDecoder(r.Body).Decode(&body)
+				requests = append(requests, body)
+				out.Encode(map[string]any{"session": map[string]any{"id": "serial1", "type": "serial", "state": "connected"}})
+				return
+			}
+			out.Encode(map[string]any{})
+		default:
+			if strings.Contains(r.URL.Path, "/input") || strings.Contains(r.URL.Path, "/resolve") {
+				t.Error("unexpected credential or terminal input request")
+			}
+			out.Encode(map[string]any{})
+		}
+	})
+	w, u, settle := engineWorkspace(t, h)
+	state := *w.app
+	state.State = appstate.New(nil, w.shell.Post)
+	w.app = &state
+	w.openConnect("serial", nil)
+	settle()
+	f := w.cform
+	var port *ui.TextField
+	var manager *ui.Button
+	ui.Walk(f.fields, func(widget ui.Widget) bool {
+		if b, ok := widget.(*ui.Button); ok && b.Text == "Password manager" {
+			manager = b
+		}
+		if tf, ok := widget.(*ui.TextField); ok && tf.Label == "Serial port" {
+			port = tf
+		}
+		return true
+	})
+	if port == nil || manager == nil || len(port.Choices) != 2 || len(f.credSel.Options) != 1 {
+		t.Fatal("missing serial controls")
+	}
+	p := ui.Point{X: port.Bounds.Right() - 10, Y: port.Bounds.Y + port.Bounds.H/2}
+	u.Dispatch(&ui.Event{Kind: ui.MouseDown, Button: ui.ButtonLeft, Pos: p})
+	u.Dispatch(&ui.Event{Kind: ui.MouseUp, Button: ui.ButtonLeft, Pos: p})
+	u.Layout()
+	ov := u.Overlays()
+	menu, ok := ov[len(ov)-1].Widget.(*ui.Menu)
+	if !ok {
+		t.Fatal("port arrow did not open choices")
+	}
+	p = ui.Point{X: menu.Bounds.X + 20, Y: menu.Bounds.Y + 15}
+	u.Dispatch(&ui.Event{Kind: ui.MouseDown, Button: ui.ButtonLeft, Pos: p})
+	u.Dispatch(&ui.Event{Kind: ui.MouseUp, Button: ui.ButtonLeft, Pos: p})
+	if f.draft.SerialPort != "COM5" {
+		t.Fatal("mouse selection did not update port")
+	}
+	manager.OnClick()
+	settle()
+	ov = u.Overlays()
+	if len(ov) < 2 {
+		t.Fatal("Password manager did not open from Serial")
+	}
+	managerWidget := ov[len(ov)-1].Widget
+	managerControl := func(button string, name, secret string) {
+		t.Helper()
+		var action *ui.Button
+		ui.Walk(managerWidget, func(widget ui.Widget) bool {
+			if field, ok := widget.(*ui.TextField); ok && name != "" {
+				if field.Placeholder == "Core switch admin" {
+					field.SetValue(name)
+				}
+				if field.Password {
+					if field.Value != "" {
+						t.Fatal("vault returned existing secret")
+					}
+					field.SetValue(secret)
+				}
+			}
+			if b, ok := widget.(*ui.Button); ok && b.Text == button {
+				action = b
+			}
+			return true
+		})
+		if action == nil {
+			t.Fatalf("missing manager action %s", button)
+		}
+		action.OnClick()
+		settle()
+	}
+	managerControl("Save credential", "Synthetic console", "synthetic-create")
+	managerControl("Edit", "", "")
+	managerControl("Save credential", "Updated console", "synthetic-edit")
+	managerControl("Done", "", "")
+	if len(f.credSel.Options) != 2 || !strings.Contains(f.credSel.Options[1].Text, "Updated console") {
+		t.Fatal("edited password unavailable in Serial")
+	}
+
+	f.credSel.OnChange("ref1")
+	f.name.SetValue("Synthetic console profile")
+	f.saveProfile()
+	profiles := w.profiles()
+	if len(profiles) != 1 || profiles[0].Config.CredentialID != "ref1" {
+		t.Fatal("password link missing from saved profile")
+	}
+	if strings.Contains(string(w.store().Raw("terminalProfiles")), "synthetic-") {
+		t.Fatal("profile stored secret material")
+	}
+	f.d.Close()
+	row := libRow{s: w.sidebar, p: profiles[0], kind: "saved"}
+	row.openIt()
+	settle()
+	f = w.cform
+	if f == nil || f.credSel.Value != "ref1" {
+		t.Fatal("missing saved link after reopen")
+	}
+	f.credSel.OnChange("")
+	f.d.Close()
+	row.openIt()
+	settle()
+	f = w.cform
+	if f.credSel.Value != "ref1" {
+		t.Fatal("cancel modified profile")
+	}
+	mu.Lock()
+	locked = true
+	mu.Unlock()
+	w.creds().Refresh(nil)
+	settle()
+	if !f.credSel.Disabled || f.draft.CredentialID != "ref1" {
+		t.Fatal("locked vault lost the link")
+	}
+	mu.Lock()
+	n := len(requests)
+	mu.Unlock()
+	if n != 0 {
+		t.Fatal("preparing serial profile opened a connection")
+	}
+	f.submit()
+	settle()
+	mu.Lock()
+	defer mu.Unlock()
+	if len(requests) != 1 || requests[0]["type"] != "serial" || requests[0]["serialPort"] != "COM5" {
+		t.Fatal("manual Serial connection missing")
+	}
+	for _, k := range []string{"password", "username", "credentialId", "privateKey", "passphrase"} {
+		if _, ok := requests[0][k]; ok {
+			t.Fatalf("serial connection included %s", k)
+		}
 	}
 }

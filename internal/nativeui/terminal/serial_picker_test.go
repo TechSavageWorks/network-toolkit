@@ -22,7 +22,7 @@ func TestSerialPickerDiscovery(t *testing.T) {
 		{"refresh while editing", `[{"name":"COM5"}]`, "", "COM11", "COM11", 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			w, _ := testWorkspace(t)
+			w, u := testWorkspace(t)
 			srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 				if r.Method != "GET" || r.URL.Path != "/api/terminals/serial-ports" {
 					t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
@@ -39,7 +39,9 @@ func TestSerialPickerDiscovery(t *testing.T) {
 			field.SetValue(tc.saved)
 			area := f.serialPorts(field).(*ui.Box)
 			row := area.Children[0].(*ui.Box)
-			picker := row.Children[0].(*ui.Select)
+			if row.Children[0] != field {
+				t.Fatal("port field is not the dropdown")
+			}
 			pump := func() {
 				select {
 				case fn := <-queue:
@@ -55,14 +57,16 @@ func TestSerialPickerDiscovery(t *testing.T) {
 				pump()
 			}
 			pump()
-			if field.Value != tc.want || f.draft.SerialPort != tc.want || len(picker.Options) != 1+tc.count {
-				t.Fatalf("field %q draft %q options %+v", field.Value, f.draft.SerialPort, picker.Options)
+			if field.Value != tc.want || f.draft.SerialPort != tc.want || len(field.Choices) != tc.count {
+				t.Fatalf("field %q draft %q options %+v", field.Value, f.draft.SerialPort, field.Choices)
 			}
-			if tc.name == "one" && picker.Options[1].Text != "Fixture adapter (COM5)" {
-				t.Fatal(picker.Options)
+			if tc.name == "one" && field.Choices[0].Text != "Fixture adapter (COM5)" {
+				t.Fatal(field.Choices)
 			}
 			if tc.name == "many" {
-				picker.OnChange("COM7")
+				field.Event(w.x, &ui.Event{Kind: ui.KeyDown, Key: ui.KeyArrowDown})
+				u.Dispatch(&ui.Event{Kind: ui.KeyDown, Key: ui.KeyEnd})
+				u.Dispatch(&ui.Event{Kind: ui.KeyDown, Key: ui.KeyEnter})
 				if f.draft.SerialPort != "COM7" || field.Value != "COM7" {
 					t.Fatal("port selection failed")
 				}

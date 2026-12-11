@@ -1,0 +1,9 @@
+Network Toolkit 1.21.163
+
+What's New
+- Choose a detected port by friendly name or type a COM number in the same Serial port field.
+- Open Password manager in Serial setup to create or edit a password before connecting. Choose a password and use Save profile to keep its link.
+
+Additional details
+- Refreshing detected ports keeps your selection or typed value.
+- Serial login is manual. Opening or reconnecting a port does not send a saved password.

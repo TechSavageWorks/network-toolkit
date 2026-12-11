@@ -1,3 +1,8 @@
+## 1.21.163 - Serial connection setup
+
+- Choose a detected port or type a COM number in the Serial port field. Refresh keeps your choice.
+- Open Password manager from Serial setup and save a password link with the selected profile. Sign in to the serial device manually.
+
 ## 1.21.162 - New terminal tabs
 
 - Click + in the terminal tab strip to choose a connection type in a fresh tab. Existing sessions stay open.

@@ -1,3 +1,7 @@
+## Serial setup on Windows
+
+The Serial port field accepts typed COM numbers and lists detected ports by name from its dropdown. Password manager opens in the form before Connect. Save profile records the chosen password reference. Serial sign-in is manual because the serial transport does not verify which device is attached. Opening the port or reconnecting never resolves a profile password. Source commit `37a712357e27244b97db8637393a143f18932d9b` passed the [Windows and application checks](https://github.com/TechSavageWorks/network-toolkit/actions/runs/48690645156) and [push checks](https://github.com/TechSavageWorks/network-toolkit/actions/runs/48690637449). See [PR 383](https://github.com/TechSavageWorks/network-toolkit/pull/383) for the signed release evidence.
+
 ## Terminal new tab on Windows
 
 The terminal tab strip's + opens a fresh inline Start a terminal tab. Each chooser belongs to its window. The shared main and standalone terminal test clicks the strip twice, switches to the existing session, opens SSH explicitly, cancels the form and closes both chooser tabs. The required dependency check reported five reachable standard-library advisories in Go 1.26.11 and identified Go 1.26.12 as the patched version. The build uses that patch. Follow [PR 382](https://github.com/TechSavageWorks/network-toolkit/pull/382) for exact Windows runs and release evidence.

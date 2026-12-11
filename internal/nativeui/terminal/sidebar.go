@@ -800,9 +800,7 @@ func (r *libRow) openIt() {
 		f.folder.SetValue(r.p.Folder)
 		f.d.Title = "Connection: " + r.p.title()
 	}
-	r.s.w.connectOpen = true
-	f.d.OnClose = func() { r.s.w.connectOpen = false; f.clearSecrets() }
-	f.d.Show(r.s.w.x)
+	f.show()
 }
 
 func (r *libRow) menu(x *ui.Ctx, at ui.Rect) {

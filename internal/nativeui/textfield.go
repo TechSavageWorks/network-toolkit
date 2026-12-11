@@ -29,6 +29,8 @@ type TextField struct {
 	// Trailing keeps room at the right for a control drawn over the field
 	// (a combobox's Show all choices button).
 	Trailing float64
+	// Choices adds an in-field dropdown. The text stays editable even when discovery finds no choices.
+	Choices []Option
 	// Invalid draws the border in the bad colour (aria-invalid=true).
 	Invalid bool
 	// Pad overrides the 12 px side padding (the colour picker's 7 px).
@@ -163,6 +165,9 @@ func (f *TextField) Paint(x *Ctx, c Canvas) {
 	}
 	c.FillRoundRect(r, rad, t.Input)
 	c.StrokeRoundRect(r, rad, 1, border)
+	if f.Choices != nil {
+		Icon(c, "arrowdown", Rect{X: r.Right() - 24, Y: r.Y + (r.H-16)/2, W: 16, H: 16}, t.Muted)
+	}
 	fnt := f.font(x)
 	in := f.inner()
 	ty := r.Y + (r.H-c.MeasureText(fnt, "Ag").H)/2
@@ -339,6 +344,10 @@ func (f *TextField) Event(x *Ctx, e *Event) bool {
 		if e.Button != ButtonLeft {
 			return true
 		}
+		if f.Choices != nil && e.Pos.X >= f.Bounds.Right()-f.Trailing {
+			f.openChoices(x)
+			return true
+		}
 		if f.Clear && len(f.runes) > 0 && f.clearRect().Contains(e.Pos) {
 			f.caret, f.anchor = 0, len(f.runes)
 			f.insert("")
@@ -374,9 +383,30 @@ func (f *TextField) Event(x *Ctx, e *Event) bool {
 		}
 		return false
 	case KeyDown:
+		if f.Choices != nil && e.Key == KeyArrowDown {
+			f.openChoices(x)
+			return true
+		}
 		return f.key(x, e)
 	}
 	return false
+}
+
+func (f *TextField) openChoices(x *Ctx) {
+	if len(f.Choices) == 0 {
+		return
+	}
+	var items []MenuItem
+	for _, op := range f.Choices {
+		items = append(items, MenuItem{Text: op.Text, Checked: strings.EqualFold(op.Value, f.Value), Action: func() {
+			f.SetValue(op.Value)
+			if f.OnChange != nil {
+				f.OnChange(op.Value)
+			}
+			x.Focus(f)
+		}})
+	}
+	OpenMenu(x, f.Bounds, items, f.Bounds.W)
 }
 
 func (f *TextField) key(x *Ctx, e *Event) bool {
