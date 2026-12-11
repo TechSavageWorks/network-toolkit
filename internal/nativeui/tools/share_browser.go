@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	ui "networktoolkit/internal/nativeui"
 	"networktoolkit/internal/speedtest"
@@ -63,6 +64,13 @@ func (p *speedTestPage) openShareBrowser(list func(string, bool) ([]string, erro
 	var open func(string)
 	current := ""
 	generation := 0
+	var slow *time.Timer
+	stopNotice := func() {
+		if slow != nil {
+			slow.Stop()
+			slow = nil
+		}
+	}
 	use := ui.NewButton("Use this folder", "check", ui.BtnPrimary, func() {
 		if current == "" || speedtest.ValidateShare(current) != nil {
 			return
@@ -79,6 +87,7 @@ func (p *speedTestPage) openShareBrowser(list func(string, bool) ([]string, erro
 	})
 	up.Disabled = true
 	reset := func() {
+		stopNotice()
 		generation++
 		current = ""
 		use.Disabled = true
@@ -97,6 +106,14 @@ func (p *speedTestPage) openShareBrowser(list func(string, bool) ([]string, erro
 		address.SetValue(path)
 		request := generation
 		note.Text = "Loading " + path + "…"
+		slow = time.AfterFunc(8*time.Second, func() {
+			p.e.shell.Post(func() {
+				if generation == request {
+					note.Text = "Windows is still waiting for " + path + ". You can enter another known share path or cancel."
+					p.invalidate()
+				}
+			})
+		})
 		p.invalidate()
 		go func() {
 			names, err := list(path, server)
@@ -105,6 +122,8 @@ func (p *speedTestPage) openShareBrowser(list func(string, bool) ([]string, erro
 				if generation != request {
 					return
 				}
+				stopNotice()
+				generation++ // Ignore a queued slow notice after the result arrives.
 				if err != nil {
 					note.Text = "Could not browse " + path + ". " + err.Error() + " Enter a known share path or check your Windows access."
 				} else {
@@ -138,7 +157,7 @@ func (p *speedTestPage) openShareBrowser(list func(string, bool) ([]string, erro
 	body := ui.VBox(10, speedField("Server or share path", address, 0), ui.HBox(8, browse, up), note, results)
 	body.Align = ui.AlignStretch
 	dlg = ui.NewDialog("Browse server shares", body, cancel, use)
-	dlg.OnClose = func() { generation++ }
+	dlg.OnClose = func() { stopNotice(); generation++ }
 	dlg.Show(lastCtx)
 	return dlg
 }
