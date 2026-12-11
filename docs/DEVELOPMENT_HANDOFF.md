@@ -1,6 +1,6 @@
 ## SMB write destination picker
 
-Windows LAN File Share write mode has a Choose folder action beside the editable destination. Selecting a shared folder sets the destination. The explicit write action starts the test. See the folder-picker PR for Windows test and release evidence.
+Windows LAN File Share write mode has a Choose folder action beside the editable destination. Selecting a shared folder sets the destination. The explicit write action starts the test. Source e6b49ea4afb5475ed7da0114594207501b08954d passed the [Windows and application PR checks](https://github.com/TechSavageWorks/network-toolkit/actions/runs/48826018676) and [branch checks](https://github.com/TechSavageWorks/network-toolkit/actions/runs/48825988183). [PR 385](https://github.com/TechSavageWorks/network-toolkit/pull/385) tracks signed release evidence.
 
 ## LAN file share and Internet server picker
 
