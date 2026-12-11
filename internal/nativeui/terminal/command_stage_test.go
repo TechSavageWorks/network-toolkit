@@ -125,6 +125,18 @@ func TestBottomCommandBarOverlay(t *testing.T) {
 			if w.mac.review == nil || w.mac.review.original != draft {
 				t.Fatal("the explicit Run commands action did not open the existing review")
 			}
+			review := w.mac.review
+			confirmed := false
+			review.submit.OnClick = func() { confirmed = true }
+			u.SetFocus(review.submit)
+			key(ui.KeySpace, ui.ModCtrl|ui.ModShift)
+			if confirmed || w.mac.review != review {
+				t.Fatal("command bar shortcut activated the focused review button")
+			}
+			key(ui.KeySpace, 0)
+			if !confirmed {
+				t.Fatal("ordinary Space should still activate a focused review button")
+			}
 			key(ui.KeyEscape, 0)
 			if w.mac.review != nil || w.composer.Hidden || w.mac.input.Value != draft {
 				t.Fatal("cancelling review changed or closed the draft")

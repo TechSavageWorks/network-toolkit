@@ -417,7 +417,9 @@ func (b *Button) Event(x *Ctx, e *Event) bool {
 		}
 		return true
 	case KeyDown:
-		if (e.Key == KeyEnter || e.Key == KeySpace) && b.OnClick != nil {
+		// A modified Space chord is a shortcut, not a button press. In
+		// particular it must not confirm a dialog that suppresses shortcuts.
+		if (e.Key == KeyEnter || (e.Key == KeySpace && e.Mods == 0)) && b.OnClick != nil {
 			b.OnClick()
 			return true
 		}
