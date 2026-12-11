@@ -121,6 +121,7 @@ type speedTestPage struct {
 	share, shareWrite bool
 	sharePath         *ui.TextField
 	chooseFolder      func(func(string, error))
+	browseShares      func(string, bool) ([]string, error)
 	// request numbers polls so a late answer never replaces a newer one.
 	request     int
 	stop        func()
@@ -139,6 +140,7 @@ func newSpeedTestPage(e *env) ui.Widget {
 	f := e.speedPrefs()
 	p.mode = f.Mode
 	p.site = "cloudflare"
+	p.browseShares = listShareFolders
 	p.chooseFolder = func(done func(string, error)) { chooseShareFolder(e.shell, done) }
 	p.sharePath = ui.NewTextField("Enter a network share path", nil)
 	p.sharePath.Label = "SMB path"
@@ -616,13 +618,10 @@ func (p *speedTestPage) paint(force bool) {
 		kids = append(kids, speedPanel("Internet speed", "Choose the server for this run.", iconBox("globe"), content))
 	} else {
 		if runtime.GOOS == "windows" {
-			value := "peer"
-			if p.share {
-				value = "share"
-			}
-			method := ui.NewSelect([]ui.Option{{Value: "peer", Text: "Toolkit peer"}, {Value: "share", Text: "File Share (SMB)"}}, value, func(v string) { p.share = v == "share"; p.paint(true) })
-			method.Label = "LAN test method"
-			method.Disabled = running || p.busy
+			method := speedChoiceButtons("Toolkit peer", "File Share (SMB)", p.share, running || p.busy, func(share bool) {
+				p.share = share
+				p.paint(true)
+			})
 			kids = append(kids, marginBottom(speedField("LAN test method", method, 0), 12))
 		}
 		if p.share {
@@ -797,26 +796,43 @@ func (p *speedTestPage) runButton(running bool, label string) ui.Widget {
 	return b
 }
 
+// speedChoiceButtons keeps both alternatives visible. A check marks the current choice in either theme.
+func speedChoiceButtons(first, second string, secondSelected, disabled bool, change func(bool)) ui.Widget {
+	row := ui.HBox(6)
+	row.Wrap = true
+	for index, label := range []string{first, second} {
+		secondChoice := index == 1
+		selected := secondChoice == secondSelected
+		button := newXbtn(label, "", "default", 13, 12, 34, func() {
+			if !selected {
+				change(secondChoice)
+			}
+		})
+		button.Selected, button.Disabled = selected, disabled
+		if selected {
+			button.Kind, button.Icon = "primary", "check"
+			button.Label = label + ", selected"
+		}
+		row.Children = append(row.Children, button)
+	}
+	return row
+}
+
 func (p *speedTestPage) sharePanel(running bool) ui.Widget {
-	mode := "read"
 	pathLabel := "Existing file on the share"
 	start := "Read selected file"
 	if p.shareWrite {
-		mode = "write"
 		pathLabel = "Authorized folder on the share"
 		start = "Write temporary test file"
 	}
-	sel := ui.NewSelect([]ui.Option{{Value: "read", Text: "Read existing file"}, {Value: "write", Text: "Write temporary file"}}, mode, func(v string) {
-		if (v == "write") != p.shareWrite {
-			p.shareWrite = v == "write"
-			p.sharePath.SetValue("")
-			p.paint(true)
-		}
+	disabled := running || p.busy
+	operation := speedChoiceButtons("Read existing file", "Write temporary file", p.shareWrite, disabled, func(write bool) {
+		p.shareWrite = write
+		p.sharePath.SetValue("")
+		p.paint(true)
 	})
-	sel.Label = "File share operation"
-	sel.Disabled = running || p.busy
-	p.sharePath.Disabled = sel.Disabled
-	box := ui.VBox(12, speedField("Operation", sel, 0), speedField(pathLabel, p.sharePath, 0))
+	p.sharePath.Disabled = disabled
+	box := ui.VBox(12, speedField("Operation", operation, 0), speedField(pathLabel, p.sharePath, 0))
 	box.Align = ui.AlignStretch
 	var browse *ui.Button
 	if p.shareWrite {
@@ -842,8 +858,16 @@ func (p *speedTestPage) sharePanel(running bool) ui.Widget {
 			p.e.shell.OpenFile("Choose a file on a network share", []app.FileFilter{{Label: "All files", Pattern: "*.*"}}, func(path string) { p.sharePath.SetValue(path); p.invalidate() })
 		})
 	}
-	browse.Disabled = sel.Disabled
-	box.Children = append(box.Children, browse)
+	browse.Disabled = disabled
+	if p.shareWrite {
+		server := ui.NewButton("Browse server shares", "network", ui.BtnDefault, func() { p.openShareBrowser(p.browseShares) })
+		server.Disabled = disabled
+		choices := ui.HBox(8, server, browse)
+		choices.Wrap = true
+		box.Children = append(box.Children, choices)
+	} else {
+		box.Children = append(box.Children, browse)
+	}
 	box.Children = append(box.Children, helpLine("Read up to 32 MiB from an existing file, or create a new 32 MiB file in the shared folder you choose or enter. Windows removes the test file on close."), p.runButton(running, start))
 	return speedPanel("File Share (SMB)", "File-transfer throughput includes storage and cache effects. Uses your current Windows access.", iconBox("folder"), box)
 }

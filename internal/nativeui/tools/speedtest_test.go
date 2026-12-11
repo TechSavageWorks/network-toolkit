@@ -5,7 +5,10 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -234,14 +237,38 @@ func TestSpeedServerAndFileShareControls(t *testing.T) {
 		return
 	}
 	p.setMode("lan")
-	choose("LAN test method", "share")
+	choice := func(label string, selected bool) *xbtn {
+		t.Helper()
+		var found *xbtn
+		ui.Walk(p, func(w ui.Widget) bool {
+			if button, ok := w.(*xbtn); ok && button.Text == label {
+				found = button
+			}
+			return true
+		})
+		if found == nil || found.Disabled || found.Selected != selected {
+			t.Fatalf("missing enabled %q button with selected=%t", label, selected)
+		}
+		return found
+	}
+	choice("Toolkit peer", true)
+	choice("File Share (SMB)", false).OnClick()
+	choice("File Share (SMB)", true)
+	choice("Toolkit peer", false)
+	choice("Read existing file", true)
+	choice("Write temporary file", false)
+	if se.posted("/api/speed-test/start")["site"] != "hetzner-hel" {
+		t.Fatal("selecting LAN method started a test")
+	}
 	p.sharePath.SetValue(`\\fixture\share\existing.bin`)
 	run()
 	got = se.posted("/api/speed-test/start")
 	if got["download"] != true || got["kind"] != "share" || got["sharePath"] != p.sharePath.Value {
 		t.Fatal("incorrect share read")
 	}
-	choose("File share operation", "write")
+	choice("Write temporary file", false).OnClick()
+	choice("Read existing file", false)
+	choice("Write temporary file", true)
 	if p.sharePath.Value != "" {
 		t.Fatal("write reused a read path")
 	}
@@ -258,6 +285,10 @@ func TestSpeedServerAndFileShareControls(t *testing.T) {
 	const original = `\\fixture\share`
 	const nested = original + `\selected folder`
 	p.sharePath.SetValue(original)
+	choice("Write temporary file", true).OnClick()
+	if p.sharePath.Value != original {
+		t.Fatal("reselecting write cleared the destination")
+	}
 	var answer string
 	p.chooseFolder = func(done func(string, error)) { done(answer, nil) }
 	for _, tc := range []struct{ picked, want string }{{"", original}, {`C:\local`, original}, {nested, nested}} {
@@ -268,6 +299,95 @@ func TestSpeedServerAndFileShareControls(t *testing.T) {
 		}
 		if se.posted("/api/speed-test/start")["upload"] != false {
 			t.Fatal("browsing started a write test")
+		}
+	}
+
+	// Drive the actual write form and its modal, with no network access.
+	const serverPath = `\\fixture`
+	const shareRoot = serverPath + `\shared documents`
+	const selected = shareRoot + `\nested`
+	p.browseShares = func(path string, server bool) ([]string, error) {
+		switch {
+		case server && path == serverPath:
+			return []string{"shared documents"}, nil
+		case !server && path == shareRoot:
+			return []string{"nested"}, nil
+		case !server && path == selected:
+			return nil, nil
+		default:
+			return nil, os.ErrPermission
+		}
+	}
+	button := func(root ui.Widget, name string) *ui.Button {
+		var match *ui.Button
+		ui.Walk(root, func(w ui.Widget) bool {
+			if b, ok := w.(*ui.Button); ok && b.Text == name {
+				match = b
+			}
+			return true
+		})
+		return match
+	}
+	openBrowser := func() *ui.Dialog {
+		b := button(p, "Browse server shares")
+		if b == nil || b.Disabled {
+			t.Fatal("missing server browser")
+		}
+		b.OnClick()
+		for _, overlay := range h.ui.Overlays() {
+			if d, ok := overlay.Widget.(*ui.Dialog); ok && d.Title == "Browse server shares" {
+				return d
+			}
+		}
+		t.Fatal("server browser did not open")
+		return nil
+	}
+	dialog := openBrowser()
+	var address *ui.TextField
+	ui.Walk(dialog, func(w ui.Widget) bool {
+		if f, ok := w.(*ui.TextField); ok && f.Label == "Server or share path" {
+			address = f
+		}
+		return true
+	})
+	if address == nil {
+		t.Fatal("server address unavailable")
+	}
+	address.SetValue("fixture")
+	button(dialog, "Browse").OnClick()
+	h.pump(func() bool { return button(dialog, "shared documents") != nil })
+	if !button(dialog, "Use this folder").Disabled {
+		t.Fatal("server accepted as folder")
+	}
+	button(dialog, "shared documents").OnClick()
+	h.pump(func() bool { return button(dialog, "nested") != nil })
+	button(dialog, "nested").OnClick()
+	h.pump(func() bool { return !button(dialog, "Use this folder").Disabled })
+	button(dialog, "Use this folder").OnClick()
+	if p.sharePath.Value != selected {
+		t.Fatalf("selected folder %q", p.sharePath.Value)
+	}
+	dialog = openBrowser()
+	button(dialog, "Cancel").OnClick()
+	if p.sharePath.Value != selected || se.posted("/api/speed-test/start")["upload"] != false {
+		t.Fatal("Cancel changed destination or browsing started a test")
+	}
+	if os.Getenv("NTK_HOSTED_SHARE_FIXTURE") == "1" && os.Getenv("GITHUB_ACTIONS") == "true" {
+		shares, err := listShareFolders(`\\localhost`, true)
+		if err != nil {
+			t.Fatal("hosted Windows share enumeration:", err)
+		}
+		dir := t.TempDir()
+		drive := filepath.VolumeName(dir)
+		if len(drive) == 2 && slices.Contains(shares, drive[:1]+"$") {
+			if err := os.Mkdir(filepath.Join(dir, "browse fixture"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			folders, err := listShareFolders(`\\localhost\`+drive[:1]+"$"+dir[len(drive):], false)
+			if err != nil || !slices.Contains(folders, "browse fixture") {
+				t.Fatalf("hosted directory listing: %v %v", folders, err)
+			}
+			t.Log("Verified Windows server enumeration and nested folder listing on hosted loopback")
 		}
 	}
 

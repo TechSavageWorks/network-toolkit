@@ -1,0 +1,8 @@
+Network Toolkit 1.21.166
+
+What's New
+- Choose the LAN test method and File Share operation with clearly labeled buttons.
+- Browse the shares on a named Windows server and choose a destination folder.
+
+Additional details
+- Browse server shares uses your Windows access. Start the measurement separately when ready.

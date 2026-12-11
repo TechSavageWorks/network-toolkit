@@ -3,6 +3,7 @@ package platform
 import (
 	"errors"
 	"path/filepath"
+	"runtime"
 
 	"syscall"
 	"unsafe"
@@ -63,4 +64,50 @@ func ChooseShareFolder(owner uintptr) (string, error) {
 		path = filepath.Join(syscall.UTF16ToString(buf), path[len(drive):])
 	}
 	return path, nil
+}
+
+// DiskShares lists disk shares on the one server named by the user using their Windows session.
+func DiskShares(server string) ([]string, error) {
+	api := syscall.NewLazyDLL(filepath.Join(systemDir, "netapi32.dll"))
+	enum := api.NewProc("NetShareEnum")
+	free := api.NewProc("NetApiBufferFree")
+	host, err := syscall.UTF16PtrFromString(server)
+	if err != nil {
+		return nil, err
+	}
+	type shareInfo1 struct {
+		name   *uint16
+		kind   uint32
+		remark *uint16
+	}
+	var resume uint32
+	var names []string
+	for {
+		var data *shareInfo1
+		var read, total uint32
+		status, _, _ := enum.Call(uintptr(unsafe.Pointer(host)), 1, uintptr(unsafe.Pointer(&data)), 65536, uintptr(unsafe.Pointer(&read)), uintptr(unsafe.Pointer(&total)), uintptr(unsafe.Pointer(&resume)))
+		runtime.KeepAlive(host)
+		if data != nil {
+			if status == 0 || status == 234 {
+				for _, share := range unsafe.Slice(data, int(read)) {
+					// The low byte is the resource type; hidden disk shares are still directories.
+					if share.kind&0xff != 0 || share.name == nil {
+						continue
+					}
+					var letters []uint16
+					for ptr := share.name; *ptr != 0; ptr = (*uint16)(unsafe.Add(unsafe.Pointer(ptr), 2)) {
+						letters = append(letters, *ptr)
+					}
+					names = append(names, syscall.UTF16ToString(letters))
+				}
+			}
+			free.Call(uintptr(unsafe.Pointer(data)))
+		}
+		if status == 0 {
+			return names, nil
+		}
+		if status != 234 || read == 0 {
+			return nil, syscall.Errno(status)
+		}
+	}
 }

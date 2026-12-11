@@ -1,3 +1,7 @@
+## LAN method and operation buttons
+
+Windows LAN Speed test shows both methods as buttons. File Share shows both operations, with a check on the selected option. Browse server shares lists disk shares on the server the user enters and lets them choose a subfolder using their Windows access. Choosing a mode only updates the form. [PR 386](https://github.com/TechSavageWorks/network-toolkit/pull/386) records the exact checks and release.
+
 ## SMB write destination picker
 
 Windows LAN File Share write mode has a Choose folder action beside the editable destination. Selecting a shared folder sets the destination. The explicit write action starts the test. Source e6b49ea4afb5475ed7da0114594207501b08954d passed the [Windows and application PR checks](https://github.com/TechSavageWorks/network-toolkit/actions/runs/48826018676) and [branch checks](https://github.com/TechSavageWorks/network-toolkit/actions/runs/48825988183). [PR 385](https://github.com/TechSavageWorks/network-toolkit/pull/385) tracks signed release evidence.
