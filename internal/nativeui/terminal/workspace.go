@@ -45,6 +45,7 @@ type session struct {
 	liveTabAfter       uint64
 	liveTabManual      bool
 	liveTabClearing    bool
+	liveTabCleanup     *liveTabCleanup
 	liveTabPrompt      string
 	viewNote           string
 	outRev, snapRev    uint64
@@ -575,6 +576,9 @@ func (w *Workspace) upsert(info SessionInfo) *session {
 	} else {
 		prev := s.info
 		if prev.State == "connected" && info.State != "connected" {
+			if w.mac != nil {
+				w.mac.stopLiveTabCleanup(s, "")
+			}
 			s.liveTabGen, s.liveTabAfter, s.liveTabPrompt = 0, 0, ""
 			s.liveTabLocal, s.liveTabManual, s.liveTabClearing = false, false, false
 		}

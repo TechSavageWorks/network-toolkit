@@ -1,0 +1,7 @@
+Network Toolkit 1.21.170
+
+What's New
+- Live Tab now clears the temporary Bash line after adding the completion to your draft. Press Tab on the next line without clearing the terminal yourself.
+
+Additional details
+- Toolkit confirms the same empty Bash prompt before re-enabling the send controls. Live Tab never submits the command, and an uncertain result is left alone.

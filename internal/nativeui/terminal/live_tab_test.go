@@ -88,7 +88,7 @@ func TestVisibleLiveTabDraftAndSubmitGuard(t *testing.T) {
 			}
 			key(ui.KeyTab, 0)
 			if len(requests) != 1 || requests[0].Prefix != "sha256su" || requests[0].Generation != 9 ||
-				requests[0].OutputSeq != 1 || requests[0].Clear {
+				requests[0].OutputSeq != 1 || requests[0].Clear || requests[0].Erase {
 				t.Fatalf("bad request: %+v", requests)
 			}
 			key(ui.KeyEnter, ui.ModCtrl)
@@ -107,33 +107,42 @@ func TestVisibleLiveTabDraftAndSubmitGuard(t *testing.T) {
 			if m.input.Value != "printf before\nsha256sum \nprintf after" || m.liveTab != nil || !s.liveTabBlocked() {
 				t.Fatalf("unexpected returned draft %q", m.input.Value)
 			}
-			key(ui.KeyTab, 0)
-			if len(requests) != 1 {
-				t.Fatal("a second request could write over the live line")
+			if len(requests) != 2 || !requests[1].Erase || requests[1].Clear || requests[1].Prefix != "" ||
+				requests[1].OutputSeq != info.LastOutputSeq || requests[1].BytesSent != info.BytesSent {
+				t.Fatalf("missing bounded cleanup request: %+v", requests)
 			}
-			// Emulate the human clearing the terminal with their usual Ctrl+U.
-			// The resulting Clear is engine-only and carries no prefix.
-			m.noteLiveTabManual(s)
-			output("\r\x1b[2Kfixture@bash:~$ ")
-			if len(requests) != 2 || !requests[1].Clear || requests[1].Prefix != "" || s.liveTabBlocked() {
-				t.Fatalf("bad clear: %+v", requests)
+			key(ui.KeyTab, 0)
+			key(ui.KeyEnter, ui.ModCtrl)
+			if len(requests) != 2 || !m.sendB.Disabled || !m.insertB.Disabled || m.review != nil {
+				t.Fatal("could send or stage another attempt before the prompt was clear")
+			}
+			// Use the same single-row erase sequence emitted by Bash/Readline.
+			output("\b\b\b\b\b\b\b\b\b\b\x1b[K")
+			if len(requests) != 2 || !s.liveTabBlocked() {
+				t.Fatal("an echo alone released the send guard")
+			}
+			info.BytesSent++
+			w.apply(&Batch{Next: seq, Sessions: []SessionInfo{info}})
+			if len(requests) != 3 || !requests[2].Clear || requests[2].Erase || requests[2].Prefix != "" ||
+				s.liveTabBlocked() || !u.Ctx.Focused(m.input) || m.input.Value != "printf before\nsha256sum \nprintf after" {
+				t.Fatalf("did not preserve the draft and rearm on the empty prompt: %+v", requests)
 			}
 			info.LiveTabPending = false
 			setDraft("sha256su", len("sha256su"))
 			output("\r\x1b[2KPassword: ")
 			key(ui.KeyTab, 0)
-			if len(requests) != 2 {
+			if len(requests) != 3 {
 				t.Fatal("wrote to a password-looking prompt")
 			}
 			output("\r\x1b[2Kfixture@bash:~$ ")
 			setDraft("one;two", len("one;two"))
 			key(ui.KeyTab, 0)
-			if len(requests) != 2 {
+			if len(requests) != 3 {
 				t.Fatal("wrote a line with unsupported shell punctuation")
 			}
 			setDraft("alpha", len("alpha"))
 			key(ui.KeyTab, 0)
-			if len(requests) != 3 {
+			if len(requests) != 4 || requests[3].Prefix != "alpha" {
 				t.Fatal("new observed prompt did not accept another request")
 			}
 			// Unrelated output is never pasted into the draft.
@@ -142,8 +151,15 @@ func TestVisibleLiveTabDraftAndSubmitGuard(t *testing.T) {
 			if settle != nil {
 				settle()
 			}
-			if m.input.Value != "alpha" || len(requests) != 3 {
+			if m.input.Value != "alpha" || len(requests) != 4 || !s.liveTabBlocked() {
 				t.Fatalf("ambiguous output was used: %q", m.input.Value)
+			}
+			// The app must not clear an unrecognized prompt. Manual recovery
+			// is still supported and must not send any extra editing key.
+			m.noteLiveTabManual(s)
+			output("\r\x1b[2Kfixture@bash:~$ ")
+			if len(requests) != 5 || !requests[4].Clear || requests[4].Erase || s.liveTabBlocked() {
+				t.Fatalf("manual recovery failed: %+v", requests)
 			}
 		})
 	}

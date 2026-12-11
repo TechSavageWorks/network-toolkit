@@ -56,6 +56,8 @@ type liveSession struct {
 	disconnected    bool
 	generation      uint64
 	liveTabAfterSeq uint64
+	liveTabWritten  uint64
+	liveTabErased   bool
 	automation      map[*AutomationSubscription]struct{}
 }
 
@@ -619,6 +621,15 @@ func (m *Manager) writeLoop(s *liveSession, conn transport) {
 			m.mu.Lock()
 			s.queuedInput -= len(data)
 			s.info.BytesSent += uint64(written)
+			// SSH can echo before Write returns. Wake the view once these
+			// scoped writes count as sent, even if their echo arrived first.
+			liveWriteEnd := s.liveTabWritten
+			if s.liveTabErased {
+				liveWriteEnd++
+			}
+			if err == nil && s.info.LiveTabPending && s.info.BytesSent == liveWriteEnd {
+				m.statusLocked(s, "")
+			}
 			m.mu.Unlock()
 			clear(data)
 			if err != nil {

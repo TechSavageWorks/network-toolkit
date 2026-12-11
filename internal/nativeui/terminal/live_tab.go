@@ -35,6 +35,15 @@ type liveTabAttempt struct {
 	cancel, settle func()
 }
 
+// A returned draft and the cleanup of its live line are separate steps.
+// Keep the send guard until the same prompt is seen empty again.
+type liveTabCleanup struct {
+	gen, after, written uint64
+	before              liveTabFrame
+	accepted            bool
+	cancel              func()
+}
+
 func (s *session) liveTabBlocked() bool {
 	return s != nil && (s.liveTabLocal || s.info.LiveTabPending)
 }
@@ -94,10 +103,10 @@ func (m *macroUI) toggleLiveTab() {
 	}
 	if s.liveTabGen != 0 {
 		s.liveTabGen = 0
-		m.liveTabNotice("Live Tab turned off. Clear any unfinished line in the terminal before sending.")
+		m.liveTabNotice("Live Tab turned off.")
 	} else if gen := m.w.targetGen(s.info.ID); gen != 0 && m.mode == "current" && s.info.Type == "ssh" {
 		s.liveTabGen = gen
-		m.liveTabNotice("Live Tab: sends one visible draft line and Tab, never Enter.")
+		m.liveTabNotice("Live Tab uses Bash Tab completion, then clears the temporary line. It never sends Enter.")
 	} else {
 		m.liveTabNotice("Choose Current terminal and connect to an SSH shell first.")
 	}
@@ -125,9 +134,13 @@ func (m *macroUI) refreshLiveTabControls() {
 			}
 		}
 		m.liveTabHint.Tooltip = m.liveTabHint.Text + " Clear the live prompt before sending."
+		if s.liveTabCleanup != nil {
+			m.liveTabHint.Text = "Completion added. Clearing the temporary terminal line…"
+			m.liveTabHint.Tooltip = m.liveTabHint.Text
+		}
 		m.liveTabHint.Hidden = false
 	} else {
-		m.liveTabB.Tooltip = "Use Bash's own Tab completion for this SSH session. Types one draft line and Tab, never Enter."
+		m.liveTabB.Tooltip = "Use standard Bash Tab completion for this SSH session. Uses Ctrl+U to clear a confirmed completion, never Enter."
 	}
 	ts := m.chosen()
 	blocked := m.liveTabBlocks(ts)
@@ -222,6 +235,7 @@ func (m *macroUI) noteLiveTabManual(s *session) {
 	if !s.liveTabBlocked() {
 		return
 	}
+	m.stopLiveTabCleanup(s, "")
 	s.liveTabManual = true
 	if p := m.liveTab; p != nil && p.s == s {
 		m.finishLiveTab(p, "")
@@ -236,29 +250,97 @@ func (m *macroUI) reconcileLiveTab() {
 	}
 	m.observeLiveTab()
 	s := m.w.current()
-	// A human clears the live line with their own normal terminal controls.
-	// Releasing the app's guard does not transmit any terminal characters.
-	if s != nil && s.liveTabManual && !s.liveTabClearing && m.liveTarget(s) &&
-		s.lastSeq > s.liveTabAfter {
-		if f, ok := livePromptFrame(s); ok && liveBashPrompt.MatchString(f.text) {
-			if !s.info.LiveTabPending {
-				s.liveTabLocal, s.liveTabManual, s.liveTabPrompt = false, false, ""
-			} else if gen := m.w.targetGen(s.info.ID); gen != 0 {
-				s.liveTabClearing = true
-				ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-				req := liveTabRequest{Generation: gen, OutputSeq: s.lastSeq, BytesSent: s.info.BytesSent, Clear: true}
-				m.sendLiveTab(ctx, s.info.ID, req, func(err error) {
-					cancel()
-					s.liveTabClearing = false
-					if err == nil {
-						s.info.LiveTabPending, s.liveTabLocal, s.liveTabManual, s.liveTabPrompt = false, false, false, ""
-					}
-					m.refreshLiveTabControls()
-				})
+	if s != nil {
+		m.reconcileLiveTabCleanup(s)
+		// Manual recovery also releases the guard without another key.
+		if s.liveTabManual && !s.liveTabClearing && m.liveTarget(s) && s.lastSeq > s.liveTabAfter {
+			if f, ok := livePromptFrame(s); ok && liveBashPrompt.MatchString(f.text) {
+				if !s.info.LiveTabPending {
+					s.liveTabLocal, s.liveTabManual, s.liveTabPrompt = false, false, ""
+				} else if gen := m.w.targetGen(s.info.ID); gen != 0 {
+					m.releaseLiveTab(s, gen, nil)
+				}
 			}
 		}
 	}
 	m.refreshLiveTabControls()
+}
+
+func (m *macroUI) releaseLiveTab(s *session, gen uint64, c *liveTabCleanup) {
+	s.liveTabClearing = true
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	req := liveTabRequest{Generation: gen, OutputSeq: s.lastSeq, BytesSent: s.info.BytesSent, Clear: true}
+	m.sendLiveTab(ctx, s.info.ID, req, func(err error) {
+		cancel()
+		if m.w.sessions[s.info.ID] != s || m.w.targetGen(s.info.ID) != gen || s.info.State != "connected" {
+			return
+		}
+		s.liveTabClearing = false
+		if err == nil {
+			s.info.LiveTabPending, s.liveTabLocal, s.liveTabManual, s.liveTabPrompt = false, false, false, ""
+			if c != nil && s.liveTabCleanup == c {
+				m.stopLiveTabCleanup(s, "Live completion added. Ready for the next line.")
+			}
+		} else if c != nil && s.liveTabCleanup == c {
+			m.stopLiveTabCleanup(s, "Live completion saved. Check the terminal before trying again.")
+		}
+		m.refreshLiveTabControls()
+	})
+}
+
+func (m *macroUI) startLiveTabCleanup(p *liveTabAttempt) {
+	s := p.s
+	if !m.liveTarget(s) || !s.info.LiveTabPending || s.liveTabManual {
+		m.liveTabNotice("Live completion saved. Clear the unfinished line in the terminal before sending.")
+		return
+	}
+	c := &liveTabCleanup{gen: p.gen, after: s.lastSeq, written: s.info.BytesSent + 1, before: p.before}
+	s.liveTabCleanup = c
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	timer := m.afterLiveTab(2200*time.Millisecond, func() {
+		if s.liveTabCleanup == c {
+			m.stopLiveTabCleanup(s, "Live completion saved. Check and clear the temporary line if it is still at the prompt.")
+		}
+	})
+	c.cancel = func() { cancel(); timer() }
+	req := liveTabRequest{Generation: c.gen, OutputSeq: c.after, BytesSent: s.info.BytesSent, Erase: true}
+	m.sendLiveTab(ctx, s.info.ID, req, func(err error) {
+		if s.liveTabCleanup != c {
+			return
+		}
+		if err != nil {
+			m.stopLiveTabCleanup(s, "Live completion saved. Couldn't confirm that the terminal line was cleared.")
+			return
+		}
+		c.accepted = true
+		m.reconcileLiveTabCleanup(s)
+	})
+	m.refreshLiveTabControls()
+}
+
+func (m *macroUI) stopLiveTabCleanup(s *session, notice string) {
+	if c := s.liveTabCleanup; c != nil {
+		s.liveTabCleanup = nil
+		if c.cancel != nil {
+			c.cancel()
+		}
+		if notice != "" && m.w.current() == s {
+			m.liveTabNotice(notice)
+		}
+		m.refreshLiveTabControls()
+	}
+}
+
+func (m *macroUI) reconcileLiveTabCleanup(s *session) {
+	c := s.liveTabCleanup
+	if c == nil || !c.accepted || s.liveTabClearing || !s.info.LiveTabPending ||
+		!m.liveTarget(s) || m.w.targetGen(s.info.ID) != c.gen ||
+		s.lastSeq <= c.after || s.info.BytesSent != c.written {
+		return
+	}
+	if f, ok := livePromptFrame(s); ok && f == c.before {
+		m.releaseLiveTab(s, c.gen, c)
+	}
 }
 
 func (m *macroUI) stillLiveTab(p *liveTabAttempt) bool {
@@ -305,7 +387,8 @@ func (m *macroUI) observeLiveTab() {
 			return
 		}
 		if m.input.InsertAtCaret(m.w.x, suffix) {
-			m.finishLiveTab(p, "Live completion added to draft. Clear the unfinished line in the terminal before sending.")
+			m.finishLiveTab(p, "")
+			m.startLiveTabCleanup(p)
 		}
 	})
 }
