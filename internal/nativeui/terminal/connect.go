@@ -47,6 +47,9 @@ func (w *Workspace) openConnect(kind string, base *Config) {
 		raw = json.RawMessage(`{}`)
 	}
 	last = SafeConfig(raw)
+	if base == nil && (last.Type == "serial" || kind == "serial") {
+		last.CredentialID = ""
+	}
 	last.SSHCompatibility, last.SSHAutoContinueNotices = "auto", true
 	if base != nil {
 		last = *base
@@ -60,6 +63,11 @@ func (w *Workspace) openConnect(kind string, base *Config) {
 	}
 	f := &connectForm{w: w, draft: last.Normalize()}
 	f.build("")
+	f.show()
+}
+
+func (f *connectForm) show() {
+	w := f.w
 	w.connectOpen = true
 	w.cform = f
 	f.d.OnClose = func() {
@@ -129,10 +137,16 @@ func (f *connectForm) build(profileName string) {
 				return
 			}
 		}
+		if f.draft.Type == "serial" {
+			f.applyCredential("")
+		}
 		f.profileID = ""
 	})
 	typeSel := ui.NewSelect(kinds, f.draft.Type, func(v string) {
 		f.read()
+		if v == "serial" || f.draft.Type == "serial" {
+			f.draft.CredentialID = ""
+		}
 		f.draft.Type = v
 		if v == "telnet" && f.draft.Port == 22 {
 			f.draft.Port = 23
@@ -225,7 +239,7 @@ func (f *connectForm) renderFields() {
 			toggle(c.RunAsAdministrator, "Run as administrator", "", func(v bool) { f.draft.RunAsAdministrator = v }), hint(admin))
 	case c.Type == "serial":
 		port := text(c.SerialPort, "COM3", func(v string) { f.draft.SerialPort = v })
-		kids = append(kids, field("Serial port", port, f.serialPorts(port)),
+		kids = append(kids, field("Serial port", f.serialPorts(port)), f.credentialField(),
 			grid(field("Baud rate", num(c.BaudRate, func(n int) { f.draft.BaudRate = n })),
 				field("Data bits", sel(strconv.Itoa(c.DataBits), [][2]string{{"5", "5"}, {"6", "6"}, {"7", "7"}, {"8", "8"}}, func(v string) { f.draft.DataBits, _ = strconv.Atoi(v) })),
 				field("Stop bits", sel(c.StopBits, [][2]string{{"1", "1"}, {"1.5", "1.5"}, {"2", "2"}}, func(v string) { f.draft.StopBits = v })),
@@ -322,6 +336,10 @@ func (f *connectForm) submit() {
 	if err := c.Validate(w.localShell()); err != nil {
 		f.fail(err.Error())
 		return
+	}
+	// A serial credential reference belongs only to its saved profile.
+	if c.Type == "serial" {
+		c.CredentialID = ""
 	}
 	sec := f.secrets()
 	if c.Type == "telnet" {
@@ -494,16 +512,11 @@ func (w *Workspace) prospectivePaneSize(i int, c Config, reconnecting *session) 
 // The engine only enumerates ports. Selecting an option edits the connection draft.
 func (f *connectForm) serialPorts(port *ui.TextField) ui.Widget {
 	edited := false
-	picker := ui.NewSelect(nil, "", nil)
-	picker.Label = "Detected serial ports"
+	port.Label = "Serial port"
+	port.Trailing, port.Grow, port.Shrink = 32, 1, true
+	port.Choices = []ui.Option{}
 	set := func(v string) { port.SetValue(v); f.draft.SerialPort = v }
-	picker.OnChange = func(v string) {
-		if v != "" {
-			edited = true
-			set(v)
-		}
-	}
-	port.OnChange = func(v string) { edited = true; f.draft.SerialPort = v; picker.Value = v }
+	port.OnChange = func(v string) { edited = true; f.draft.SerialPort = v }
 	status := hint("Enter a COM number or select a detected port.")
 	refresh := func() {
 		if f.w.api.E == nil {
@@ -519,7 +532,7 @@ func (f *connectForm) serialPorts(port *ui.TextField) ui.Widget {
 			if request != f.portRequest || f.w.cform != f || f.draft.Type != "serial" {
 				return
 			}
-			picker.Options = []ui.Option{{Text: "Choose a detected port"}}
+			port.Choices = []ui.Option{}
 			status.Text = "Choose a detected port or enter a COM number."
 			if err != nil {
 				status.Text = "Port discovery failed. Refresh or enter a COM number."
@@ -531,26 +544,18 @@ func (f *connectForm) serialPorts(port *ui.TextField) ui.Widget {
 					if p.Description != "" && p.Description != p.Name {
 						label = p.Description + " (" + p.Name + ")"
 					}
-					picker.Options = append(picker.Options, ui.Option{Value: p.Name, Text: label})
+					port.Choices = append(port.Choices, ui.Option{Value: p.Name, Text: label})
 				}
 				if len(ports) == 1 && port.Value == "" && !edited {
 					set(ports[0].Name)
 				}
 			}
-			picker.Disabled = len(picker.Options) <= 1
-			picker.Value = ""
-			for _, o := range picker.Options {
-				if strings.EqualFold(port.Value, o.Value) {
-					picker.Value = o.Value
-					break
-				}
-			}
 			f.w.shell.Relayout(f.w.x)
 		})
 	}
-	picker.Disabled = true
+
 	refresh()
-	return ui.VBox(4, ui.HBox(6, picker, ui.NewButton("Refresh", "refresh", ui.BtnGhost, refresh)), status)
+	return ui.VBox(4, ui.HBox(6, port, ui.NewButton("Refresh", "refresh", ui.BtnGhost, refresh)), status)
 }
 
 func (f *connectForm) saveProfile() {

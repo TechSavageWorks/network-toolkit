@@ -164,7 +164,10 @@ jobs:
         run: go test -mod=vendor ./internal/nativeui/terminal -run '^TestPlusOpensInlineTerminalChooser$' -count=1 -v
       - name: Verify Native reconnect, serial port discovery and configuration highlighting
         if: runner.environment == 'github-hosted'
-        run: go test -mod=vendor ./internal/nativeui/terminal ./internal/nativeui/syntax -run '^(TestDisconnectShowsStartScreenAndReconnectsOriginalSession|TestSerialPickerDiscovery|TestArubaUnquotedApostrophe)$' -count=1 -v
+        run: go test -mod=vendor ./internal/nativeui/terminal ./internal/nativeui/syntax -run '^(TestDisconnectShowsStartScreenAndReconnectsOriginalSession|TestSerialPickerDiscovery|TestSerialFormProfilePasswordLink|TestArubaUnquotedApostrophe)$' -count=1 -v
+      - name: Verify Password manager editing and vault protection
+        if: runner.environment == 'github-hosted'
+        run: go test -mod=vendor ./internal/nativeui/credentials -count=1
       - name: Start the native window, also for a saved Classic choice
         env:
           GOTOOLCHAIN: local
