@@ -1,3 +1,8 @@
+## 1.21.164 - File-share and Internet speed tests
+
+- Measure SMB file-transfer throughput using an existing file or a temporary file in an authorized folder.
+- Choose a regional Internet download in Ashburn, Falkenstein or Helsinki alongside Cloudflare Auto.
+
 ## 1.21.163 - Serial connection setup
 
 - Choose a detected port or type a COM number in the Serial port field. Refresh keeps your choice.
