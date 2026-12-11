@@ -1,3 +1,7 @@
+## Bottom terminal command bar
+
+The Command bar is a footer toggle and opens a 12px-inset overlay with no terminal resize. Ctrl+Shift+Space toggles it in the active terminal workspace; Escape from its controls closes it and preserves the draft. It shares the existing recipient and Run review UI and retains local Tab completion. Mounted main and standalone fixtures cover minimum-size layout, keyboard and pointer paths, focus, review cancellation, and zero queued bytes before an explicit send. This change does not add a remote completion provider.
+
 ## Multiline terminal command completion
 
 At an idle supported prompt in Current terminal mode, Tab completes literal syntax from a local catalog. Both Windows entry points share the composer. No shell or network completion request is issued. Shift+Tab navigates away. The terminal guide documents supported prompts and limits.

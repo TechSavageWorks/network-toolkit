@@ -314,9 +314,9 @@ func newSidebar(w *Workspace) *sidebar {
 // placeSidebar puts the sidebar left or right of the panel.
 func (w *Workspace) placeSidebar() {
 	if w.store().String("terminalSidebarSide", "right") == "left" {
-		w.Children = []ui.Widget{w.sidebar, w.divider, w.panel}
+		w.Children = []ui.Widget{w.sidebar, w.divider, w.commandLayer}
 	} else {
-		w.Children = []ui.Widget{w.panel, w.divider, w.sidebar}
+		w.Children = []ui.Widget{w.commandLayer, w.divider, w.sidebar}
 	}
 }
 

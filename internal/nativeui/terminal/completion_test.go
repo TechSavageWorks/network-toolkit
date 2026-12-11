@@ -50,6 +50,7 @@ func TestCommandBarTabCompletion(t *testing.T) {
 					t.Fatal("command bar did not receive focus")
 				}
 			}
+			w.toggleCommandBar()
 			m.expanded = true
 			m.renderComposer()
 			focus()

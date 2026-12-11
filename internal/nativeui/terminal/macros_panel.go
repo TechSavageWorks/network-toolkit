@@ -227,13 +227,13 @@ func (m *macroUI) buildComposer() *ui.Box {
 	m.modeSel.Grow, m.modeSel.Shrink = 1, true
 	m.modeSel.Label, m.modeSel.Tooltip = "Send to", "Choose current, selected, or all connected terminals"
 	scope := ui.HBox(4, ui.Text("Send to", 11, ui.WeightSemibold, ui.ToneText), m.modeSel)
-	scope.FixedW = 205
+	scope.FixedW = 192
 	m.chooseB = newBtn("View recipients", "", kindDefault, func() { m.showPicker(!m.pickerOpen) })
 	m.chooseB.Weight, m.chooseB.Font, m.chooseB.PadH = ui.WeightMedium, 10, 5
 	m.chooseB.Grow, m.chooseB.Shrink = 1, true
 	m.countL = ui.Text("0 terminals", 10, ui.WeightNormal, ui.ToneMuted)
 	recips := ui.HBox(4, m.chooseB, m.countL)
-	recips.FixedW = 165
+	recips.FixedW = 154
 	m.input = ui.NewTextArea("Enter a command to send to the chosen terminals", func(v string) {
 		if strings.ContainsAny(v, "\r\n") && !m.expanded {
 			m.expanded = true
@@ -243,15 +243,16 @@ func (m *macroUI) buildComposer() *ui.Box {
 	m.input.Mono, m.input.FontSize, m.input.Radius = true, 12, 6
 	m.input.Node.Label = "Command or text to send"
 	m.input.Grow, m.input.Shrink, m.input.MinW = 1, true, 40
-	m.input.FixedH = 30
-	m.input.Pad, m.input.NoBar = &ui.Insets{Top: 6, Right: 9, Bottom: 6, Left: 9}, true
+	m.input.ID = "terminal-command-bar-input"
+	m.input.FixedH = 62
+	m.input.Pad = &ui.Insets{Top: 7, Right: 9, Bottom: 7, Left: 9}
 	m.input.Complete = m.completeDraft
 	m.input.Tooltip = "Tab: local command suggestions for the current terminal. Shift+Tab: leave the command bar."
 	m.input.OnSubmit = func() { m.send(true) }
 	m.insertB = newBtn("Insert only", "", kindDefault, func() { m.send(false) })
-	m.insertB.PadH = 8
+	m.insertB.PadH, m.insertB.MinW = 8, 94
 	m.sendB = newBtn("Run command", "", kindPrimary, func() { m.send(true) })
-	m.sendB.PadH = 8
+	m.sendB.PadH, m.sendB.MinW = 8, 106
 	m.expandB = newIbtn("maximize", "Expand command input", func() {
 		m.expanded = !m.expanded
 		m.renderComposer()
@@ -259,9 +260,16 @@ func (m *macroUI) buildComposer() *ui.Box {
 	m.expandB.Side, m.expandB.Glyph = 26, 15
 	m.result = &sendMark{}
 	m.result.Hidden = true
-	b := boxed(ui.AxisRow, 5, func(x *ui.Ctx) ui.Style {
-		return ui.Style{Background: x.Theme.Panel, Border: x.Theme.Line, BorderW: 1, BorderSides: ui.Sides(true, false, true, false), Padding: ui.Sym(5, 7)}
-	}, scope, recips, m.input, m.insertB, m.sendB, m.expandB, m.result)
+	recipients := ui.HBox(8, scope, recips)
+	recipients.Wrap, recipients.RowGap, recipients.Align = true, 4, ui.AlignCenter
+	actions := ui.HBox(6, m.insertB, m.sendB)
+	footer := ui.HBox(6, m.expandB, m.result, ui.Spacer(), actions)
+	footer.Wrap, footer.RowGap, footer.Align = true, 4, ui.AlignCenter
+	b := boxed(ui.AxisColumn, 8, func(x *ui.Ctx) ui.Style {
+		return ui.Style{Background: x.Theme.Panel2, Border: x.Theme.Border, BorderW: 1, Radius: x.Theme.Radius, Padding: ui.Uniform(commandBarInset)}
+	}, recipients, m.input, footer)
+	b.Align = ui.AlignStretch
+	b.ID, b.Label, b.Hidden = "terminal-command-bar", "Command bar", true
 	m.composer = b
 	m.activity = newBtn("", "", kindGhost, func() {
 		if m.rec != nil {
@@ -276,7 +284,7 @@ func (m *macroUI) buildComposer() *ui.Box {
 	return b
 }
 
-// showPicker toggles #terminalMacroTargetPicker under the command bar.
+// showPicker toggles the recipient list above the bottom command bar.
 func (m *macroUI) showPicker(open bool) {
 	if open == m.pickerOpen {
 		return
@@ -296,10 +304,12 @@ func (m *macroUI) showPicker(open bool) {
 	}
 	m.pickerOv = &ui.Overlay{Widget: m.buildPicker(), Dismiss: func() { m.showPicker(false) }, Place: func(x *ui.Ctx, win ui.Rect) ui.Rect {
 		c := m.composer.Bounds
-		w := math.Min(420, c.W-12)
-		h := math.Min(340, win.H*0.55)
-		ms := ui.MeasureOf(x, m.pickerOv.Widget, ui.Size{W: w, H: math.Inf(1)})
-		return ui.Rect{X: c.X + 6, Y: c.Bottom() + 3, W: w, H: math.Min(h, ms.H)}
+		width := math.Max(0, math.Min(420, c.W-2*commandBarInset))
+		measured := ui.MeasureOf(x, m.pickerOv.Widget, ui.Size{W: width, H: math.Inf(1)})
+		top := win.Y + commandBarInset
+		height := math.Min(340, math.Min(win.H*0.55, measured.H))
+		y := math.Max(top, c.Y-height-6)
+		return ui.Rect{X: c.X + commandBarInset, Y: y, W: width, H: height}
 	}}
 	x.UI.Open(m.pickerOv)
 }

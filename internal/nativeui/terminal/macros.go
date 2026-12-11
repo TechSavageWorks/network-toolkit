@@ -430,8 +430,7 @@ func (m *macroUI) renderView() {
 }
 
 func (m *macroUI) renderComposer() {
-	visible := !m.w.store().Bool("terminalComposerCollapsed", false)
-	m.composer.Hidden = !visible
+	visible := !m.composer.Hidden
 	m.w.composerT.Selected = visible
 	value := m.input.Value
 	multi := strings.ContainsAny(value, "\r\n")
@@ -459,13 +458,9 @@ func (m *macroUI) renderComposer() {
 	m.insertB.Label = m.insertB.Text
 	m.expandB.Selected = m.expanded
 	if m.expanded {
-		m.input.FixedH = 108
-		m.composer.Align = ui.AlignStart
-		m.expandB.Label, m.expandB.Tooltip = "Collapse command input", "Collapse command input to one row"
+		m.expandB.Label, m.expandB.Tooltip = "Collapse command input", "Return to the compact command input"
 	} else {
-		m.input.FixedH = 30
-		m.composer.Align = ui.AlignCenter
-		m.expandB.Label, m.expandB.Tooltip = "Expand command input", "Expand command input for multiple lines"
+		m.expandB.Label, m.expandB.Tooltip = "Expand command input", "Show more lines of the draft"
 	}
 	if !visible {
 		m.showPicker(false)

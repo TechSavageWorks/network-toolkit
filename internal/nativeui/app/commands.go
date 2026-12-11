@@ -39,10 +39,14 @@ func HelpRows() []HelpRow { return helpRows }
 // PageContent is the shown page's area (the palette lists its buttons).
 func (s *Shell) PageContent() nativeui.Widget { return s.content }
 
-// Shortcut is the window's shortcut hook (UI.Shortcut) for keys pressed
-// while nothing has the focus: F1 and Ctrl+Shift+P reach the shell, which
-// handles them itself when the focus is inside it.
+// Shortcut runs the active page's reserved shortcuts before controls can
+// interpret them, and handles F1 and Ctrl+Shift+P when nothing has the focus.
 func (s *Shell) Shortcut(x *nativeui.Ctx, e *nativeui.Event) bool {
+	if page, ok := s.built[s.Active].(interface {
+		ReservedShortcut(*nativeui.Ctx, *nativeui.Event) bool
+	}); ok && !s.drawer && page.ReservedShortcut(x, e) {
+		return true
+	}
 	if !x.Focused(nil) {
 		return false
 	}
