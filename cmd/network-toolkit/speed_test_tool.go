@@ -98,14 +98,16 @@ func (m *speedTestManager) running() bool {
 }
 
 type speedTestStartRequest struct {
-	Kind     string `json:"kind"`
-	Host     string `json:"host"`
-	Port     int    `json:"port"`
-	Code     string `json:"code"`
-	Streams  int    `json:"streams"`
-	Seconds  int    `json:"seconds"`
-	Download bool   `json:"download"`
-	Upload   bool   `json:"upload"`
+	Site      string `json:"site"`
+	SharePath string `json:"sharePath"`
+	Kind      string `json:"kind"`
+	Host      string `json:"host"`
+	Port      int    `json:"port"`
+	Code      string `json:"code"`
+	Streams   int    `json:"streams"`
+	Seconds   int    `json:"seconds"`
+	Download  bool   `json:"download"`
+	Upload    bool   `json:"upload"`
 }
 
 var errSpeedTestBusy = errors.New("A speed test is already running. Stop it or wait for it to finish.")
@@ -136,9 +138,29 @@ func (m *speedTestManager) start(req speedTestStartRequest) (*speedTestRun, erro
 	}
 	opts := speedtest.Options{Streams: req.Streams, Duration: time.Duration(req.Seconds) * time.Second, Download: req.Download, Upload: req.Upload}.Normalize()
 	var target speedtest.Target
+	var special func(context.Context, func(speedtest.Progress)) (speedtest.Result, error)
 	switch req.Kind {
 	case "internet":
-		target = m.internet()
+		if req.Site == "" || req.Site == "cloudflare" {
+			target = m.internet()
+		} else {
+			if _, ok := speedtest.SiteByID(req.Site); !ok || !req.Download || req.Upload {
+				return nil, errors.New("Choose a listed download server and download only.")
+			}
+			special = func(ctx context.Context, report func(speedtest.Progress)) (speedtest.Result, error) {
+				return speedtest.SiteDownload(ctx, req.Site, report)
+			}
+		}
+	case "share":
+		if err := speedtest.ValidateShare(req.SharePath); err != nil {
+			return nil, err
+		}
+		if req.Download == req.Upload {
+			return nil, errors.New("Choose either read file or write temporary file.")
+		}
+		special = func(ctx context.Context, report func(speedtest.Progress)) (speedtest.Result, error) {
+			return speedtest.Share(ctx, req.SharePath, req.Upload, report)
+		}
 	case "lan":
 		host := strings.TrimSpace(req.Host)
 		host = strings.TrimSuffix(strings.TrimPrefix(host, "["), "]")
@@ -173,14 +195,28 @@ func (m *speedTestManager) start(req speedTestStartRequest) (*speedTestRun, erro
 	go func() {
 		defer close(run.done)
 		defer cancel()
-		defer target.Close()
-		result, err := speedtest.Run(ctx, req.Kind, target, opts, func(p speedtest.Progress) {
+		report := func(p speedtest.Progress) {
 			m.mu.Lock()
 			if run.Status == "running" {
 				run.Progress = &p
 			}
 			m.mu.Unlock()
-		})
+		}
+		var result speedtest.Result
+		var err error
+		if special != nil {
+			result, err = special(ctx, report)
+			if err != nil {
+				note := "Test incomplete."
+				if result.DownloadBytes+result.UploadBytes > 0 {
+					note = "Partial transfer. The measured rate covers only the bytes transferred."
+				}
+				result.Notes = append(result.Notes, note)
+			}
+		} else {
+			defer target.Close()
+			result, err = speedtest.Run(ctx, req.Kind, target, opts, report)
+		}
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		run.Result = &result
@@ -215,8 +251,9 @@ func (m *speedTestManager) start(req speedTestStartRequest) (*speedTestRun, erro
 func (m *speedTestManager) stop() {
 	m.mu.Lock()
 	run := m.run
+	running := run != nil && run.Status == "running"
 	m.mu.Unlock()
-	if run != nil && run.Status == "running" {
+	if running {
 		run.cancel()
 		<-run.done
 	}

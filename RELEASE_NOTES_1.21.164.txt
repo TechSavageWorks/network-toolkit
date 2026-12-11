@@ -1,0 +1,9 @@
+Network Toolkit 1.21.164
+
+What's New
+- LAN Speed Test can read a file from an SMB share or write a temporary test file in a folder you select.
+- Internet Speed Test now offers Hetzner downloads in Ashburn, Falkenstein and Helsinki. Cloudflare Auto stays the default.
+
+Additional details
+- SMB results include storage and cache effects. The test needs only your existing Windows share access.
+- Regional tests measure one HTTPS download of up to 32 MiB. Use Cloudflare Auto for upload, latency and jitter.

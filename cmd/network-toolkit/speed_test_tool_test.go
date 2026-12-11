@@ -44,7 +44,7 @@ func TestSpeedTestAPIGuards(t *testing.T) {
 			t.Fatalf("%s %s: %d", test.method, test.path, r.Code)
 		}
 	}
-	for _, body := range []string{`{"kind":"internet"}`, `{"kind":"other","download":true}`, `{"kind":"lan","download":true,"host":"bad host","port":5299,"code":"123456"}`, `{"kind":"lan","download":true,"host":"192.0.2.1","port":0,"code":"123456"}`, `{"kind":"lan","download":true,"host":"192.0.2.1","port":5299,"code":"12ab"}`, `{"kind":"internet","download":true,"extra":1}`, `not json`} {
+	for _, body := range []string{`{"kind":"internet","site":"unlisted","download":true}`, `{"kind":"internet","site":"hetzner-ash","upload":true}`, `{"kind":"share","sharePath":"relative","download":true}`, `{"kind":"internet"}`, `{"kind":"other","download":true}`, `{"kind":"lan","download":true,"host":"bad host","port":5299,"code":"123456"}`, `{"kind":"lan","download":true,"host":"192.0.2.1","port":0,"code":"123456"}`, `{"kind":"lan","download":true,"host":"192.0.2.1","port":5299,"code":"12ab"}`, `{"kind":"internet","download":true,"extra":1}`, `not json`} {
 		if r := requestApp(a, "POST", "/api/speed-test/start", body, true); r.Code != http.StatusBadRequest {
 			t.Fatalf("%s accepted: %d", body, r.Code)
 		}

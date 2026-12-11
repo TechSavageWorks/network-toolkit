@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -180,5 +181,74 @@ func TestSpeedFormats(t *testing.T) {
 	}
 	if got := speedEstimateText(speedPrefs{Seconds: 30, Download: true, Upload: true}); got != "750 MB" {
 		t.Errorf("estimate %q", got)
+	}
+}
+
+func TestSpeedServerAndFileShareControls(t *testing.T) {
+	h, se := speedHarness(t, map[string]any{})
+	h.shell.Show("speedtest")
+	h.pump(func() bool { return strings.Contains(h.painted(), "Internet speed") })
+	p := speedPages[h.shell]
+	choose := func(label, value string) {
+		t.Helper()
+		var sel *ui.Select
+		ui.Walk(p, func(w ui.Widget) bool {
+			if s, ok := w.(*ui.Select); ok && s.Label == label {
+				sel = s
+			}
+			return true
+		})
+		if sel == nil {
+			t.Fatal("missing selector " + label)
+		}
+		sel.OnChange(value)
+	}
+	run := func() {
+		t.Helper()
+		var b *ui.Button
+		ui.Walk(p, func(w ui.Widget) bool {
+			if btn, ok := w.(*ui.Button); ok && btn.ID == "speed-start" {
+				b = btn
+			}
+			return true
+		})
+		if b == nil {
+			t.Fatal("missing Start button")
+		}
+		b.OnClick()
+		h.pump(func() bool { return !p.busy })
+	}
+	if p.site != "cloudflare" {
+		t.Fatal("Cloudflare default lost")
+	}
+	choose("Internet test server", "hetzner-hel")
+	if se.posted("/api/speed-test/start") != nil {
+		t.Fatal("selecting a server started a test")
+	}
+	run()
+	got := se.posted("/api/speed-test/start")
+	if got["site"] != "hetzner-hel" || got["download"] != true || got["upload"] != nil {
+		t.Fatal("incorrect regional test")
+	}
+	if runtime.GOOS != "windows" {
+		return
+	}
+	p.setMode("lan")
+	choose("LAN test method", "share")
+	p.sharePath.SetValue(`\\fixture\share\existing.bin`)
+	run()
+	got = se.posted("/api/speed-test/start")
+	if got["download"] != true || got["kind"] != "share" || got["sharePath"] != p.sharePath.Value {
+		t.Fatal("incorrect share read")
+	}
+	choose("File share operation", "write")
+	if p.sharePath.Value != "" {
+		t.Fatal("write reused a read path")
+	}
+	p.sharePath.SetValue(`\\fixture\share`)
+	run()
+	got = se.posted("/api/speed-test/start")
+	if got["upload"] != true || got["download"] != false || got["sharePath"] != p.sharePath.Value {
+		t.Fatal("incorrect share write")
 	}
 }

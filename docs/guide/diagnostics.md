@@ -46,14 +46,18 @@ A recording sees this computer's traffic, not every device on the network, and e
 ## Speed test
 **Speed test** measures download, upload, latency (round-trip time) and jitter (how much the latency changes from one reply to the next). It has two tabs.
 
-**Internet** measures this computer's connection to the Internet through Cloudflare's public speed test service (speed.cloudflare.com). Select **Start Internet test**. The result also shows the Cloudflare location that answered and the public address it saw.
+**Internet** defaults to **Cloudflare Auto**. It measures this computer's connection to the Internet through Cloudflare's public speed test service (speed.cloudflare.com). Select **Start Internet test**. The result also shows the Cloudflare location that answered and the public address it saw.
 
-**LAN** measures the network between two computers that both run Network Toolkit, so you can test a link, a switch or a Wi-Fi access point without the Internet in the way. Nothing else is installed on either computer.
+For a regional download, choose a Hetzner location under **Test server**, then select **Start download test**. Each run reads up to 32 MiB from one HTTPS test file into memory. Hetzner receives the public IP for that request. The result identifies the endpoint and city. Throughput is for one download. [Provider test-file instructions](https://docs.hetzner.com/storage/object-storage/troubleshooting/bandwidth-latency-issues/) · [Provider privacy policy](https://www.hetzner.com/legal/privacy-policy/)
+
+**LAN → File Share (SMB)** uses your existing Windows access. For download, choose an existing nonempty file on a network share. For upload, select **Write temporary file** and enter a network folder where you have write access. The test creates a new file and Windows deletes it on close. Each direction transfers up to 32 MiB. The timing includes storage and cache effects.
+
+**LAN → Toolkit peer** measures the network between two computers that both run Network Toolkit, so you can test a link, a switch or a Wi-Fi access point without the Internet in the way. Nothing else is installed on either computer.
 1. On the first computer, open **Speed test** → **LAN** and select **Start server** under *Let other computers test to this one*. It shows this computer's addresses and a six digit access code. Windows may ask whether Network Toolkit may accept connections on your network; allow it for the networks you want to test.
 2. On the second computer, open **Speed test** → **LAN**, enter one of those addresses, the port (5299 unless you changed it) and the access code, then select **Start LAN test**.
 3. Select **Stop server** on the first computer when you are done. A wrong access code is refused, and after ten wrong codes in a minute that computer has to wait.
 
-Download is data sent from the other end to this computer; upload is the reverse. Both directions use several connections at once (**Connections**, 4 by default) for **Seconds each way** (10 by default, 3 to 30). The first moments of each direction are left out of the result, because a new connection starts slowly. **Latency while downloading** and **while uploading** show how much the latency grows when the link is busy: a large increase points to an overloaded router or link (bufferbloat).
+Download is data sent from the other end to this computer; upload is the reverse. For Cloudflare and Toolkit peer, both directions use several connections at once (**Connections**, 4 by default) for **Seconds each way** (10 by default, 3 to 30). The first moments of each direction are left out of the result, because a new connection starts slowly. **Latency while downloading** and **while uploading** show how much the latency grows when the link is busy: a large increase points to an overloaded router or link (bufferbloat).
 
 The test moves real data, about 250 MB at 100 Mbps with the default settings and more on faster connections, so avoid it on metered connections. Results depend on Wi-Fi, other traffic, VPNs and the far end; on a fast LAN a computer's own disk, CPU or network adapter can be the limit. **Copy result** copies a short summary. The history lists the tests of this session only and is not saved.
 

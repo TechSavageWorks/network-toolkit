@@ -89,7 +89,7 @@ func (c *Cloudflare) request(ctx context.Context, method, path string, body io.R
 
 // Describe reads the Cloudflare location and the address it sees.
 func (c *Cloudflare) Describe(ctx context.Context) Info {
-	info := Info{Server: "Cloudflare"}
+	info := Info{Server: "Cloudflare", Endpoint: c.base()}
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	client := c.client()
