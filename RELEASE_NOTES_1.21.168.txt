@@ -1,0 +1,8 @@
+Network Toolkit 1.21.168
+
+What's New
+- Open the multiline Command bar from the bottom of Terminal, or press Ctrl+Shift+Space.
+- Press Esc to tuck it away without losing your draft. Opening it doesn't resize the terminal.
+
+Additional details
+- Tab still offers local syntax suggestions. The existing multiline review controls when commands are sent.

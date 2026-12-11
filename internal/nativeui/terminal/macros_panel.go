@@ -257,7 +257,7 @@ func (m *macroUI) buildComposer() *ui.Box {
 		m.expanded = !m.expanded
 		m.renderComposer()
 	})
-	m.expandB.Side, m.expandB.Glyph = 26, 15
+	m.expandB.Side, m.expandB.Glyph = 30, 15
 	m.result = &sendMark{}
 	m.result.Hidden = true
 	recipients := ui.HBox(8, scope, recips)

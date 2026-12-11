@@ -4,7 +4,7 @@ The Command bar is a footer toggle and opens a 12px-inset overlay with no termin
 
 ## Multiline terminal command completion
 
-At an idle supported prompt in Current terminal mode, Tab completes literal syntax from a local catalog. Both Windows entry points share the composer. No shell or network completion request is issued. Shift+Tab navigates away. The terminal guide documents supported prompts and limits.
+At an idle supported prompt in Current terminal mode, Tab completes literal syntax from a local catalog. Both Windows entry points share the composer. No shell or network completion request is issued. Shift+Tab navigates away. The terminal guide documents supported prompts and limits. Source 3a3a27d209f63b9c0e89387e9fa3e0df185dca1d passed [PR checks](https://github.com/TechSavageWorks/network-toolkit/actions/runs/48844447613) and [push checks](https://github.com/TechSavageWorks/network-toolkit/actions/runs/48844419968). [PR 387](https://github.com/TechSavageWorks/network-toolkit/pull/387) carries signed release evidence.
 
 ## LAN method and operation buttons
 

@@ -102,17 +102,16 @@ func (w *Workspace) ReservedShortcut(x *ui.Ctx, e *ui.Event) bool {
 	if e.Kind != ui.KeyDown || w.composer == nil || x.UI == nil {
 		return false
 	}
-	if focus := x.UI.Focus(); focus != nil && !withinVisible(w, focus) {
+	if e.Key == ui.KeySpace && e.Mods == ui.ModCtrl|ui.ModShift {
+		if focus := x.UI.Focus(); focus != nil && !withinVisible(w, focus) {
+			return false
+		}
+	} else if e.Key != ui.KeyEscape || e.Mods != 0 || w.composer.Hidden ||
+		(!withinVisible(w.composer, x.UI.Focus()) && !x.Focused(w.composerT)) {
 		return false
 	}
-	toggle := e.Key == ui.KeySpace && e.Mods == ui.ModCtrl|ui.ModShift
-	dismiss := e.Key == ui.KeyEscape && e.Mods == 0 && !w.composer.Hidden &&
-		(withinVisible(w.composer, x.UI.Focus()) || x.Focused(w.composerT))
-	if toggle || dismiss {
-		w.toggleCommandBar()
-		return true
-	}
-	return false
+	w.toggleCommandBar()
+	return true
 }
 
 func init() {

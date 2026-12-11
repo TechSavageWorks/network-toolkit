@@ -223,7 +223,7 @@ func (w *Workspace) build() {
 	w.pasteB = newIbtn("upload", "Paste into terminal", func() { w.pasteClipboard() })
 	w.composerT = newBtn("Command bar", "terminal", kindGhost, w.toggleCommandBar)
 	w.composerT.ID = "terminal-command-bar-toggle"
-	w.composerT.Font, w.composerT.H = 11, 24
+	w.composerT.Font, w.composerT.H = 11, 28
 	w.composerT.Tooltip = "Show or hide the command bar (Ctrl+Shift+Space). Esc keeps your draft."
 	w.settingsT = newBtn("Settings", "settings", kindGhost, func() {
 		if w.single() {
