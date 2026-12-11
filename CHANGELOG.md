@@ -1,3 +1,7 @@
+## 1.21.166 - LAN speed test buttons
+
+- Choose the test method and file operation with visible buttons.
+
 ## 1.21.165 - Browse for a File Share write destination
 
 - Choose a shared folder or mapped network drive inside the LAN File Share write test.
