@@ -1,3 +1,7 @@
+## 1.21.167 - Terminal command bar completion
+
+- Complete a common command word or see local alternatives in a multiline terminal draft.
+
 ## 1.21.166 - LAN speed test buttons
 
 - Choose the test method and file operation with visible buttons.

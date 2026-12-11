@@ -1,0 +1,7 @@
+Network Toolkit 1.21.167
+
+What's New
+- Press Tab to complete common command words while preparing multiple lines in the terminal command bar.
+
+Additional details
+- Suggestions use local syntax lists for recognized network and Windows prompts. Shift+Tab moves focus. Insert and Run keep their existing reviews.
