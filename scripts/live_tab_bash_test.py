@@ -1,4 +1,4 @@
-"""Offline Bash/Readline smoke test for the literal-prefix + HT contract."""
+"""Offline Bash/Readline smoke test for the literal-prefix, HT, and line-erase contract."""
 import os
 import select
 import shutil
@@ -13,7 +13,7 @@ if os.name == "posix":
 
 @unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "needs a local Bash PTY")
 class LiveTabBashTests(unittest.TestCase):
-    def test_one_tab_completes_without_running_the_line(self):
+    def test_two_tabs_with_automatic_erase_without_running_any_line(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             marker = root / "command-executed"
@@ -50,6 +50,15 @@ class LiveTabBashTests(unittest.TestCase):
                 # with no Return or newline.
                 os.write(fd, b"\x1b[200~ntk_fixture_complet\x1b[201~\t")
                 read_until(b"ntk_fixture_completion ")
+                self.assertFalse(marker.exists())
+                # A single Ctrl+U is the only additional input. Bash must
+                # empty the line in place, not execute it or change prompts.
+                os.write(fd, b"\x15")
+                read_until(b"\x1b[K")
+                os.write(fd, b"\x1b[200~ntk_fixture_comple\x1b[201~\t")
+                read_until(b"ntk_fixture_completion ")
+                os.write(fd, b"\x15")
+                read_until(b"\x1b[K")
                 self.assertFalse(marker.exists())
             finally:
                 os.close(fd)

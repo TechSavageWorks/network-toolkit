@@ -12,13 +12,15 @@ var (
 
 // LiveTabRequest is scoped to one existing transport and one observed screen.
 // Clear releases the local input guard after the operator has cleared the live
-// line. It never writes to the terminal.
+// line. It never writes to the terminal. Erase only requests the fixed
+// Readline line-editing key after a staged draft; it cannot supply input.
 type LiveTabRequest struct {
 	Generation uint64 `json:"generation"`
 	OutputSeq  uint64 `json:"outputSeq"`
 	BytesSent  uint64 `json:"bytesSent"`
 	Prefix     string `json:"prefix,omitempty"`
 	Clear      bool   `json:"clear,omitempty"`
+	Erase      bool   `json:"erase,omitempty"`
 }
 
 const maxLiveTabPrefix = 128
@@ -40,15 +42,17 @@ func ValidLiveTabPrefix(text string) bool {
 	return true
 }
 
-// LiveTab makes one queue entry containing a checked literal paste and HT.
+// LiveTab stages a checked literal paste and HT, erases a staged line with a
+// single Readline editing key, or releases the guard without writing.
 // The fixed Readline paste delimiters prevent draft characters from becoming
 // editing shortcuts; the frontend only requests this in bracketed-paste mode.
-// There is no CR or LF anywhere in the packet. It never uses the general Send/review code or adds a line-ending. Validation
-// and enqueue share a lock so old output, replacement transports, or queue
-// occupants cannot redirect or race this attempt.
+// Neither packet can contain CR or LF, and neither uses the general Send path.
+// Validation and enqueue share a lock to reject stale output, replacement
+// transports, and intervening input.
 func (m *Manager) LiveTab(id string, req LiveTabRequest) error {
-	if req.Generation == 0 || req.OutputSeq == 0 ||
-		(req.Clear && req.Prefix != "") || (!req.Clear && !ValidLiveTabPrefix(req.Prefix)) {
+	if req.Generation == 0 || req.OutputSeq == 0 || req.Clear && req.Erase ||
+		((req.Clear || req.Erase) && req.Prefix != "") ||
+		(!req.Clear && !req.Erase && !ValidLiveTabPrefix(req.Prefix)) {
 		return errors.New("Live Tab requires one short plain-text draft line and a current SSH prompt.")
 	}
 	m.mu.Lock()
@@ -67,7 +71,20 @@ func (m *Manager) LiveTab(id string, req LiveTabRequest) error {
 			return ErrLiveTabChanged
 		}
 		s.info.LiveTabPending, s.liveTabAfterSeq = false, 0
+		s.liveTabWritten, s.liveTabErased = 0, false
 		m.statusLocked(s, "")
+		return nil
+	}
+	if req.Erase {
+		if !s.info.LiveTabPending || s.liveTabErased || req.OutputSeq <= s.liveTabAfterSeq ||
+			req.BytesSent != s.liveTabWritten || len(s.automation) != 0 || len(s.input) == cap(s.input) {
+			return ErrLiveTabChanged
+		}
+		// Ctrl+U is Readline's default backward line discard at the end
+		// of the input. Never retry it or release on this same output.
+		s.liveTabErased, s.liveTabAfterSeq = true, req.OutputSeq
+		s.queuedInput++
+		s.input <- []byte{0x15}
 		return nil
 	}
 	if s.info.LiveTabPending {
@@ -78,6 +95,7 @@ func (m *Manager) LiveTab(id string, req LiveTabRequest) error {
 	}
 	packet := []byte("\x1b[200~" + req.Prefix + "\x1b[201~\t")
 	s.info.LiveTabPending, s.liveTabAfterSeq = true, req.OutputSeq
+	s.liveTabWritten, s.liveTabErased = req.BytesSent+uint64(len(packet)), false
 	s.queuedInput += len(packet)
 	s.input <- packet
 	// Tell every view about the guard, including the one that takes ownership

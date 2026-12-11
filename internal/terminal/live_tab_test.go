@@ -104,3 +104,100 @@ func TestLiveTabOnlyQueuesLiteralDraftAndHT(t *testing.T) {
 	default:
 	}
 }
+
+func TestLiveTabErasesOneUnchangedStageAndWaitsForFreshOutput(t *testing.T) {
+	for _, manual := range []bool{false, true} {
+		t.Run(map[bool]string{false: "clean", true: "manual input"}[manual], func(t *testing.T) {
+			conn := newFakeTerminal(false)
+			output := make(chan func([]byte), 1)
+			m := testManager(t, func(_ context.Context, _ ConnectRequest, io transportCallbacks) (transport, error) {
+				output <- io.Output
+				return conn, nil
+			})
+			info, err := m.Connect(terminalRequest())
+			if err != nil {
+				t.Fatal(err)
+			}
+			writeScreen := <-output
+			writeScreen([]byte("fixture@host:~$ "))
+			info = awaitSession(t, m, info.ID, func(s SessionInfo) bool { return s.State == "connected" && s.LastOutputSeq != 0 })
+			packet := []byte("\x1b[200~sha256su\x1b[201~\t")
+			expect := func(want []byte) {
+				t.Helper()
+				select {
+				case b := <-conn.writes:
+					if !bytes.Equal(b, want) || bytes.ContainsAny(b, "\r\n") {
+						t.Fatalf("got %q, want only %q", b, want)
+					}
+				case <-time.After(time.Second):
+					t.Fatalf("missing write %q", want)
+				}
+			}
+			gen := m.AutomationTargets()[0].Generation
+			stage := LiveTabRequest{Generation: gen, OutputSeq: info.LastOutputSeq, BytesSent: info.BytesSent, Prefix: "sha256su"}
+			erase := LiveTabRequest{Generation: gen, OutputSeq: info.LastOutputSeq, BytesSent: info.BytesSent, Erase: true}
+			if err := m.LiveTab(info.ID, erase); !errors.Is(err, ErrLiveTabChanged) {
+				t.Fatalf("erased an unstaged line: %v", err)
+			}
+			if err := m.LiveTab(info.ID, stage); err != nil {
+				t.Fatal(err)
+			}
+			expect(packet)
+			info = awaitSession(t, m, info.ID, func(s SessionInfo) bool { return s.BytesSent == uint64(len(packet)) })
+			erase.BytesSent = info.BytesSent
+			if err := m.LiveTab(info.ID, erase); !errors.Is(err, ErrLiveTabChanged) {
+				t.Fatalf("erase without fresh output: %v", err)
+			}
+			if manual {
+				if err := m.Write(info.ID, []byte("x")); err != nil {
+					t.Fatal(err)
+				}
+				expect([]byte("x"))
+				info = awaitSession(t, m, info.ID, func(s SessionInfo) bool { return s.BytesSent > erase.BytesSent })
+				erase.BytesSent = info.BytesSent
+			}
+			writeScreen([]byte("sha256sum "))
+			info = awaitSession(t, m, info.ID, func(s SessionInfo) bool { return s.LastOutputSeq > erase.OutputSeq })
+			erase.OutputSeq = info.LastOutputSeq
+			if manual {
+				if err := m.LiveTab(info.ID, erase); !errors.Is(err, ErrLiveTabChanged) {
+					t.Fatalf("erased after manual input: %v", err)
+				}
+				return
+			}
+			for _, bad := range []LiveTabRequest{
+				{Generation: gen, OutputSeq: erase.OutputSeq, BytesSent: erase.BytesSent, Erase: true, Prefix: "x"},
+				{Generation: gen, OutputSeq: erase.OutputSeq, BytesSent: erase.BytesSent, Erase: true, Clear: true},
+				{Generation: gen + 1, OutputSeq: erase.OutputSeq, BytesSent: erase.BytesSent, Erase: true},
+			} {
+				if m.LiveTab(info.ID, bad) == nil {
+					t.Fatalf("accepted unsafe erase: %+v", bad)
+				}
+			}
+			if err := m.LiveTab(info.ID, erase); err != nil {
+				t.Fatal(err)
+			}
+			expect([]byte{0x15})
+			info = awaitSession(t, m, info.ID, func(s SessionInfo) bool { return s.BytesSent == erase.BytesSent+1 })
+			clear := LiveTabRequest{Generation: gen, OutputSeq: info.LastOutputSeq, BytesSent: info.BytesSent, Clear: true}
+			if err := m.LiveTab(info.ID, clear); !errors.Is(err, ErrLiveTabChanged) || !info.LiveTabPending {
+				t.Fatalf("send guard released before the empty prompt: %v", err)
+			}
+			writeScreen([]byte("\rfixture@host:~$ \x1b[K"))
+			info = awaitSession(t, m, info.ID, func(s SessionInfo) bool { return s.LastOutputSeq > clear.OutputSeq })
+			erase.BytesSent, erase.OutputSeq = info.BytesSent, info.LastOutputSeq
+			if err := m.LiveTab(info.ID, erase); !errors.Is(err, ErrLiveTabChanged) {
+				t.Fatalf("sent a second erase for the same attempt: %v", err)
+			}
+			clear.OutputSeq = info.LastOutputSeq
+			if err := m.LiveTab(info.ID, clear); err != nil {
+				t.Fatal(err)
+			}
+			stage.OutputSeq, stage.BytesSent = info.LastOutputSeq, info.BytesSent
+			if err := m.LiveTab(info.ID, stage); err != nil {
+				t.Fatalf("next completion was blocked: %v", err)
+			}
+			expect(packet)
+		})
+	}
+}

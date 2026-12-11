@@ -1,3 +1,7 @@
+## 1.21.170 - Live Tab returns to an empty prompt
+
+- Keep the Bash result in the Command bar and automatically clear the temporary terminal line. The next completion can start without manually clearing the prompt. Live Tab still never submits a command.
+
 ## 1.21.169 - Live Bash completion
 
 - Use opt-in Live Tab in the Windows Command bar for a single Bash SSH session. Show the active draft line and use the shell's own Tab, with no Enter or command submission.
