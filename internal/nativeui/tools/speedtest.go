@@ -120,6 +120,7 @@ type speedTestPage struct {
 	site              string
 	share, shareWrite bool
 	sharePath         *ui.TextField
+	chooseFolder      func(func(string, error))
 	// request numbers polls so a late answer never replaces a newer one.
 	request     int
 	stop        func()
@@ -138,6 +139,7 @@ func newSpeedTestPage(e *env) ui.Widget {
 	f := e.speedPrefs()
 	p.mode = f.Mode
 	p.site = "cloudflare"
+	p.chooseFolder = func(done func(string, error)) { chooseShareFolder(e.shell, done) }
 	p.sharePath = ui.NewTextField("Enter a network share path", nil)
 	p.sharePath.Label = "SMB path"
 	number := func(v int, enter func()) *ui.TextField {
@@ -816,14 +818,33 @@ func (p *speedTestPage) sharePanel(running bool) ui.Widget {
 	p.sharePath.Disabled = sel.Disabled
 	box := ui.VBox(12, speedField("Operation", sel, 0), speedField(pathLabel, p.sharePath, 0))
 	box.Align = ui.AlignStretch
-	if !p.shareWrite {
-		browse := ui.NewButton("Choose file", "folder", ui.BtnDefault, func() {
+	var browse *ui.Button
+	if p.shareWrite {
+		browse = ui.NewButton("Choose folder", "folder", ui.BtnDefault, func() {
+			p.chooseFolder(func(path string, err error) {
+				if err != nil {
+					p.e.toast(err.Error(), "error")
+					return
+				}
+				if path == "" || !p.shareWrite || !p.share || p.mode != "lan" {
+					return
+				}
+				if err := speedtest.ValidateShare(path); err != nil {
+					p.e.toast(err.Error(), "error")
+					return
+				}
+				p.sharePath.SetValue(path)
+				p.invalidate()
+			})
+		})
+	} else {
+		browse = ui.NewButton("Choose file", "folder", ui.BtnDefault, func() {
 			p.e.shell.OpenFile("Choose a file on a network share", []app.FileFilter{{Label: "All files", Pattern: "*.*"}}, func(path string) { p.sharePath.SetValue(path); p.invalidate() })
 		})
-		browse.Disabled = sel.Disabled
-		box.Children = append(box.Children, browse)
 	}
-	box.Children = append(box.Children, helpLine("Read up to 32 MiB from an existing file, or create a new 32 MiB file in the folder you enter. Windows removes the test file on close."), p.runButton(running, start))
+	browse.Disabled = sel.Disabled
+	box.Children = append(box.Children, browse)
+	box.Children = append(box.Children, helpLine("Read up to 32 MiB from an existing file, or create a new 32 MiB file in the shared folder you choose or enter. Windows removes the test file on close."), p.runButton(running, start))
 	return speedPanel("File Share (SMB)", "File-transfer throughput includes storage and cache effects. Uses your current Windows access.", iconBox("folder"), box)
 }
 

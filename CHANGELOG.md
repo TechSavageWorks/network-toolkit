@@ -1,3 +1,7 @@
+## 1.21.165 - Browse for a File Share write destination
+
+- Choose a shared folder or mapped network drive inside the LAN File Share write test.
+
 ## 1.21.164 - File-share and Internet speed tests
 
 - Measure SMB file-transfer throughput using an existing file or a temporary file in an authorized folder.

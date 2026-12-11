@@ -1,0 +1,7 @@
+Network Toolkit 1.21.165
+
+What's New
+- Choose a shared folder or mapped network drive from inside the LAN File Share write test.
+
+Additional details
+- Cancelling keeps the previous path. Selecting a folder fills the destination, and the test begins only when you select Write temporary test file.
