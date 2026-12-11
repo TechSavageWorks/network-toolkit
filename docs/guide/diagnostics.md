@@ -66,3 +66,5 @@ Network discovery, SMTP test, Packet capture and Speed test have their own entri
 
 ## Safety
 Review the chosen target, scope and options before starting any scans. A timeout or an unanswered probe does not by itself prove the device is down. See [Network configuration](network-config.md) for protected system changes.
+
+In the Windows File Share write test, use **Choose folder** to browse to a shared folder or mapped network drive. You can also enter the share path. Cancel keeps your current path. Select **Write temporary test file** to start the measurement.

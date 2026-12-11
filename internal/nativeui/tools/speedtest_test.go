@@ -245,7 +245,32 @@ func TestSpeedServerAndFileShareControls(t *testing.T) {
 	if p.sharePath.Value != "" {
 		t.Fatal("write reused a read path")
 	}
-	p.sharePath.SetValue(`\\fixture\share`)
+	var browse *ui.Button
+	ui.Walk(p, func(w ui.Widget) bool {
+		if button, ok := w.(*ui.Button); ok && button.Text == "Choose folder" {
+			browse = button
+		}
+		return true
+	})
+	if browse == nil || browse.Disabled {
+		t.Fatal("missing enabled write folder chooser")
+	}
+	const original = `\\fixture\share`
+	const nested = original + `\selected folder`
+	p.sharePath.SetValue(original)
+	var answer string
+	p.chooseFolder = func(done func(string, error)) { done(answer, nil) }
+	for _, tc := range []struct{ picked, want string }{{"", original}, {`C:\local`, original}, {nested, nested}} {
+		answer = tc.picked
+		browse.OnClick()
+		if p.sharePath.Value != tc.want {
+			t.Fatalf("after choosing %q got %q, want %q", answer, p.sharePath.Value, tc.want)
+		}
+		if se.posted("/api/speed-test/start")["upload"] != false {
+			t.Fatal("browsing started a write test")
+		}
+	}
+
 	run()
 	got = se.posted("/api/speed-test/start")
 	if got["upload"] != true || got["download"] != false || got["sharePath"] != p.sharePath.Value {

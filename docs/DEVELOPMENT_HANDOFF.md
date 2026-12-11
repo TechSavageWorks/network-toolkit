@@ -1,3 +1,7 @@
+## SMB write destination picker
+
+Windows LAN File Share write mode has a Choose folder action beside the editable destination. Selecting a shared folder sets the destination. The explicit write action starts the test. See the folder-picker PR for Windows test and release evidence.
+
 ## LAN file share and Internet server picker
 
 Windows offers File Share (SMB) alongside the existing Toolkit peer. Read measures a selected existing file. Write uses an exclusive new file marked for Windows deletion on close, and reports unconfirmed cleanup. Cloudflare Auto is the default. The other Internet choices are Hetzner's operator-hosted regional test files in Ashburn, Falkenstein and Helsinki. Each explicit run issues one bounded HTTPS download with no redirects or telemetry. See the diagnostics guide for provider documentation. Tests use synthetic files and HTTPS fixtures; the hosted Windows job additionally tries its existing loopback disk share without altering SMB or firewall settings. Source `69cd3a4ad4d455671587d934b8fcef26e41e4846` passed the [PR checks](https://github.com/TechSavageWorks/network-toolkit/actions/runs/48696668115) and [push checks](https://github.com/TechSavageWorks/network-toolkit/actions/runs/48696639147). The hosted loopback SMB read/write ran and passed. [PR 384](https://github.com/TechSavageWorks/network-toolkit/pull/384) tracks the final release evidence.
