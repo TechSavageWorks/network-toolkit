@@ -1,7 +1,6 @@
 package app
 
 import (
-	"encoding/csv"
 	"reflect"
 	"strconv"
 	"strings"
@@ -13,6 +12,14 @@ import (
 	"networktoolkit/internal/nativeui/exportdialog"
 	"networktoolkit/internal/resultexport"
 )
+
+func captureClipboardLines(t *testing.T, text string) []string {
+	t.Helper()
+	if !strings.HasSuffix(text, "\r\n") || strings.Contains(text, "\t") || strings.ContainsAny(strings.ReplaceAll(text, "\r\n", ""), "\r\n") {
+		t.Fatalf("copy is not a space-aligned CRLF text table: %q", text)
+	}
+	return strings.Split(strings.TrimSuffix(text, "\r\n"), "\r\n")
+}
 
 func TestCaptureReportProjectionKeepsCompleteFilteredOrderAndSelection(t *testing.T) {
 	data := captureReportData{Capture: captureInfo{ID: "fixture", Name: "Synthetic capture", Revision: 17}, View: "packets"}
@@ -80,11 +87,13 @@ func TestCaptureReportClipboardPreservesFieldsAndEmptyScope(t *testing.T) {
 	}
 	values := []string{"192.0.2.1", "tab\tinside", "line\nbreak", `a "quoted" value`, "café 東京", ""}
 	h.page.copyResultRow(resultexport.Row{Values: values})
-	r := csv.NewReader(strings.NewReader(h.host.clip))
-	r.Comma = '\t'
-	got, err := r.Read()
-	if err != nil || !reflect.DeepEqual(got, values) {
-		t.Fatalf("row copy did not retain field boundaries: %q %v", got, err)
+	lines := captureClipboardLines(t, h.host.clip)
+	wantWords := []string{"192.0.2.1", "tab", "inside", "line", "a", "\"quoted\"", "value", "café", "東京"}
+	if len(lines) != 2 || !reflect.DeepEqual(strings.Fields(lines[0]), wantWords) || strings.TrimSpace(lines[1]) != "break" {
+		t.Fatalf("row copy lost displayed content, literal quotes or a continuation line: %q", lines)
+	}
+	if strings.Index(lines[0], "line") != strings.Index(lines[1], "break") {
+		t.Fatalf("multiline value moved to a different column: %q", lines)
 	}
 }
 
@@ -178,11 +187,34 @@ func TestCaptureMainCopyUsesFilteredSnapshotAndRejectsStaleView(t *testing.T) {
 	if strings.Contains(h.host.clip, "Standard query") || strings.Contains(h.host.clip, "rendered-only-sentinel") || strings.Contains(h.host.clip, "Source MAC") {
 		t.Fatalf("main Copy included excluded rows or hidden fields: %q", h.host.clip)
 	}
-	read := csv.NewReader(strings.NewReader(h.host.clip))
-	read.Comma = '\t'
-	rows, err := read.ReadAll()
-	if err != nil || len(rows) != 2 || len(rows[0]) != 8 || rows[1][0] != "3" {
-		t.Fatalf("filtered clipboard shape: %v %v", rows, err)
+	lines := captureClipboardLines(t, h.host.clip)
+	if len(lines) != 3 || strings.Trim(lines[1], "- ") != "" || strings.Count(lines[1], "  ") != 7 {
+		t.Fatalf("filtered clipboard must contain eight columns and one result: %q", lines)
+	}
+	headings := []string{"No.", "Recorded (", "Source", "Destination", "Protocol", "Length", "Severity", "Info"}
+	want := []string{"3", "", "198.51.100.7:443", "192.0.2.10:51000", "TCP", "60", "Informational note", "443 \u2192 51000 [RST, ACK]"}
+	starts := make([]int, len(headings))
+	for i, heading := range headings {
+		starts[i] = strings.Index(lines[0], heading)
+		if starts[i] < 0 || i == 0 && starts[i] != 0 || i > 0 && starts[i] <= starts[i-1] {
+			t.Fatalf("filtered clipboard headings changed order or are missing: %q", lines[0])
+		}
+	}
+	for i, start := range starts {
+		end := len(lines[2])
+		if i+1 < len(starts) {
+			end = starts[i+1] - 2
+		}
+		if end < start || end > len(lines[2]) {
+			t.Fatalf("filtered result does not align with heading %q: %q", headings[i], lines[2])
+		}
+		value := strings.TrimSpace(lines[2][start:end])
+		if i == 1 && value == "" || i != 1 && value != want[i] {
+			t.Fatalf("filtered clipboard column %q: got %q, want %q", headings[i], value, want[i])
+		}
+		if i+1 < len(starts) && lines[2][end:starts[i+1]] != "  " {
+			t.Fatalf("filtered clipboard column %q has no aligned separator: %q", headings[i], lines[2])
+		}
 	}
 	h.host.clip = "keep clipboard"
 	h.page.query = "no-match"

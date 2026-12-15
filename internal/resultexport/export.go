@@ -37,8 +37,9 @@ type Report struct {
 }
 
 // Encode writes only the supplied rows and columns. A malformed snapshot is
-// refused instead of silently dropping or misaligning values. txt is a table
-// suitable for the clipboard; csv includes an Excel-friendly UTF-8 BOM.
+// refused instead of silently dropping or misaligning values. txt and copy use
+// aligned columns for a fixed-width font; tsv preserves tab-delimited records
+// and csv includes an Excel-friendly UTF-8 BOM.
 func Encode(report Report, format string) ([]byte, error) {
 	if err := validate(report); err != nil {
 		return nil, err
@@ -47,7 +48,9 @@ func Encode(report Report, format string) ([]byte, error) {
 		report.Title = "Network Toolkit results"
 	}
 	switch strings.ToLower(format) {
-	case "txt", "tsv", "copy":
+	case "txt", "copy":
+		return textReport(report), nil
+	case "tsv":
 		return delimited(report, '\t', false)
 	case "csv":
 		return delimited(report, ',', true)

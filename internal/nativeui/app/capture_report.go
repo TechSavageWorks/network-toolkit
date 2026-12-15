@@ -1,8 +1,6 @@
 package app
 
 import (
-	"bytes"
-	"encoding/csv"
 	"fmt"
 	"sort"
 	"strconv"
@@ -68,19 +66,7 @@ func (p *capturePage) copyResultText(text string) {
 }
 
 func (p *capturePage) copyResultRow(row resultexport.Row) {
-	var b bytes.Buffer
-	w := csv.NewWriter(&b)
-	w.Comma, w.UseCRLF = '\t', true
-	if err := w.Write(row.Values); err != nil {
-		p.shell.Toast(err.Error(), "error")
-		return
-	}
-	w.Flush()
-	if err := w.Error(); err != nil {
-		p.shell.Toast(err.Error(), "error")
-		return
-	}
-	p.copyResultText(b.String())
+	p.copyResultText(string(resultexport.EncodeRow(row.Values)))
 }
 
 func (p *capturePage) copyResultColumn(table resultexport.Table, column string) {

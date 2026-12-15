@@ -1,3 +1,13 @@
+## Takeover brief: aligned text result tables (#395)
+
+Owner-approved follow-up to Stable 1.21.171: make copied text tables more organized, consistent and aligned. Branch fix/aligned-result-text starts from main 149db7ac2c8c16b2152a065cf5e494a9a473010c. Live main, open PRs, tags and the published Stable release were checked immediately before taking the unused 1.21.172 version. Current Windows native interface only; Classic is removed.
+
+The shared result exporter now writes padded plain-text columns and a dashed header divider for txt/copy. Widths use all supplied rows, multiline cells continue in their own columns, and Unicode grapheme measurement uses the existing vendored helper without changing terminal compatibility behavior. DataList and packet row copies use the shared header-free row formatter. Column Copy stays a plain list. Explicit TSV and CSV retain their structured serializers. Filters, sort, selection, frozen export snapshots and empty-result guards remain upstream and unchanged.
+
+Focused fixtures cover ASCII IP/MAC columns, duplicate and empty values, multiline cells/headers, tabs, accents, CJK and supplementary graphemes, Unicode line separators/direction controls, multiple schemas, and a long value beyond row 1,100. Caller fixtures retain complete filtered counts, displayed ordering, hidden-column exclusions, frozen snapshots and stale-view/empty-copy checks. Fictional fixtures only; the owner's pasted network inventory is not committed.
+
+Validation and exact candidate/CI evidence are recorded in the associated PR. Next: finish required push and PR Checks on the exact final head, merge, then verify the full signed Stable release and updater. Windows publication and verification must finish before the README/guide follow-up. No application layout, terminal behavior, scan operation, workflow or user-device access is part of this fix.
+
 ## Published Stable 1.21.171: filtered result copying and selective export (#392)
 
 [Stable 1.21.171](https://github.com/TechSavageWorks/network-toolkit/releases/tag/v1.21.171) is published from 87fb3a2df85511847cf5a38a062eaa12688147b4 through [PR #393](https://github.com/TechSavageWorks/network-toolkit/pull/393). The release tag matches that commit. The current Windows native interface is the target. Classic has been removed and is not a mode or parity target. The merged feature branch was removed by the existing cleanup workflow.
@@ -16,7 +26,7 @@ Integration validation: Local Windows main, Terminal and Text Editor builds and 
 
 The full local Go run passed the application engine, tools and other available packages; unchanged deviceinfo/diag/platform tests that read Linux interface and neighbor data were blocked by this workspace's netlink restrictions. Hosted gates retain those tests unchanged. Two local Node timing assertions failed while the broad builds/tests competed for resources; both unchanged test files passed on the focused rerun (26/26). The pre-existing nightly editor scroll failure passed on its original commit in [attempt 2](https://github.com/TechSavageWorks/network-toolkit/actions/runs/49174065164), with no threshold changes. No owner devices or network scans were used. Hosted validation does not claim physical-device acceptance.
 
-Documentation follows verified Windows publication under the standing Windows-first rule. Branch docs/filtered-results-export updates the README gallery, diagnostics guide and this handoff only, without a version bump or another application release. Gallery images are unedited actual Windows renders of the current controls with synthetic data. Next: complete the documentation PR checks and merge that follow-up; the application release is already available.
+The documentation follow-up merged as PR #394 at 149db7ac2c8c16b2152a065cf5e494a9a473010c after verified Windows publication. Push Checks 49432980203 and PR Checks 49433044604 passed; main Checks 49434383234 also passed. The docs-only Release 49434383164 completed without publishing another version. Gallery images are unedited actual Windows renders of the current controls with synthetic data.
 
 ## Live Tab clears a confirmed Bash completion
 

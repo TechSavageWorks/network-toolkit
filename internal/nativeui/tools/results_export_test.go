@@ -243,9 +243,21 @@ func TestResultExportHTTPRetainsCollapsedHeadersBodyAndStatistics(t *testing.T) 
 	}
 	snapshot := snapshotResultWidgets(job, widgets)
 	text := resultExportText(t, snapshot, resultExportAllColumns(snapshot))
-	for _, want := range []string{"text/html; charset=utf-8", "recorded-header", "HTTP status\t200", "Total time\t12.5 ms", "Response bytes\t37", "<h1>Café fixture</h1>", "https://fixture.example/final"} {
+	for _, want := range []string{"text/html; charset=utf-8", "recorded-header", "<h1>Café fixture</h1>", "https://fixture.example/final"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("HTTP export lost %q: %s", want, text)
+		}
+	}
+	for _, pair := range [][2]string{{"HTTP status", "200"}, {"Total time", "12.5 ms"}, {"Response bytes", "37"}} {
+		found := false
+		for _, line := range resultTextLines(t, text) {
+			if strings.HasPrefix(line, pair[0]+"  ") && strings.TrimSpace(line[len(pair[0]):]) == pair[1] {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("HTTP export lost the field/value pair %q: %s", pair, text)
 		}
 	}
 	base.e.copyResultsSnapshot(snapshot)
