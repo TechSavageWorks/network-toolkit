@@ -44,19 +44,20 @@ Network Toolkit is for network and systems administrators who want their everyda
 - **Test a website:** HTTP and TLS certificate checks for one address; SMTP tests for mail servers.
 - **Discover network devices** and inspect connection details.
 - **Watch targets** with live response-time graphs.
+- **Copy and export results on Windows:** copy a row, a full filtered column or the filtered list. Choose rows and columns for clipboard, CSV, Word, PDF or an interactive HTML report that works offline. See [Copy and export results](docs/guide/diagnostics.md#copy-and-export-results).
 - **Packet capture for everyone:** record while a problem happens, then get a plain answer ("2 problems found") with what each problem means and what to check next. Check a website or device step by step to see where its connection stopped. Experts keep the packet list, filters, technical details and PCAPNG export.
 - **Speed test:** measure download, upload, latency and jitter to the Internet (through Cloudflare's speed test service) or between two computers on your network that both run Network Toolkit, including latency while the link is busy. See the [diagnostics guide](docs/guide/diagnostics.md#speed-test).
 
 ### Connect and transfer
 
-- **Terminal:** connect with SSH, Telnet and supported serial terminals, using saved connections, multiple tabs and macros. Macros run ordered command lists, including multiline Command + Enter steps. Native and Classic share your terminal context-menu choices. The console bar shows which controls need an open session.
+- **Terminal:** connect with SSH, Telnet and supported serial terminals, using saved connections, multiple tabs and macros. Macros run ordered command lists, including multiline Command + Enter steps. Customize the terminal context menu to keep the actions you use. The console bar shows which controls need an open session.
 - **Password manager:** save usernames with passwords or SSH keys in an encrypted vault, with or without a master password; a strength gauge helps you choose one. Save a device's password before you ever connect to it; its SSH host key is checked on the first connection, and a saved password can also answer a Telnet device's login prompts. Each approval prompt can be turned off in Password manager.
 - **File Transfer:** browse, transfer and host files over SFTP, FTP/FTPS and TFTP from one page. In the Native Windows client, drag Explorer items onto the remote file list or drag between the local and remote lists. Review the destination before copying.
 
 <details>
 <summary><b>More about the Terminal</b></summary>
 
-- Native terminal highlights the row under the pointer. Click a highlighted address, interface or status value to copy it. Both Native and Classic show a “Click to copy” hint beside the pointer over a copyable value and a themed confirmation in the pane after copying.
+- The Windows terminal highlights the row under the pointer. Click a highlighted address, interface or status value to copy it. A “Click to copy” hint appears beside the pointer over a copyable value, with a themed confirmation in the pane after copying.
 - Terminal tabs show a recognized device name above its address. Names you set in Saved or Recent take priority. The name follows the session across reconnects and separate windows.
 - When a session disconnects, the **Start a terminal** screen lets you **Reconnect** or press **R**. Choose **View output** to see the previous console output.
 - Switch prompts use the full terminal area from the moment you connect or reconnect, including in split panes.
@@ -82,16 +83,16 @@ See the [Terminal guide](docs/guide/terminal.md).
 - **Windows defaults:** with the Windows setup you can make it your default app for text, configuration, script and source files, or pick it under **Open with** for any other file. You can also make it **replace Windows Notepad** system-wide (the way the Notepad Replacer app does, with administrator approval and a one-click undo), or just set it as the Windows default for text files from **App settings → Editor**.
 - **Picks up where you left off:** like Notepad, it reopens the files and unsaved changes you had open last time.
 - **Text size and drag-out:** hold Ctrl and roll the mouse wheel over the text to change its size. Drag a tab's file icon out of the window to save a copy of it on the desktop or in a folder, or to upload it on a web page.
-- **File row copy cue:** while dragging a Files row inside the Native app, a compact hint follows the pointer and clears on Escape or release, matching the Classic copy cue.
+- **File row copy cue:** while dragging a Files row inside the Windows app, a compact hint follows the pointer and clears on Escape or release.
 - In a narrow Text Editor window, Docs, Connect and Files open over the document. Widen the window to restore your sidebar layout.
 - **Document Map and Document List:** like Notepad++, a **Document Map** at the right edge shows the whole document and the part on screen (drag its edge to widen it; wide enough, a short document shows its text), and the **Document List** in the sidebar lists the open documents. **More** → **View** chooses which of the sidebar's Docs, Connect and Files buttons it shows, or none for the full width.
 - **Keep a separate copy:** in the Text Editor choose **More → Save copy** to export the current text without changing the open tab or clearing its unsaved edits.
 - **Tools menu:** splits lines at a text such as `&`, joins, sorts and de-duplicates lines, decodes and encodes Base64, URL, hex and HTML text and formats JSON and XML, on files of any size. Each tool explains itself with a tiny example, and Base64 decode can decode the part before a few extra characters at the end, so a one-line encoded settings file becomes readable in three steps (see the [Text Editor guide](docs/guide/editor.md#make-a-one-line-encoded-settings-file-readable)).
 - **Find window:** a Notepad++-style window (Ctrl+F, Ctrl+H, Ctrl+M) finds, counts, replaces and marks text with Normal, Extended (`\n`, `\t`) and regular expression modes, in the selection, the document or all open documents. **Find All** lists every match in a Search results panel at the bottom of the editor, even millions of them, and bookmarks (Ctrl+F2, F2) mark lines to come back to.
 - Detached Text Editor windows keep their own sidebar layout. Changing the panel, width or dock in one leaves the main editor layout in place.
-- Choose **More > Text colors** to adjust the editor background, normal text and syntax colors in either interface.
+- Choose **More > Text colors** to adjust the editor background, normal text and syntax colors.
 - **Works with the Terminal:** send selected commands to a Terminal session and bring terminal output back into a document. In a detached SFTP workspace, Edit opens the selected file in the main Text Editor on the same SSH connection.
-- **Move between editor windows:** detach documents into a connected window, or hand eligible local files and drafts to an already open standalone Text Editor. Native and Classic keep unsaved text and supported undo history, and retain the original tab if the destination cannot confirm it.
+- **Move between editor windows:** detach documents into a connected window, or hand eligible local files and drafts to an already open standalone Text Editor. Unsaved text and supported undo history are kept, and the original tab remains if the destination cannot confirm it.
 - Compare two open documents by their tab names and paths, including files with the same name in different folders.
 - **Compare:** marks moved blocks, uses gray spacers to keep matching lines aligned, and can highlight the changed portions of paired lines. It keeps FortiOS policies with matching IDs and UUIDs aligned across inserted blocks.
 - Related right-click commands are grouped in submenus, and Word Wrap works in large files.
@@ -110,6 +111,26 @@ See the [Text Editor guide](docs/guide/editor.md).
 ## Screenshots
 
 Expand a screenshot title to view the image here. All captures use fictional example data.
+
+<details>
+<summary><b>Copy filtered results by column or row</b></summary>
+
+<img src="docs/images/results-copy-light.png" alt="Windows Network discovery with an address filter, column copy icons, row Copy buttons and independent selection checkboxes in the light theme" width="900">
+<img src="docs/images/results-copy-dark.png" alt="The same filtered discovery results and copy controls in the dark theme" width="900">
+
+Copy includes every matching page. The row checkboxes choose results for a selective export.
+
+</details>
+
+<details>
+<summary><b>Choose results and columns for a formatted export</b></summary>
+
+<img src="docs/images/results-export-light.png" alt="Export results dialog with Filtered results, Interactive HTML, column checkboxes, Choose rows, Copy and Export in the light theme" width="900">
+<img src="docs/images/results-export-dark.png" alt="The same result scope, format and column controls in the dark theme" width="900">
+
+The dialog shows the included row and column counts before copying or saving. HTML reports support offline search, sorting, column controls and printing.
+
+</details>
 
 <details>
 <summary><b>Copy cue while dragging an Editor file row</b></summary>
@@ -294,6 +315,7 @@ On Linux (beta), extract the `.tar.gz`, run **`./network-toolkit`** from its fol
 ## How to use
 
 - **Run a check:** pick **Test a target**, enter a host and choose Ping, Trace route, DNS, Ports, Device check or Details.
+- **Copy or share results on Windows:** apply your filters, then use a column or row Copy action, or the main Copy button for all matching rows. Choose **Export results** to select filtered, selected or all rows, choose columns, and save CSV, Word, PDF or interactive HTML. The [copy and export guide](docs/guide/diagnostics.md#copy-and-export-results) explains the options.
 - **Connect to a device:** open **Terminal**, fill in the connection form or pick a saved connection; save its password in **Password manager** first if you like.
 - **Move files:** open **File Transfer** and choose SFTP, FTP/FTPS or TFTP.
 - **Edit or compare a configuration:** open **Text Editor**, open the files and use **Compare**.

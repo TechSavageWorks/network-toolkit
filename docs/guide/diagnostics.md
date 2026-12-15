@@ -25,6 +25,52 @@ Open **Test a website** and enter the address once:
 - **HTTP check:** status, timing, redirects and headers. A bare hostname such as `example.com` is checked as `https://example.com`.
 - **TLS certificate:** the server certificate, validity and trust result. A full address such as `https://example.com/login` is checked using its hostname.
 
+## Copy and export results
+
+The Windows interface shares these controls across Network discovery, target and website tests, other diagnostic and probe results, the **Reports** summary list, Speed test and its history, network utilities, Local network information and Packet capture result views.
+
+### Copy from a result view
+
+| Control | What it copies |
+| --- | --- |
+| Copy icon in a column heading | All values in that column from the full filtered result set, in the current sort order, including rows offscreen and on other pages. |
+| **Copy** on a row | That row's currently displayed fields, in column order. |
+| Main **Copy**, **Copy filtered** or **Copy filtered results** control | Every filtered result in the current sort order, using the currently displayed columns. |
+
+Row checkboxes build a separate export selection. Opening a row's details or pressing its **Copy** button does not change that selection. The selection checkbox in the heading selects or clears matching rows across all pages. Main Copy and column copy continue to use the full filtered result set, even when only a few rows are checked.
+
+### Choose rows, columns and a format
+
+Open **Export** or **Export results** to choose what to include. The dialog takes a fixed snapshot when it opens, so a continuing test cannot change the rows while you choose. Close and reopen it to include newer results.
+
+1. Set **Results to include**:
+
+   | Choice | Included rows |
+   | --- | --- |
+   | **Filtered results** (default) | Every row matching the current filters, including other pages, in the current sort order. |
+   | **Selected rows** | Only selected rows that also match the current filters. Rows hidden by a filter stay excluded. |
+   | **All results** | Every retained result in the snapshot, including rows excluded by the current filters. Choose this explicitly when you need the full set. |
+
+2. Review the column checkboxes for each result set. The currently displayed columns are selected initially. Add other available fields, remove fields, or use **Select all columns** and **Clear columns**.
+3. Use **Choose rows** to adjust the snapshot's selection. Click a row or press Space to include or exclude it. **Select filtered rows** selects all matching rows; **Clear selection** clears them.
+4. Select **Copy** to put the chosen rows and columns on the clipboard as a text table, or choose an **Export format** and select **Export** to save a file.
+
+| Export format | Use |
+| --- | --- |
+| **Interactive HTML** (default) | An offline report with search, sortable column headings, a **Columns** menu, **Reset view** and **Print report**. Only the rows and columns included at export are stored in the file. |
+| **CSV spreadsheet** | Tabular data for spreadsheets and other tools. |
+| **Word document (.docx)** | An editable Word document with formatted result tables. |
+| **PDF document** | A paginated report for reading, printing and sharing. |
+| **Text table (.txt)** | A text file containing the chosen result tables. |
+
+Word and PDF split wide tables into readable column groups, repeat the first selected column to identify each row, and repeat column headings across pages. If the PDF font cannot display a character, it shows a visible [U+code] marker and retains the original Unicode text for copying and extraction.
+
+An empty filter result or selection stays empty. Copy leaves the clipboard unchanged when nothing matches, and the export dialog requires at least one included row and column before **Copy** or **Export** is available. It never substitutes all results for an empty selection.
+
+When a diagnostic also offers **Summary and details**, those fields describe the whole run. Select their columns explicitly to include them alongside the filtered result tables.
+
+In **Reports**, **Export** uses the summary list. **Complete report** is the separate option for full diagnostic records, including JSON for reimport.
+
 ## Packet capture
 Packet capture records this computer's network traffic while a problem happens, then explains what it found in everyday words. You don't need to know how to read packets.
 1. Open **Packet capture**. In **Set up a new capture**, say what the problem is, choose the network connection (Wi-Fi or Ethernet) and, if you know it, enter the website or device that fails. Select **Start**.
@@ -39,7 +85,13 @@ The result starts with a verdict, such as *2 problems found* or *No problems fou
 
 **Packets** lists every packet under a traffic graph. Each bar of the graph is the number of packets recorded in a short stretch of time (the caption says how long, such as 1 s), measured from zero; a mark above a bar means some of its packets carry a clue. Hover a bar for its times, packets, bytes and rates, or click it to list its packets. Hovering a packet in the list marks its bar. The strip beside the list is a map of the capture, one line per packet in the same color as its row, like the Text Editor's Document Map. A bright outline marks the packets on screen and moves down the map as you move through the list. Scroll the mouse wheel over the map to look around without moving the list (scrolling the list brings the map back); drag the outline to move the list, holding it near the map's top or bottom edge to keep going; click a line to go to that packet. A whole-capture map can be added in **Colors & maps**. **Map colors** above the list says what each color means. Change the colors in **Colors & maps**.
 
-**Conversations** shows whether each connection worked, was refused or got no reply, with service names (such as Remote Desktop or Secure web) and device names learned from name lookups in the recording. **Save as** stores the packets as PCAPNG or PCAP for other packet tools, or as a CSV, JSON or text summary. You can also open a saved PCAP or PCAPNG file.
+**Conversations** shows whether each connection worked, was refused or got no reply, with service names (such as Remote Desktop or Secure web) and device names learned from name lookups in the recording. You can also open a saved PCAP or PCAPNG file.
+
+In the current result view, use **Copy** for all filtered results or **Export results** to choose rows, columns and a format with the [shared result controls](#copy-and-export-results). These actions cover **Troubleshooting**, **Packets**, **Conversations**, **Devices / endpoints** and **Statistics**.
+
+**Troubleshooting** reviews the whole retained capture. Its export states that scope; packet-list filters do not change the findings shown in that view.
+
+**Capture file** opens **Save packet file** for the original packet export options. Choose **File format**, then **Save shown packets** for all packets matching the current search and filters, or **Save all** for the whole capture. PCAPNG and PCAP preserve the original packets for packet analysis tools. CSV summary, JSON report and Text summary are also available here.
 
 A recording sees this computer's traffic, not every device on the network, and encrypted contents stay encrypted. A short recording with no findings does not prove the network is healthy.
 
@@ -59,7 +111,9 @@ For a regional download, choose a Hetzner location under **Test server**, then s
 
 Download is data sent from the other end to this computer; upload is the reverse. For Cloudflare and Toolkit peer, both directions use several connections at once (**Connections**, 4 by default) for **Seconds each way** (10 by default, 3 to 30). The first moments of each direction are left out of the result, because a new connection starts slowly. **Latency while downloading** and **while uploading** show how much the latency grows when the link is busy: a large increase points to an overloaded router or link (bufferbloat).
 
-The test moves real data, about 250 MB at 100 Mbps with the default settings and more on faster connections, so avoid it on metered connections. Results depend on Wi-Fi, other traffic, VPNs and the far end; on a fast LAN a computer's own disk, CPU or network adapter can be the limit. **Copy result** copies a short summary. The history lists the tests of this session only and is not saved.
+The test moves real data, about 250 MB at 100 Mbps with the default settings and more on faster connections, so avoid it on metered connections. Results depend on Wi-Fi, other traffic, VPNs and the far end; on a fast LAN a computer's own disk, CPU or network adapter can be the limit.
+
+**Copy result** copies the completed test's result fields as a text table. **Export** opens the [shared result selector](#copy-and-export-results) for row, column and format choices. The history has the same column copy, row copy and filtered export controls. It lists tests from this session only and is not saved.
 
 ## Other diagnostics
 Network discovery, SMTP test, Packet capture and Speed test have their own entries. Adapters, routes, ARP, connections, Wi-Fi and the Hosts file are tabs in **Local network**. Network tests operate only on networks and equipment you are authorized to inspect.
