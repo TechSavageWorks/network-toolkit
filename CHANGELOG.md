@@ -1,3 +1,9 @@
+## 1.21.172 - Aligned text result tables
+
+- Align copied result tables and Text table exports using consistent column widths and a heading separator.
+- Keep multiline values beneath their columns and apply the same spacing to individual row copies.
+- Preserve filtered results, selected rows and columns, plain column lists, and structured CSV/TSV output.
+
 ## 1.21.171 - Filtered copying and selective report exports
 
 - Copy filtered columns, individual result rows and complete filtered result lists across the Windows tools.

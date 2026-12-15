@@ -1,0 +1,10 @@
+Network Toolkit 1.21.172
+
+What's New
+- Copied result tables now use aligned columns and a clear heading separator, including lists with different-length IP addresses and missing values.
+- Individual row copies and Text table exports use the same consistent spacing. Multiline values stay beneath their own columns.
+
+Additional details
+- Text widths use all included rows and columns, including results beyond the current page. Filters, selected rows, selected columns and empty-result behavior are preserved.
+- Plain text is designed for a fixed-width font such as Consolas. CSV and TSV remain structured spreadsheet formats; Word, PDF and interactive HTML keep their formatted layouts.
+- Column Copy remains one value per line. Tabs within text cells use consistent spacing, and control characters are shown as literal escapes rather than moving or reordering adjacent columns.

@@ -33,13 +33,13 @@ func selectedReport() Report {
 
 func TestDelimitedFilesKeepSelectedRowsAndColumns(t *testing.T) {
 	r := selectedReport()
-	for _, format := range []string{"txt", "csv"} {
+	for _, format := range []string{"tsv", "csv"} {
 		data, err := Encode(r, format)
 		if err != nil {
 			t.Fatal(err)
 		}
 		reader := csv.NewReader(strings.NewReader(strings.TrimPrefix(string(data), "\ufeff")))
-		if format == "txt" {
+		if format == "tsv" {
 			reader.Comma = '\t'
 		}
 		rows, err := reader.ReadAll()
@@ -93,7 +93,7 @@ func TestCSVFormulaCellsAreLiteral(t *testing.T) {
 			t.Errorf("formula field %d = %q, want %q", i, rows[i+1][0], want)
 		}
 	}
-	// Clipboard text retains the original values; it is not a CSV file.
+	// Clipboard text does not use CSV formula escaping.
 	clip, err := Encode(r, "txt")
 	if err != nil || !bytes.HasPrefix(clip, []byte("=heading\r\n")) {
 		t.Fatalf("clipboard data unexpectedly modified: %q %v", clip, err)

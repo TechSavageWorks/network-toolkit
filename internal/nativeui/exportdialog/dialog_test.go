@@ -91,7 +91,8 @@ func TestResultExportDialogKeepsItsOwnSnapshot(t *testing.T) {
 	s.Tables[0].VisibleColumns[0] = "name"
 	dialog := resultDialog(t, u)
 	resultButton(t, dialog, "Copy").OnClick()
-	if !strings.Contains(copied, "IP address\tHostname") || !strings.Contains(copied, "192.0.2.1\toriginal") || strings.Contains(copied, "changed") || strings.Contains(copied, "outside") {
+	wantCopy := "IP address  Hostname\r\n----------  --------\r\n192.0.2.1   original\r\n"
+	if copied != wantCopy {
 		t.Fatalf("copy did not preserve the captured filtered snapshot: %q", copied)
 	}
 	resultButton(t, dialog, "Choose rows").OnClick()

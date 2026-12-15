@@ -1,7 +1,6 @@
 package tools
 
 import (
-	"encoding/csv"
 	"fmt"
 	"reflect"
 	"strings"
@@ -66,15 +65,12 @@ func exportFixtureConfig() (*ListConfig, []*exportFixtureRow) {
 	return cfg, values
 }
 
-func readTSV(t *testing.T, text string) [][]string {
+func resultTextLines(t *testing.T, text string) []string {
 	t.Helper()
-	r := csv.NewReader(strings.NewReader(text))
-	r.Comma = '\t'
-	values, err := r.ReadAll()
-	if err != nil {
-		t.Fatal(err)
+	if !strings.HasSuffix(text, "\r\n") || strings.Contains(text, "\t") || strings.ContainsAny(strings.ReplaceAll(text, "\r\n", ""), "\r\n") {
+		t.Fatalf("copy is not a space-aligned CRLF text table: %q", text)
 	}
-	return values
+	return strings.Split(strings.TrimSuffix(text, "\r\n"), "\r\n")
 }
 
 func TestResultSnapshotCopiesFullFilteredModelAndVisibleFields(t *testing.T) {
@@ -98,16 +94,23 @@ func TestResultSnapshotCopiesFullFilteredModelAndVisibleFields(t *testing.T) {
 		t.Fatalf("column copy includes wrong rows: %q", got)
 	}
 	d.CopyFiltered()
-	got := readTSV(t, host.clip)
-	if len(got) != 21 || len(got[0]) != 3 || !reflect.DeepEqual(got[0], []string{"IP address", "Hostname", "Response"}) || got[20][0] != "192.0.2.1" {
+	got := resultTextLines(t, host.clip)
+	if len(got) != 22 || got[0] != "IP address  Hostname   Response" || got[1] != "----------  ---------  ---------" {
 		t.Fatalf("main copy: %#v", got)
+	}
+	for i, line := range got[2:] {
+		n := 20 - i
+		want := fmt.Sprintf("%-10s  %-9s  Responded", fmt.Sprintf("192.0.2.%d", n), fmt.Sprintf("Device %d", n))
+		if line != want {
+			t.Fatalf("filtered row %d is missing, misaligned or out of order: got %q, want %q", i, line, want)
+		}
 	}
 	if strings.Contains(host.clip, "hidden-field") || strings.Contains(host.clip, "Actions") {
 		t.Fatal("copy contains hidden data or action controls")
 	}
 	d.CopyRow(rows[19])
-	if got := readTSV(t, host.clip); len(got) != 1 || !reflect.DeepEqual(got[0], []string{"192.0.2.20", "Device 20", "Responded"}) {
-		t.Fatalf("row copy: %#v", got)
+	if host.clip != "192.0.2.20  Device 20  Responded\r\n" {
+		t.Fatalf("row copy: %q", host.clip)
 	}
 	rows[19].Name, rows[19].Secret = "Changed while running", "new-hidden-value"
 	if snapshot.Filtered.Rows[0].Values[1] != "Device 20" || snapshot.Filtered.Rows[0].Values[3] != "hidden-field-20" {
@@ -204,7 +207,7 @@ func TestResultControlsDoNotSortOrOpenRowsWhenCopying(t *testing.T) {
 		t.Fatal("column copy also sorted, opened a row, or missed another page")
 	}
 	click(table.buttonRect(lastCtx, 0, 1))
-	if got := readTSV(t, host.clip); len(got) != 1 || got[0][0] != "192.0.2.20" || opened != 0 {
+	if host.clip != "192.0.2.20  Device 20  Responded\r\n" || opened != 0 {
 		t.Fatal("row copy changed row detail selection")
 	}
 	click(ui.Rect{X: table.colX(0) + 6, Y: table.rowY[0] + table.vpad(), W: 14, H: 14})
@@ -274,14 +277,17 @@ func TestConfigurationListsDoNotAcquireResultExportControls(t *testing.T) {
 	}
 }
 
-func TestResultRowCopyRetainsTabsNewlinesAndUnicode(t *testing.T) {
+func TestResultRowCopyAlignsTabsNewlinesAndUnicode(t *testing.T) {
 	row := map[string]string{"name": "switch\t\"east\"\nCafé", "value": "2001:db8::1"}
 	cfg := &ListConfig{ID: "text-run", View: "result:fixture:text", Results: true, Rows: func() []any { return []any{row} },
 		Columns: []ListCol{{ID: "name", Name: "Name", Value: func(any) any { return row["name"] }}, {ID: "value", Name: "Value", Value: func(any) any { return row["value"] }}}}
 	d, _, _ := newResultListFixture(t, cfg, listPref{Status: "all"})
-	got := readTSV(t, d.RowCopyText(row))
-	if len(got) != 1 || !reflect.DeepEqual(got[0], []string{row["name"], row["value"]}) {
-		t.Fatalf("row text lost data: %#v", got)
+	got := resultTextLines(t, d.RowCopyText(row))
+	if len(got) != 2 || !reflect.DeepEqual(strings.Fields(got[0]), []string{"switch", "\"east\"", "2001:db8::1"}) || strings.TrimSpace(got[1]) != "Café" {
+		t.Fatalf("row text lost content, literal quotes or a continuation line: %#v", got)
+	}
+	if !strings.HasPrefix(got[1], "Café") || strings.Index(got[0], "2001:db8::1") <= strings.Index(got[0], "\"east\"")+len("\"east\"")+1 {
+		t.Fatalf("row text did not keep its displayed columns: %#v", got)
 	}
 }
 
@@ -315,8 +321,8 @@ func TestResultCardsCopyDisplayedDetailsAndSelectIndependently(t *testing.T) {
 		t.Fatal("card result actions are missing")
 	}
 	rowCopy.OnClick()
-	if got := readTSV(t, host.clip); len(got) != 1 || !reflect.DeepEqual(got[0], []string{"1", "DNS", "success", "Resolved café.example to 192.0.2.8"}) {
-		t.Fatalf("card copy lost displayed details: %#v", got)
+	if host.clip != "1  DNS  success  Resolved café.example to 192.0.2.8\r\n" {
+		t.Fatalf("card copy lost displayed details: %q", host.clip)
 	}
 	checkbox.OnChange(true)
 	if selected := list.ResultSnapshot().Selected.Rows; len(selected) != 1 || selected[0].Values[1] != "DNS" {

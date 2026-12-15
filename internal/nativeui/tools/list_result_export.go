@@ -2,7 +2,6 @@ package tools
 
 import (
 	"crypto/sha256"
-	"encoding/csv"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -298,9 +297,9 @@ func (d *DataList) CopyColumn(id string) {
 	}
 }
 
-// RowCopyText is a header-free tab-separated row in displayed column order.
-// CSV quoting retains embedded tabs/newlines; the clipboard contains no
-// hidden fields, row actions or selected records from another row.
+// RowCopyText is a header-free text row in displayed column order. The shared
+// formatter aligns multiline values without including hidden fields, row
+// actions or selected records from another row.
 func (d *DataList) RowCopyText(row any) string {
 	var values []string
 	for _, col := range d.cfg.Columns {
@@ -308,12 +307,7 @@ func (d *DataList) RowCopyText(row any) string {
 			values = append(values, resultCellText(col, row))
 		}
 	}
-	var b strings.Builder
-	w := csv.NewWriter(&b)
-	w.Comma, w.UseCRLF = '\t', true
-	_ = w.Write(values)
-	w.Flush()
-	return strings.TrimSuffix(b.String(), "\r\n")
+	return string(resultexport.EncodeRow(values))
 }
 
 func (d *DataList) CopyRow(row any) { d.e.copyText(d.RowCopyText(row)) }
