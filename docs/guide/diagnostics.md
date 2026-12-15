@@ -37,6 +37,15 @@ The Windows interface shares these controls across Network discovery, target and
 | **Copy** on a row | That row's currently displayed fields, in column order. |
 | Main **Copy**, **Copy filtered** or **Copy filtered results** control | Every filtered result in the current sort order, using the currently displayed columns. |
 
+Main Copy and **Text table (.txt)** exports pad columns with spaces and place a dashed divider below the headings. Row Copy uses the same spacing without headings. Multiline values continue within their own columns. Column Copy stays a plain list of values. View or paste text tables in a fixed-width font such as Consolas to keep the columns aligned.
+
+Example with fictional devices:
+
+    IP address  MAC address        Hostname   Response
+    ----------  -----------------  ---------  ---------
+    192.0.2.10  00:00:5E:00:53:01  switch-01  Responded
+    192.0.2.20  00:00:5E:00:53:02  printer    Responded
+
 Row checkboxes build a separate export selection. Opening a row's details or pressing its **Copy** button does not change that selection. The selection checkbox in the heading selects or clears matching rows across all pages. Main Copy and column copy continue to use the full filtered result set, even when only a few rows are checked.
 
 ### Choose rows, columns and a format
@@ -61,7 +70,7 @@ Open **Export** or **Export results** to choose what to include. The dialog take
 | **CSV spreadsheet** | Tabular data for spreadsheets and other tools. |
 | **Word document (.docx)** | An editable Word document with formatted result tables. |
 | **PDF document** | A paginated report for reading, printing and sharing. |
-| **Text table (.txt)** | A text file containing the chosen result tables. |
+| **Text table (.txt)** | The chosen result tables with padded columns and a dashed header divider. |
 
 Word and PDF split wide tables into readable column groups, repeat the first selected column to identify each row, and repeat column headings across pages. If the PDF font cannot display a character, it shows a visible [U+code] marker and retains the original Unicode text for copying and extraction.
 

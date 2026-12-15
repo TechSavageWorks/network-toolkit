@@ -44,7 +44,7 @@ Network Toolkit is for network and systems administrators who want their everyda
 - **Test a website:** HTTP and TLS certificate checks for one address; SMTP tests for mail servers.
 - **Discover network devices** and inspect connection details.
 - **Watch targets** with live response-time graphs.
-- **Copy and export results on Windows:** copy a row, a full filtered column or the filtered list. Choose rows and columns for clipboard, CSV, Word, PDF or an interactive HTML report that works offline. See [Copy and export results](docs/guide/diagnostics.md#copy-and-export-results).
+- **Copy and export results on Windows:** copy a row, a full filtered column or the filtered list. Main Copy and TXT exports use padded columns and a header divider. Choose rows and columns for clipboard, CSV, Word, PDF or an interactive HTML report that works offline. See [Copy and export results](docs/guide/diagnostics.md#copy-and-export-results).
 - **Packet capture for everyone:** record while a problem happens, then get a plain answer ("2 problems found") with what each problem means and what to check next. Check a website or device step by step to see where its connection stopped. Experts keep the packet list, filters, technical details and PCAPNG export.
 - **Speed test:** measure download, upload, latency and jitter to the Internet (through Cloudflare's speed test service) or between two computers on your network that both run Network Toolkit, including latency while the link is busy. See the [diagnostics guide](docs/guide/diagnostics.md#speed-test).
 
@@ -315,7 +315,7 @@ On Linux (beta), extract the `.tar.gz`, run **`./network-toolkit`** from its fol
 ## How to use
 
 - **Run a check:** pick **Test a target**, enter a host and choose Ping, Trace route, DNS, Ports, Device check or Details.
-- **Copy or share results on Windows:** apply your filters, then use a column or row Copy action, or the main Copy button for all matching rows. Choose **Export results** to select filtered, selected or all rows, choose columns, and save CSV, Word, PDF or interactive HTML. The [copy and export guide](docs/guide/diagnostics.md#copy-and-export-results) explains the options.
+- **Copy or share results on Windows:** apply your filters, then use a column or row Copy action, or the main Copy button for all matching rows. Choose **Export results** to select filtered, selected or all rows, choose columns, and save TXT, CSV, Word, PDF or interactive HTML. View plain-text tables in a fixed-width font such as Consolas. The [copy and export guide](docs/guide/diagnostics.md#copy-and-export-results) explains the options.
 - **Connect to a device:** open **Terminal**, fill in the connection form or pick a saved connection; save its password in **Password manager** first if you like.
 - **Move files:** open **File Transfer** and choose SFTP, FTP/FTPS or TFTP.
 - **Edit or compare a configuration:** open **Text Editor**, open the files and use **Compare**.
