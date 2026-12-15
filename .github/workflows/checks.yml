@@ -195,6 +195,10 @@ jobs:
       - name: Verify Password manager editing and vault protection
         if: runner.environment == 'github-hosted'
         run: go test -mod=vendor ./internal/nativeui/credentials -count=1
+      - name: Verify new editor documents accept immediate paste
+        env:
+          GOTOOLCHAIN: local
+        run: go test -mod=vendor ./internal/nativeui/editor -run '^TestEditorNewDocument' -count=1 -v
       - name: Start the native window, also for a saved Classic choice
         env:
           GOTOOLCHAIN: local

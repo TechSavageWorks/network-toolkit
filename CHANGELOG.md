@@ -1,3 +1,9 @@
+## 1.21.173 - New document paste crash
+
+- Fix the app closing when text is pasted before a new document finishes opening.
+- Keep pending typing and paste in order and attached to the original tab, with the clipboard and other unsaved documents preserved.
+- Safely reject edits after failed opens and protect pending input from premature save, undo or tab close.
+
 ## 1.21.172 - Aligned text result tables
 
 - Align copied result tables and Text table exports using consistent column widths and a heading separator.

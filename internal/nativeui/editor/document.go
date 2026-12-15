@@ -63,6 +63,13 @@ type Document struct {
 	atEnd bool
 	// loaded is false until the first page arrives.
 	loaded bool
+	// opened stays true once the first page arrived, even while a later page
+	// is being read. A failed open must never accept edits by offset.
+	opened bool
+	// openingInput counts input accepted before the first page was ready.
+	// It belongs to this document and counts as unsaved until applied.
+	openingInput int
+	closed       bool
 	// Local totals, kept current by local edits before the engine answers.
 	lineCount int64
 	units     int64
@@ -137,7 +144,7 @@ func (d *Document) Name() string {
 
 // Dirty reports unsaved changes, counting edits the engine has not answered yet.
 func (d *Document) Dirty() bool {
-	return d.dirty || d.savedFormat.Encoding != "" && d.Format != d.savedFormat
+	return d.openingInput > 0 || d.dirty || d.savedFormat.Encoding != "" && d.Format != d.savedFormat
 }
 
 // Lines is the document's line count.
@@ -282,6 +289,7 @@ func (d *Document) openWithInput(ctx context.Context, mode string, feed func(con
 
 // setPage keeps the whole lines of a window.
 func (d *Document) setPage(w Window) {
+	d.opened = true
 	text := w.Text
 	lines := strings.Split(text, "\n")
 	end := w.Start+u16len(text) >= w.Units
@@ -388,32 +396,53 @@ func (d *Document) reread(n int64) {
 	d.read(max(0, n-pageMargin))
 }
 
+// editBlocked explains why this document cannot accept text yet. Page-cache
+// misses are separate: an open document can still be edited by offset.
+func (d *Document) editBlocked() string {
+	if d.closed {
+		return "That document is no longer open."
+	}
+	if d.Loading {
+		return "That document is still loading."
+	}
+	if !d.opened {
+		if d.Err != "" {
+			return "Could not open the document: " + d.Err
+		}
+		return "The document is not ready for editing."
+	}
+	if d.Binary {
+		return "This file is not text. It is shown read-only."
+	}
+	if d.locked {
+		return "Wait for Replace All to finish."
+	}
+	if d.frozen {
+		return "That document is being moved between windows."
+	}
+	return ""
+}
+
 // Replace changes the text between a and b (in any order) to text, applying
 // it to the page at once and sending it to the engine. It returns the
 // position after the new text.
 func (d *Document) Replace(a, b Pos, text string) (Pos, error) {
-	if d.Binary {
-		return a, errors.New("This file is not text. It is shown read-only.")
-	}
-	if d.locked {
-		return a, errors.New("Wait for Replace All to finish.")
-	}
-	if d.frozen {
-		return a, errors.New("That document is being moved between windows.")
+	if msg := d.editBlocked(); msg != "" {
+		return a, errors.New(msg)
 	}
 	if b.Less(a) {
 		a, b = b, a
 	}
 	from, ok1 := d.offset(a)
 	to, ok2 := d.offset(b)
-	if !ok1 || !ok2 {
+	la, haveA := d.Line(a.Line)
+	lb, haveB := d.Line(b.Line)
+	if !ok1 || !ok2 || !haveA || !haveB {
 		return a, errors.New("Scroll to the text first.")
 	}
 	text = normalizeNewlines(text)
 	d.seq++
 	// Apply to the page.
-	la, _ := d.Line(a.Line)
-	lb, _ := d.Line(b.Line)
 	merged := la[:byteAt(la, a.Col)] + text + lb[byteAt(lb, b.Col):]
 	parts := strings.Split(merged, "\n")
 	i, j := a.Line-d.first, b.Line-d.first
@@ -460,7 +489,7 @@ func (d *Document) send(from, to int64, text string) {
 // outside the page, such as Select all of a large file). The page is read
 // again afterwards.
 func (d *Document) ReplaceOffsets(from, to int64, text string, after func()) {
-	if d.Binary || d.locked || d.frozen {
+	if d.editBlocked() != "" {
 		return
 	}
 	if d.onEdit != nil {
@@ -477,7 +506,7 @@ func (d *Document) ReplaceOffsets(from, to int64, text string, after func()) {
 
 // History is Undo (redo false) or Redo. done gets the new metadata.
 func (d *Document) History(redo bool, done func()) {
-	if d.Binary || d.locked || d.frozen {
+	if d.editBlocked() != "" || d.openingInput > 0 {
 		return
 	}
 	if d.onEdit != nil {
@@ -545,6 +574,14 @@ func (d *Document) Save(path string, format Format, overwrite bool, done func(er
 		done(errors.New("This file is not text. It is shown read-only and is never written."))
 		return
 	}
+	if d.openingInput > 0 {
+		done(errors.New("Wait for the pending text to finish before saving."))
+		return
+	}
+	if msg := d.editBlocked(); msg != "" {
+		done(errors.New(msg))
+		return
+	}
 	d.enqueue(func(ctx context.Context) func() {
 		var r SaveResult
 		f := format
@@ -610,17 +647,25 @@ func (d *Document) Reload(done func(error)) {
 
 // Close releases the buffer and stops the worker.
 func (d *Document) Close() {
-	lease := d.Lease
-	if d.moved {
-		lease = 0
+	if d.closed {
+		return
 	}
-	d.enqueue(func(ctx context.Context) func() {
-		if lease != 0 {
-			c, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			_ = d.backend.Release(c, d.UID, lease)
-			cancel()
+	d.closed = true
+	// Open publishes its lease on the window thread. Wait for that callback
+	// before capturing it, including when a loading tab was discarded.
+	d.whenOpen(func() {
+		lease := d.Lease
+		if d.moved {
+			lease = 0
 		}
-		return func() { d.cancel() }
+		d.enqueue(func(ctx context.Context) func() {
+			if lease != 0 {
+				c, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				_ = d.backend.Release(c, d.UID, lease)
+				cancel()
+			}
+			return func() { d.cancel() }
+		})
 	})
 }
 
