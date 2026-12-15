@@ -31,8 +31,8 @@ async function main() {
     await page.goto(pathToFileURL(report).href);
     await page.waitForFunction(() => document.querySelector('.count')?.textContent === '75 of 75 results');
     const sections = page.locator('.report-section');
-    assert.equal(await sections.count(), 2);
-    const scan = sections.nth(0), summary = sections.nth(1);
+    assert.equal(await sections.count(), 3);
+    const scan = sections.nth(0), summary = sections.nth(1), measurements = sections.nth(2);
     const rows = scan.locator('tbody tr');
     const search = scan.getByRole('searchbox', {name: 'Search results'});
     const firstAddress = () => scan.locator('tbody tr:not([hidden]) td:first-child').first().textContent();
@@ -73,12 +73,31 @@ async function main() {
     await page.keyboard.press('Enter');
     assert.equal(await firstAddress(), '192.0.2.75', 'numeric sorting is keyboard accessible');
     assert.equal(await scan.locator('th').nth(2).getAttribute('aria-sort'), 'ascending');
+    let latencies = await scan.locator('tbody tr td:nth-child(3)').allTextContents();
+    assert.deepEqual(latencies.slice(0, 3), ['1 ms', '2.11 ms', '2.5 ms'], 'formatted decimals sort by value rather than their digit groups');
+    assert.deepEqual(latencies.slice(-3), ['1,024.5 ms', 'Not available', ''], 'grouped thousands sort numerically and unavailable/blank values retain their fallback');
     await latencySort.click();
-    assert.equal(await firstAddress(), '192.0.2.1');
+    latencies = await scan.locator('tbody tr td:nth-child(3)').allTextContents();
+    assert.deepEqual(latencies.slice(0, 3), ['Not available', '1,024.5 ms', '74 ms']);
+    assert.deepEqual(latencies.slice(-4), ['2.5 ms', '2.11 ms', '1 ms', ''], 'descending order keeps blanks last');
     await scan.getByRole('button', {name: 'Recorded', exact: true}).click();
     assert.equal(await firstAddress(), '192.0.2.75', 'date columns use date order');
     await reset();
     checks.naturalNumericDateSort = true;
+
+    const sampleOrder = () => measurements.locator('tbody tr td:first-child').allTextContents();
+    const rateSort = measurements.getByRole('button', {name: 'Transfer rate', exact: true});
+    await rateSort.click();
+    assert.deepEqual(await sampleOrder(), ['A', 'C', 'B', 'D'], 'Mbps/Gbps and bytes per second share a numeric scale with stable ties');
+    await rateSort.click();
+    assert.deepEqual(await sampleOrder(), ['B', 'D', 'C', 'A']);
+    const signalSort = measurements.getByRole('button', {name: 'Signal', exact: true});
+    await signalSort.click();
+    assert.deepEqual(await sampleOrder(), ['D', 'A', 'B', 'C'], 'negative displayed decimals sort numerically');
+    await signalSort.click();
+    assert.deepEqual(await sampleOrder(), ['C', 'B', 'A', 'D']);
+    await measurements.getByRole('button', {name: 'Reset view', exact: true}).click();
+    checks.formattedNumericUnitsAndFallback = true;
 
     await scan.locator('.columns summary').click();
     await column(1).uncheck();

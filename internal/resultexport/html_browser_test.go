@@ -32,9 +32,22 @@ func TestResultExportHTMLBrowser(t *testing.T) {
 		case 4:
 			hostname = "中文 😀"
 		}
+		latency := fmt.Sprintf("%d ms", 76-i)
+		switch i {
+		case 1:
+			latency = "1,024.5 ms"
+		case 4:
+			latency = ""
+		case 5:
+			latency = "Not available"
+		case 73:
+			latency = "2.11 ms"
+		case 74:
+			latency = "2.5 ms"
+		}
 		date := time.Date(2026, 1, 1, 9, 0, 0, 0, time.UTC).AddDate(0, 0, 76-i)
 		table.Rows = append(table.Rows, Row{ID: fmt.Sprintf("PRIVATE-ROW-%d", i), Values: []string{
-			fmt.Sprintf("192.0.2.%d", i), hostname, fmt.Sprint(76 - i), date.Format(time.RFC3339),
+			fmt.Sprintf("192.0.2.%d", i), hostname, latency, date.Format(time.RFC3339),
 		}, Severity: "good"})
 	}
 	report := Report{Title: "Filtered network results", Subtitle: "Synthetic export interaction fixture", Scope: "Filtered results", Generated: "2026-12-14T16:00:00Z", Tables: []Table{
@@ -42,6 +55,14 @@ func TestResultExportHTMLBrowser(t *testing.T) {
 		{ID: "PRIVATE-SUMMARY-ID", Title: "Summary", Columns: []Column{{ID: "field", Label: "Field"}, {ID: "value", Label: "Value"}}, Rows: []Row{
 			{ID: "status", Values: []string{"Status", "Completed"}},
 			{ID: "note", Values: []string{"Note", "Filtered selection only"}},
+		}},
+		{ID: "PRIVATE-MEASUREMENTS-ID", Title: "Formatted measurements", Columns: []Column{
+			{ID: "sample", Label: "Sample"}, {ID: "rate", Label: "Transfer rate", Type: "number"}, {ID: "signal", Label: "Signal", Type: "number"},
+		}, Rows: []Row{
+			{ID: "a", Values: []string{"A", "900 Mbps", "-62.5 dBm"}},
+			{ID: "b", Values: []string{"B", "1 Gbps", "-61.5 dBm"}},
+			{ID: "c", Values: []string{"C", "999.5 Mbps", "-61.11 dBm"}},
+			{ID: "d", Values: []string{"D", "125 MB/s", "-70 dBm"}},
 		}},
 	}}
 	data, err := Encode(report, "html")

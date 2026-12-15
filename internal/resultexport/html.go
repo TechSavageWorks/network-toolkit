@@ -71,6 +71,21 @@ const reportCSS = `:root{color-scheme:light;font:14px/1.5 Calibri,"Segoe UI",Ari
 const reportScript = `'use strict';
 document.getElementById('print-report').addEventListener('click', () => window.print());
 const collator = new Intl.Collator(undefined, {numeric: true, sensitivity: 'base'});
+const numberUnits = {'': 1, '%': 1, ns: 1e-9, us: 1e-6, 'µs': 1e-6, 'μs': 1e-6, ms: 1e-3, s: 1, sec: 1, min: 60, h: 3600, hr: 3600, d: 86400, Hz: 1, kHz: 1e3, MHz: 1e6, GHz: 1e9, dB: 1, dBm: 1};
+function numericValue(value) {
+  // Parse the whole displayed value, never an expression or a numeric prefix
+  // followed by arbitrary text. Unit scales also preserve Mbps/Gbps order.
+  const match = /^([+-]?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)\s*(\S*)$/.exec(value);
+  if (!match) return NaN;
+  const number = Number(match[1].replace(/,/g, '')), unit = match[2];
+  if (Object.hasOwn(numberUnits, unit)) return number * numberUnits[unit];
+  // Data sizes and rates use decimal prefixes or their explicit binary form.
+  // Convert bytes to bits so 125 MB/s and 1 Gbps compare equally.
+  const dataUnit = /^([kKMGTPE]?)(i?)([bB])(?:ps|\/s)?$/.exec(unit);
+  if (!dataUnit) return NaN;
+  const power = dataUnit[1] ? 'KMGTPE'.indexOf(dataUnit[1].toUpperCase()) + 1 : 0;
+  return number * Math.pow(dataUnit[2] ? 1024 : 1000, power) * (dataUnit[3] === 'B' ? 8 : 1);
+}
 document.querySelectorAll('.report-section').forEach(section => {
   const table = section.querySelector('table');
   const body = table.tBodies[0];
@@ -98,7 +113,7 @@ document.querySelectorAll('.report-section').forEach(section => {
     let delta = 0;
     const kind = headers[column].dataset.kind;
     if (kind === 'number') {
-      const an = Number(av.replace(/,/g, '')), bn = Number(bv.replace(/,/g, ''));
+      const an = numericValue(av), bn = numericValue(bv);
       if (Number.isFinite(an) && Number.isFinite(bn)) delta = an - bn;
       else delta = collator.compare(av, bv);
     } else if (kind === 'date') {

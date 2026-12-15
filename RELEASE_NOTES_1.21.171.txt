@@ -1,0 +1,14 @@
+Network Toolkit 1.21.171
+
+What's New
+- Copy every matching value in a result column, or copy an individual row. Main Copy follows the current filters, including results beyond the current page.
+- Choose filtered results, selected rows or all results, then choose columns before copying or saving CSV, Word, PDF or HTML reports.
+- Share formatted reports with readable tables. HTML reports include offline search, sorting, column controls and printing.
+
+Additional details
+- The shared Windows result controls cover diagnostic lists and cards, discovery details, reports, adapter inventory, speed results, network utilities and packet capture views.
+- Export uses a fixed snapshot, so an ongoing test cannot change the report while its rows and columns are being selected. Empty filters never expand to all results.
+- Packet report snapshots include matching packets outside the currently loaded table window and preserve the chosen sort order.
+- Whole-run summary fields are an explicit additional choice when a filtered result table is present. Complete diagnostic reports and original packet-file exports remain available through separate actions.
+- Word files use the DOCX format. Wide Word and PDF tables split into readable column groups; long tables repeat their headings across pages.
+- PDF embeds its font and preserves original Unicode text for copying. Characters outside that font's coverage display their Unicode code with an explanatory note.
