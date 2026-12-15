@@ -240,6 +240,8 @@ func (a *application) handlePacketCapture(w http.ResponseWriter, r *http.Request
 		return
 	}
 	switch parts[1] {
+	case "report-snapshot":
+		packetCaptureReportSnapshot(w, info, packets, filtered, r.URL.Query())
 	case "packets":
 		sortField, direction := r.URL.Query().Get("sort"), r.URL.Query().Get("direction")
 		sortPackets(filtered, sortField, direction)

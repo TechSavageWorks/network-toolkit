@@ -274,27 +274,29 @@ func fmtCount(n uint64) string { return num(float64(n), 0) }
 
 type subnetTab struct {
 	ui.Box
-	e                    *env
-	local                *ui.Button
-	input, compare       *ui.TextField
-	prefix               *ui.Select
-	result               *ui.Box
-	possible             *noteDisclosure
-	planContext          *ui.Label
-	filter               *ui.TextField
-	sortSel              *ui.Select
-	planErr              *ui.Label
-	countL, matchL       *ui.Label
-	current, clear       *xbtn
-	copyList, exportList *xbtn
-	rows                 *possibleTable
-	split                *noteDisclosure
-	splitSel             *ui.Select
-	splitCalc, splitCSV  *ui.Button
-	splitResult          *ui.Box
-	splitNotice          *ui.Box
-	selected             *plannedSubnet
-	plan                 *plannerPlan
+	e                        *env
+	local                    *ui.Button
+	input, compare           *ui.TextField
+	prefix                   *ui.Select
+	result                   *ui.Box
+	possible                 *noteDisclosure
+	planContext              *ui.Label
+	filter                   *ui.TextField
+	sortSel                  *ui.Select
+	planErr                  *ui.Label
+	countL, matchL           *ui.Label
+	current, clear           *xbtn
+	copyList, exportList     *xbtn
+	rows                     *possibleTable
+	split                    *noteDisclosure
+	splitSel                 *ui.Select
+	splitCalc, splitCSV      *ui.Button
+	splitResult              *ui.Box
+	splitNotice              *ui.Box
+	selected                 *plannedSubnet
+	plan                     *plannerPlan
+	detailFields             [][2]string
+	copyDetail, exportDetail *xbtn
 }
 
 func (e *env) subnetPrefixState() int {
@@ -350,7 +352,10 @@ func newSubnetTab(e *env) ui.Widget {
 	t.result.Align = ui.AlignStretch
 	cp := newXbtn("", "copy", "iconbtn", 13, 6, 34, func() { t.copyDetails() })
 	cp.Tooltip = "Copy subnet details"
-	details := utilPanel("Subnet details", "", cp, t.result)
+	export := newXbtn("", "download", "iconbtn", 13, 6, 34, func() { t.e.showResultsExport(t.detailsSnapshot()) })
+	export.Tooltip = "Export subnet details"
+	t.copyDetail, t.exportDetail = cp, export
+	details := utilPanel("Subnet details", "", ui.HBox(4, cp, export), t.result)
 
 	grid := &Grid{AutoMin: 300, Gap: 12, Start: true}
 	grid.Children = []ui.Widget{column, details}
@@ -363,6 +368,7 @@ func newSubnetTab(e *env) ui.Widget {
 // Adapter details can arrive after the cached Utilities page is built.
 func (t *subnetTab) Layout(x *ui.Ctx, bounds ui.Rect) {
 	t.local.Disabled = localIPv4Prefix(t.e) == ""
+	t.copyDetail.Disabled, t.exportDetail.Disabled = t.selected == nil, t.selected == nil
 	t.Box.Layout(x, bounds)
 }
 
@@ -410,6 +416,7 @@ func (t *subnetTab) selectPrefix(v string) {
 }
 
 func (t *subnetTab) calculate(explicit bool) {
+	t.detailFields = nil
 	e := t.e
 	input := strings.TrimSpace(t.input.Value)
 	cmp := strings.TrimSpace(t.compare.Value)
@@ -459,6 +466,8 @@ func (t *subnetTab) calculate(explicit bool) {
 		{"Binary subnet mask", strings.Join(bin, ".")},
 	})
 	grid.SpanLast = true
+	t.detailFields = append([][2]string{{"Usable addresses", fmtCount(s.Usable)}, {"Total addresses", fmtCount(s.Total)}, {"Prefix", "/" + strconv.Itoa(s.Prefix)}}, grid.items...)
+	t.detailFields = append(t.detailFields, [2]string{"Address class note", k.Note}, [2]string{"Subnet note", s.Note})
 	classNote := &ui.Label{Text: "Based on the entered address. " + k.Note, Size: 10, Tone: ui.ToneFaint, Wrap: true, LineHeight: 1.6}
 	kids := []ui.Widget{
 		joinedStats([3]string{"Usable addresses", fmtCount(s.Usable), ""}, [3]string{"Total addresses", fmtCount(s.Total), ""}, [3]string{"Prefix", "/" + strconv.Itoa(s.Prefix), ""}),
@@ -468,8 +477,10 @@ func (t *subnetTab) calculate(explicit bool) {
 		if n, err := ipToNum(cmp); err == nil {
 			within := uint64(n) >= s.Network && uint64(n) <= s.Upper
 			text := numToIp(n) + onOff(within, " belongs to ", " does not belong to ") + s.CIDR + "."
+			t.detailFields = append(t.detailFields, [2]string{"Address comparison", text})
 			kids = append(kids, marginTop(notice(onOff(within, "info", "warn"), onOff(within, "check", "info"), "", text), 8))
 		} else {
+			t.detailFields = append(t.detailFields, [2]string{"Address comparison", err.Error()})
 			kids = append(kids, marginTop(notice("warn", "alert", "", err.Error()), 8))
 		}
 	}
@@ -486,24 +497,11 @@ func leftPad(s string, n int, c byte) string {
 }
 
 func (t *subnetTab) copyDetails() {
-	s, err := plannerCalculate(strings.TrimSpace(t.input.Value), t.e.subnetPrefixState())
-	if err != nil {
+	if t.selected == nil {
 		t.e.toast("Calculate a valid subnet before copying its details.", "error")
 		return
 	}
-	k := plannerClassify(s.IP)
-	upper := "Broadcast: "
-	if s.Prefix == 0 || s.Prefix >= 31 {
-		upper = "Upper address: "
-	}
-	classMask := "Not applicable"
-	if k.DefaultPrefix >= 0 {
-		classMask = k.DefaultMask + " /" + strconv.Itoa(k.DefaultPrefix)
-	}
-	t.e.copyText(strings.Join([]string{"Input address: " + s.Address, "Network: " + s.CIDR, "Subnet mask: " + s.MaskAddress,
-		"Wildcard mask: " + s.WildcardAddress, upper + s.UpperAddress, "First usable: " + s.FirstAddress, "Last usable: " + s.LastAddress,
-		"Usable addresses: " + strconv.FormatUint(s.Usable, 10), "Address class (traditional): " + k.Label, "Default classful mask: " + classMask,
-		k.Note, s.Note}, "\n"))
+	t.e.copyResultsSnapshot(t.detailsSnapshot())
 }
 
 func (t *subnetTab) update(s *plannedSubnet) {
@@ -544,27 +542,10 @@ func (t *subnetTab) possibleNetworks() *noteDisclosure {
 			lastCtx.Focus(t.filter)
 		}
 	})
-	t.copyList = smallBtn("Copy list", "copy", "ghost", func() {
-		if t.plan != nil && len(t.plan.Rows) > 0 {
-			var out []string
-			for _, r := range t.plan.Rows {
-				out = append(out, r.CIDR)
-			}
-			t.e.copyText(strings.Join(out, "\n"))
-		}
-	})
-	t.copyList.Tooltip = "Copy every displayed network as CIDR"
-	t.exportList = smallBtn("Export CSV", "download", "ghost", func() {
-		if t.plan == nil || len(t.plan.Rows) == 0 {
-			return
-		}
-		lines := []string{"Network address,Prefix,First usable,Last usable,Broadcast address"}
-		for _, r := range t.plan.Rows {
-			lines = append(lines, strings.Join([]string{r.NetworkAddress, "/" + strconv.Itoa(r.Prefix), r.FirstAddress, r.LastAddress, orText(r.BroadcastAddress, "Not applicable")}, ","))
-		}
-		t.e.saveCSV("Export possible networks", "IPv4_Possible_Networks.csv", strings.Join(lines, "\r\n"))
-	})
-	t.exportList.Tooltip = "Export every displayed network"
+	t.copyList = smallBtn("Copy filtered", "copy", "ghost", func() { t.e.copyResultsSnapshot(t.possibleSnapshot()) })
+	t.copyList.Tooltip = "Copy all matching networks"
+	t.exportList = smallBtn("Export", "download", "ghost", func() { t.e.showResultsExport(t.possibleSnapshot()) })
+	t.exportList.Tooltip = "Choose networks, columns and export format"
 	summary := ui.HBox(0, t.countL, t.matchL)
 	summary.Grow = 1
 	btns := ui.HBox(6, t.current, t.clear, t.copyList, t.exportList)
@@ -818,9 +799,29 @@ func (p *possibleTable) paintHead(x *ui.Ctx, c ui.Canvas, inner ui.Rect, cw [4]f
 	c.FillRect(ui.Rect{X: inner.X, Y: inner.Y + possibleHeadH - 1, W: inner.W, H: 1}, t.Line)
 	xx := inner.X
 	for i, name := range []string{"Network address", "Usable host range", "Broadcast address", "Copy"} {
-		c.Text(hf, t.Muted, xx+7, inner.Y+(possibleHeadH-ui.LineHeight(hf))/2, ui.TextFits(c, hf, name, cw[i]-10))
+		textWidth := cw[i] - 14
+		if i < 3 {
+			textWidth -= 24
+		}
+		c.Text(hf, t.Muted, xx+7, inner.Y+(possibleHeadH-ui.LineHeight(hf))/2, ui.TextFits(c, hf, name, textWidth))
+		if i < 3 {
+			cr := p.headerCopyRect(i)
+			if cr.Contains(x.Pointer()) {
+				c.FillRoundRect(cr, 4, t.Hover)
+			}
+			drawIcon(c, "copy", ui.Rect{X: cr.X + 4, Y: cr.Y + 4, W: 14, H: 14}, t.Muted)
+		}
 		xx += cw[i]
 	}
+}
+
+func (p *possibleTable) headerCopyRect(col int) ui.Rect {
+	widths := p.cols(p.Bounds.W)
+	x := p.Bounds.X + 1
+	for i := 0; i <= col; i++ {
+		x += widths[i]
+	}
+	return ui.Rect{X: x - 25, Y: p.Bounds.Y + 5, W: 22, H: 22}
 }
 
 func (p *possibleTable) copyRect(i int, y, h float64, cw [4]float64) ui.Rect {
@@ -848,6 +849,22 @@ func (p *possibleTable) hit(x *ui.Ctx, pos ui.Point) int {
 }
 
 func (p *possibleTable) Event(x *ui.Ctx, e *ui.Event) bool {
+	for col := 0; col < 3; col++ {
+		if p.headerCopyRect(col).Contains(e.Pos) {
+			if e.Kind == ui.MouseMove {
+				p.Cursor = ui.CursorHand
+				p.Tooltip = "Copy filtered column"
+				return true
+			}
+			if e.Kind == ui.MouseDown {
+				return true
+			}
+			if e.Kind == ui.MouseUp && e.Button == ui.ButtonLeft {
+				p.copyColumn(col)
+				return true
+			}
+		}
+	}
 	switch e.Kind {
 	case ui.MouseWheel:
 		if e.Ctrl() {
@@ -874,7 +891,7 @@ func (p *possibleTable) Event(x *ui.Ctx, e *ui.Event) bool {
 		p.Tooltip = ""
 		if h >= 0 {
 			p.Cursor = ui.CursorHand
-			p.Tooltip = "Copy " + p.plan.Rows[h].CIDR
+			p.Tooltip = "Copy row for " + p.plan.Rows[h].CIDR
 		}
 		return h >= 0
 	case ui.MouseLeave:
@@ -886,7 +903,7 @@ func (p *possibleTable) Event(x *ui.Ctx, e *ui.Event) bool {
 		return p.hit(x, e.Pos) >= 0
 	case ui.MouseUp:
 		if h := p.hit(x, e.Pos); h >= 0 && e.Button == ui.ButtonLeft {
-			p.e.copyText(p.plan.Rows[h].CIDR)
+			p.e.copyText(strings.Join(plannerExportRows(p.plan)[h].Values[:3], "\t"))
 			return true
 		}
 	}
@@ -908,7 +925,7 @@ func (t *subnetTab) splitSection() *noteDisclosure {
 		t.renderSplit()
 	})
 	t.splitCalc = ui.NewButton("Calculate split", "", ui.BtnDefault, func() { t.renderSplit() })
-	t.splitCSV = ui.NewButton("Export CSV", "download", ui.BtnGhost, func() { t.exportSplit() })
+	t.splitCSV = ui.NewButton("Export", "download", ui.BtnGhost, func() { t.exportSplit() })
 	field := formField("Smaller subnet prefix", t.splitSel, "")
 	field.MinW = 150
 	sel := &ui.Box{Node: ui.Node{Children: []ui.Widget{field}}, Axis: ui.AxisColumn, Align: ui.AlignStretch}
@@ -994,7 +1011,7 @@ func (t *subnetTab) renderSplit() {
 		return
 	}
 	list := t.e.dataList(&ListConfig{
-		ID: "utility:subnet-split", View: "utility:subnet-split", Name: "subnets",
+		ID: "utility:subnet-split", View: "utility:subnet-split", Name: "subnets", Exportable: true, RowKey: func(r any) string { return r.(splitRow).Subnet },
 		Columns: []ListCol{
 			{ID: "subnet", Name: "Subnet", Type: "ip", Value: func(r any) any { return r.(splitRow).Subnet }},
 			{ID: "first", Name: "First usable", Type: "ip", Value: func(r any) any { return r.(splitRow).First }},
@@ -1022,16 +1039,7 @@ func (t *subnetTab) renderSplit() {
 }
 
 func (t *subnetTab) exportSplit() {
-	rows, err := t.splitRows()
-	if err != nil {
-		t.e.toast(err.Error(), "error")
-		return
-	}
-	lines := []string{"Subnet,First usable,Last usable,Broadcast,Usable addresses"}
-	for _, r := range rows {
-		lines = append(lines, strings.Join([]string{r.Subnet, r.First, r.Last, r.Broadcast, strconv.FormatUint(r.Usable, 10)}, ","))
-	}
-	t.e.saveCSV("Export subnets", "IPv4_Subnets.csv", strings.Join(lines, "\r\n"))
+	t.e.openResultsExport(resultTables(t.splitResult.Children)...)
 }
 
 func joinedStats(items ...[3]string) *statRow {

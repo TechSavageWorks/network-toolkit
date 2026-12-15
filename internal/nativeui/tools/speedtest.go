@@ -640,7 +640,9 @@ func (p *speedTestPage) paint(force bool) {
 		r := run.Result
 		b := ui.NewButton("Copy result", "copy", ui.BtnDefault, func() { p.copyResult(r) })
 		b.Small = true
-		actions = append(actions, b)
+		ex := ui.NewButton("Export", "download", ui.BtnDefault, func() { p.e.showResultsExport(speedSnapshot(r)) })
+		ex.Small = true
+		actions = append(actions, b, ex)
 	}
 	kids = append(kids, marginTop(speedPanel(title, "", nil, resultView(run), actions...), 16))
 	// History
@@ -654,18 +656,12 @@ func (p *speedTestPage) paint(force bool) {
 		b.Small, b.Disabled = true, p.busy
 		hist = append(hist, b)
 	}
-	kids = append(kids, marginTop(speedPanel("History", "This session only", nil, historyView(history), hist...), 16))
+	kids = append(kids, marginTop(speedPanel("History", "This session only", nil, p.historyResults(history), hist...), 16))
 	p.Children = kids
 	p.invalidate()
 }
 
-func (p *speedTestPage) copyResult(r *speedtest.Result) {
-	if lastCtx != nil && lastCtx.Host != nil && lastCtx.Host.SetClipboardText(speedSummary(r)) {
-		p.e.toast("Result copied.", "success")
-		return
-	}
-	p.e.toast("The result could not be copied.", "error")
-}
+func (p *speedTestPage) copyResult(r *speedtest.Result) { p.e.copyResultsSnapshot(speedSnapshot(r)) }
 
 type speedRun struct {
 	Kind, Status, Error string

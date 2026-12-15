@@ -14,6 +14,8 @@ import (
 	ui "networktoolkit/internal/nativeui"
 	"networktoolkit/internal/nativeui/app"
 	"networktoolkit/internal/nativeui/appstate"
+	"networktoolkit/internal/nativeui/exportdialog"
+	"networktoolkit/internal/resultexport"
 )
 
 // Reports (renderReports, renderReportList, exportDialog, exportReport and
@@ -94,11 +96,14 @@ func newReportsPage(e *env) *reportsPage {
 		p.refresh()
 	})
 	p.clear = ui.NewButton("Clear finished", "trash", ui.BtnGhost, func() { p.confirmClear() })
-	p.exportBtn = ui.NewButton("Export", "download", ui.BtnPrimary, func() { p.exportDialog("") })
+	p.exportBtn = ui.NewButton("Export", "download", ui.BtnPrimary, func() { e.openResultsExport(p.list.ResultSnapshot()) })
+	fullReport := ui.NewButton("Complete report", "file", ui.BtnGhost, func() { p.exportDialog("") })
+	fullReport.Small = true
+	fullReport.Tooltip = "Export complete diagnostic records for the filtered session list, including JSON for reimport"
 	for _, b := range []*ui.Button{p.closeImp, p.clear, p.exportBtn} {
 		b.Small = true
 	}
-	right := ui.HBox(6, p.closeImp, p.clear, p.exportBtn)
+	right := ui.HBox(6, p.closeImp, p.clear, fullReport, p.exportBtn)
 	right.Wrap = true
 	title := ui.HBox(12, left, right)
 	title.Align, title.Justify = ui.AlignCenter, ui.AlignBetween
@@ -124,9 +129,11 @@ func (p *reportsPage) source() []*appstate.Job {
 func (p *reportsPage) listConfig() *ListConfig {
 	e := p.e
 	cfg := &ListConfig{ID: "reports:session", View: "reports:session", Name: "report results",
-		DefaultSort: "started", DefaultDesc: true, PageSize: 100,
-		StatusOptions: [][2]string{{"all", "All statuses"}, {"running", "Running"}, {"completed", "Completed"}, {"failed", "Failed"}, {"cancelled", "Cancelled"}},
-		Status:        func(r any) string { return r.(*appstate.Job).Status },
+		DefaultSort: "started", DefaultDesc: true, PageSize: 100, Exportable: true,
+		RowKey:         func(r any) string { return r.(*appstate.Job).ID },
+		ExportSelected: func(r any) bool { return p.selected[r.(*appstate.Job).ID] },
+		StatusOptions:  [][2]string{{"all", "All statuses"}, {"running", "Running"}, {"completed", "Completed"}, {"failed", "Failed"}, {"cancelled", "Cancelled"}},
+		Status:         func(r any) string { return r.(*appstate.Job).Status },
 		Rows: func() []any {
 			src := p.source()
 			out := make([]any, len(src))
@@ -228,7 +235,7 @@ func (p *reportsPage) refresh() {
 			n += "s"
 		}
 		p.meta.Children = []ui.Widget{ui.Text(n, 11, ui.WeightNormal, ui.ToneMuted)}
-		p.help.Text = "Select results to export a subset, or leave all unchecked to export the entire session. Running diagnostics are exported as a snapshot."
+		p.help.Text = "Copy and Export use the filtered list. Choose rows and columns in Export, or use Complete report to retain full diagnostic records for reimport."
 	}
 	p.closeImp.Hidden = !imp
 	p.clear.Hidden = imp
@@ -276,7 +283,23 @@ func (p *reportsPage) detail(j *appstate.Job) {
 		} else {
 			body = jobLog(j)
 		}
-		dlg := ui.NewDialog(jobTitle(j)+" - "+orText(j.Target, "Local computer"), body)
+		snap := func() exportdialog.Snapshot {
+			tables := resultTables([]ui.Widget{body})
+			if len(tables) == 0 {
+				rows := []resultexport.Row{}
+				for i, ev := range j.Events {
+					rows = append(rows, resultexport.Row{ID: itoa(i), Values: []string{dateTime(ev.Time), ev.Level, ev.Message}})
+				}
+				if len(rows) == 0 {
+					rows = append(rows, resultexport.Row{ID: j.ID, Values: []string{dateTime(j.Started), j.Status, j.SummaryText()}})
+				}
+				tables = []ResultListSnapshot{simpleResultSnapshot(j.ID, "Diagnostic log", []resultexport.Column{{ID: "time", Label: "Recorded time"}, {ID: "level", Label: "Status"}, {ID: "message", Label: "Message"}}, rows)}
+			}
+			return exportdialog.Snapshot{Title: jobTitle(j) + " results", Subtitle: orText(j.Target, "Local computer"), Tables: tables}
+		}
+		cp := ui.NewButton("Copy filtered", "copy", ui.BtnDefault, func() { p.e.copyResultsSnapshot(snap()) })
+		ex := ui.NewButton("Export", "download", ui.BtnPrimary, func() { p.e.showResultsExport(snap()) })
+		dlg := ui.NewDialog(jobTitle(j)+" - "+orText(j.Target, "Local computer"), body, cp, ex)
 		dlg.Wide = true
 		dlg.Show(lastCtx)
 	}
@@ -346,8 +369,12 @@ func (p *reportsPage) exportIDs(one string) []string {
 	if one != "" {
 		return []string{one}
 	}
+	if p.list == nil {
+		return nil
+	}
 	var ids []string
-	for _, j := range p.source() {
+	for _, r := range listRows(p.list.cfg, p.e.listPref(p.list.cfg.View, p.list.cfg.DefaultSort, p.list.cfg.DefaultDesc)) {
+		j := r.(*appstate.Job)
 		if len(p.selected) == 0 || p.selected[j.ID] {
 			ids = append(ids, j.ID)
 		}
@@ -370,7 +397,7 @@ func (p *reportsPage) exportDialog(one string) {
 	case len(p.selected) > 0:
 		text += "Selected results only."
 	default:
-		text += "All available results."
+		text += "Filtered results only. This complete report includes every recorded field for these diagnostics."
 	}
 	var dlg *ui.Dialog
 	var buttons []*ui.Button

@@ -165,6 +165,28 @@ jobs:
         env:
           NTK_HOSTED_SHARE_FIXTURE: '1'
         run: go test -mod=vendor ./internal/speedtest ./internal/nativeui/tools -run '^(TestRegionalDownloads|TestShareOwnedTransfer|TestShortFileIsPartial|TestHostedShareThroughput|TestSpeedServerAndFileShareControls)$' -count=1 -v
+      - name: Verify filtered result copying and report selection on Windows
+        env:
+          GOTOOLCHAIN: local
+          NTK_PREVIEW_GDI: '1'
+        shell: pwsh
+        run: |
+          $env:NTK_PREVIEW = Join-Path $env:RUNNER_TEMP 'ntk-result-export-previews'
+          New-Item -ItemType Directory -Force -Path $env:NTK_PREVIEW | Out-Null
+          go test -mod=vendor ./internal/nativeui/exportdialog ./internal/resultexport -count=1 -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go test -mod=vendor ./internal/nativeui/tools -run '^TestResult|^TestConfigurationListsDoNotAcquireResultExportControls' -count=1 -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go test -mod=vendor ./internal/nativeui/app ./cmd/network-toolkit -run '^TestCapture(Report|PacketRowActions|MainCopy|AggregateActions)|^TestPacketCaptureReport' -count=1 -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Retain native result export previews
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: native-result-export-previews
+          path: ${{ runner.temp }}/ntk-result-export-previews
+          if-no-files-found: error
+          retention-days: 7
       - name: Verify the terminal tab chooser and command bar completion
         run: go test -mod=vendor ./internal/nativeui/terminal -run '^(TestPlusOpensInlineTerminalChooser|TestCommandBarTabCompletion|TestBottomCommandBarOverlay|TestVisibleLiveTabDraftAndSubmitGuard)$' -count=1 -v
       - name: Verify Native reconnect, serial port discovery and configuration highlighting
@@ -652,6 +674,27 @@ jobs:
         run: go test -race -mod=vendor ./internal/editorbuffer ./cmd/network-toolkit -run 'TestDiskEditor|TestSnapshot|TestStreamingSearch' -count=1
       - name: Test JavaScript behavior
         run: node --test scripts/*.test.cjs
+      - name: Install isolated result report browser
+        run: |
+          npm install --prefix "$RUNNER_TEMP/ntk-result-export" --no-audit --no-fund playwright@1.62.1
+          node "$RUNNER_TEMP/ntk-result-export/node_modules/playwright/cli.js" install chromium --only-shell
+          if ! PLAYWRIGHT_MODULE="$RUNNER_TEMP/ntk-result-export/node_modules/playwright" node -e 'require(process.env.PLAYWRIGHT_MODULE).chromium.launch({headless:true}).then(browser=>browser.close()).catch(error=>{console.error(error.message);process.exitCode=1})'; then
+            node "$RUNNER_TEMP/ntk-result-export/node_modules/playwright/cli.js" install --with-deps chromium --only-shell
+          fi
+      - name: Verify offline interactive HTML result reports
+        env:
+          NTK_RESULT_EXPORT_BROWSER: '1'
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-result-export/node_modules/playwright
+          TOOLKIT_TEST_OUTPUT: ${{ runner.temp }}/ntk-result-export-results
+        run: go test -mod=vendor ./internal/resultexport -run '^TestResultExportHTMLBrowser$' -count=1 -v -timeout=3m
+      - name: Retain interactive report evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: result-export-browser
+          path: ${{ runner.temp }}/ntk-result-export-results
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Verify Native detached SFTP editor receipts
         run: go test -mod=vendor ./internal/nativeui/editor -run '^TestNativeDetachedEdit' -count=1
       - name: Embed Windows icon and version resources

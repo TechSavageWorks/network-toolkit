@@ -110,6 +110,9 @@ func (t *listTable) estimate(i int) float64 {
 	if tools {
 		best = 110
 	}
+	if t.headerCopyable(i) {
+		best += resultHeaderCopySpace
+	}
 	for j, row := range t.rows {
 		if j >= 36 {
 			break
@@ -156,6 +159,10 @@ func (t *listTable) fixedCols(x *ui.Ctx) {
 	t.widths = make([]float64, len(t.cols()))
 	for i := range t.cols() {
 		id := t.colID(i)
+		if id == resultSelectColumnID || id == resultCopyColumnID {
+			t.widths[i] = t.cols()[i].Width
+			continue
+		}
 		if w, ok := t.liveW[id]; ok {
 			t.widths[i] = w
 		} else if w, ok := saved[id]; ok && w > 0 {
@@ -198,6 +205,9 @@ func (t *listTable) headLines(x *ui.Ctx, i int) []string {
 		return nil
 	}
 	room := t.widths[i] - 12 - 15
+	if t.headerCopyable(i) {
+		room -= resultHeaderCopySpace
+	}
 	if _, w := t.indicator(x, i); w > 0 {
 		room -= 6 + w
 	}
@@ -206,10 +216,13 @@ func (t *listTable) headLines(x *ui.Ctx, i int) []string {
 
 // handleAt is the resize handle under p, or -1.
 func (t *listTable) handleAt(p ui.Point) int {
-	if !t.fixed() || p.Y < t.headY() || p.Y >= t.headY()+t.thH() {
+	if !t.fixed() || !t.viewportBounds().Contains(p) || p.Y < t.headY() || p.Y >= t.headY()+t.thH() {
 		return -1
 	}
 	for i := range t.cols() {
+		if id := t.colID(i); id == resultSelectColumnID || id == resultCopyColumnID {
+			continue
+		}
 		edge := t.colX(i) + t.widths[i]
 		if p.X >= edge-3 && p.X < edge-3+handleW {
 			return i
@@ -229,6 +242,9 @@ func (t *listTable) paintHandles(x *ui.Ctx, c ui.Canvas, head ui.Rect) {
 		hot = t.drag.col
 	}
 	for i := range t.cols() {
+		if id := t.colID(i); id == resultSelectColumnID || id == resultCopyColumnID {
+			continue
+		}
 		edge := t.colX(i) + t.widths[i] - 3
 		if i == hot {
 			c.FillRoundRect(ui.Rect{X: edge + 3, Y: head.Y + head.H*0.09, W: 3, H: head.H * 0.82}, 1.5, th.Accent)
@@ -296,6 +312,9 @@ func (t *listTable) resizeEvent(x *ui.Ctx, e *ui.Event) bool {
 func (t *listTable) autoFit(x *ui.Ctx, i int) {
 	c := t.cols()[i]
 	w := math.Max(colMinW, math.Ceil(x.Measure(headFont(x), c.Name).W+12+15+42))
+	if t.headerCopyable(i) {
+		w += resultHeaderCopySpace
+	}
 	for j, row := range t.rows {
 		if j >= 200 {
 			break
@@ -318,6 +337,9 @@ func (t *listTable) paintFixedHead(x *ui.Ctx, c ui.Canvas, head ui.Rect) {
 	ptr := x.Pointer()
 	for i, col := range t.cols() {
 		cell := ui.Rect{X: t.colX(i) + 12, Y: head.Y + 9, W: t.widths[i] - 12 - 15, H: head.H - 1 - 18}
+		if t.headerCopyable(i) {
+			cell.W -= resultHeaderCopySpace
+		}
 		if col.HeadCheck != nil {
 			on, _ := col.HeadCheck()
 			paintCheck(x, c, ui.Rect{X: cell.X, Y: head.Y + (head.H-1-14)/2, W: 14, H: 14}, on)
@@ -345,6 +367,7 @@ func (t *listTable) paintFixedHead(x *ui.Ctx, c ui.Canvas, head ui.Rect) {
 			ui.TextCentered(c, sf, ic, cell.Right()-w, ui.Rect{X: cell.Right() - w, Y: by, W: w, H: bh}, ind)
 		}
 		c.PopClip()
+		t.paintHeaderCopy(x, c, i)
 	}
 	t.paintHandles(x, c, head)
 }

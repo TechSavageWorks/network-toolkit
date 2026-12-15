@@ -115,6 +115,25 @@ type ListConfig struct {
 	// Results is a result table (.auto-fit-results): 6 px cell padding,
 	// the sort label right after the heading.
 	Results bool
+	// Exportable opts a non-diagnostic data list into the shared result
+	// copy, selection and export controls. Configuration/credential lists
+	// remain unchanged unless their caller explicitly opts in.
+	Exportable bool
+	// ExportColumns includes additional available fields, such as discovery
+	// columns hidden from the current view. Visible columns retain their
+	// displayed order and are selected by default in the export dialog.
+	ExportColumns []ListCol
+	// RowKey identifies a record across refreshed snapshots of this list.
+	// ID must identify the run/dataset so selections cannot cross runs.
+	RowKey func(row any) string
+	// ExportSelected reuses a caller's existing row checkbox selection.
+	// When set, the shared controls do not add a second selection column.
+	ExportSelected func(row any) bool
+	// ExportFilterSummary describes tool-specific filters beside the list's
+	// query and status filters. It is captured with the result snapshot.
+	ExportFilterSummary func() string
+	// OnExport can open a surrounding tool's combined export dialog.
+	OnExport func(*DataList)
 	// PinHorizontalBar keeps a wide table's bar at the visible results edge.
 	PinHorizontalBar bool
 	// Graph is the graph workspace's results panel (graph-workspace.css):
@@ -406,16 +425,33 @@ func punctFirst(r rune) int {
 }
 
 // listRows filters and sorts as dataListRows does.
+type listRowRef struct {
+	row   any
+	index int
+}
+
 func listRows(cfg *ListConfig, p listPref) []any {
+	refs := listRowRefs(cfg, p)
+	rows := make([]any, len(refs))
+	for i, ref := range refs {
+		rows[i] = ref.row
+	}
+	return rows
+}
+
+// listRowRefs retains the source index through filtering and sorting.
+// Identical records remain individually selectable without using their
+// displayed position as an identity.
+func listRowRefs(cfg *ListConfig, p listPref) []listRowRef {
 	q := strings.ToLower(strings.TrimSpace(p.Query))
-	var rows []any
-	for _, r := range cfg.Rows() {
+	var rows []listRowRef
+	for index, r := range cfg.Rows() {
 		if cfg.Extra != nil && !cfg.Extra(r) {
 			continue
 		}
 		if cfg.Filter != nil {
 			if cfg.Filter(r, p) {
-				rows = append(rows, r)
+				rows = append(rows, listRowRef{r, index})
 			}
 			continue
 		}
@@ -439,7 +475,7 @@ func listRows(cfg *ListConfig, p listPref) []any {
 				continue
 			}
 		}
-		rows = append(rows, r)
+		rows = append(rows, listRowRef{r, index})
 	}
 	var col *ListCol
 	for i := range cfg.Columns {
@@ -451,21 +487,21 @@ func listRows(cfg *ListConfig, p listPref) []any {
 		return rows
 	}
 	type entry struct {
-		row   any
+		ref   listRowRef
 		idx   int
 		val   any
 		empty bool
 	}
 	es := make([]entry, len(rows))
-	for i, r := range rows {
-		v := col.Value(r)
+	for i, ref := range rows {
+		v := col.Value(ref.row)
 		em := valueEmpty(v)
 		if col.Type == "date" {
 			if _, ok := parseTime(valueString(v)); !ok {
 				em = true
 			}
 		}
-		es[i] = entry{r, i, v, em}
+		es[i] = entry{ref, i, v, em}
 	}
 	desc := p.Direction == "desc"
 	sort.SliceStable(es, func(i, j int) bool {
@@ -485,9 +521,9 @@ func listRows(cfg *ListConfig, p listPref) []any {
 		}
 		return a.idx < b.idx
 	})
-	out := make([]any, len(es))
+	out := make([]listRowRef, len(es))
 	for i, e := range es {
-		out[i] = e.row
+		out[i] = e.ref
 	}
 	return out
 }
@@ -517,6 +553,11 @@ type DataList struct {
 	tools   ui.Widget
 	natural []ui.Widget
 	pinned  bool
+	// These controls use the full filtered model, never the current page.
+	copyResults, exportResults *ui.Button
+	resultSelection            *resultSelection
+	renderCols                 []ListCol
+	resultAllChecked           bool
 }
 
 func (e *env) dataList(cfg *ListConfig) *DataList {
@@ -524,6 +565,9 @@ func (e *env) dataList(cfg *ListConfig) *DataList {
 		cfg.PageSize = 100
 	}
 	d := &DataList{e: e, cfg: cfg}
+	if d.resultActions() && cfg.ExportSelected == nil {
+		d.resultSelection = e.resultSelectionFor(cfg.ID, cfg.View)
+	}
 	d.Axis, d.Align = ui.AxisColumn, ui.AlignStretch
 	p := e.listPref(cfg.View, cfg.DefaultSort, cfg.DefaultDesc)
 	ph := cfg.Placeholder
@@ -619,6 +663,21 @@ func (e *env) dataList(cfg *ListConfig) *DataList {
 		tools.Children = append(tools.Children, d.count)
 	}
 	tools.Children = append(tools.Children, cfg.Tools...)
+	if d.resultActions() {
+		d.copyResults = ui.NewButton("Copy filtered", "copy", ui.BtnGhost, d.CopyFiltered)
+		d.copyResults.Small = true
+		d.copyResults.Tooltip = "Copy every matching result, including other pages"
+		d.exportResults = ui.NewButton("Export", "download", ui.BtnGhost, func() {
+			if cfg.OnExport != nil {
+				cfg.OnExport(d)
+			} else {
+				d.e.openResultsExport(d.ResultSnapshot())
+			}
+		})
+		d.exportResults.Small = true
+		d.exportResults.Tooltip = "Choose result rows, columns and export format"
+		tools.Children = append(tools.Children, d.copyResults, d.exportResults)
+	}
 	if fixedView(cfg) && cfg.Card == nil {
 		// .table-width-reset: 9 px, an 11 px icon, padding 4px 6px.
 		rw := ui.NewButton("Reset widths", "refresh", ui.BtnGhost, func() {
@@ -731,11 +790,44 @@ func stickTo(s *ui.Scroll, ws []ui.Widget) {
 func (d *DataList) Refresh() {
 	cfg := d.cfg
 	p := d.e.listPref(cfg.View, cfg.DefaultSort, cfg.DefaultDesc)
-	rows := listRows(cfg, p)
+	// Capture the backing collection once. Streaming updates cannot make
+	// the page counts and row identities disagree within a refresh.
+	all := append([]any(nil), cfg.Rows()...)
+	view := *cfg
+	view.Rows = func() []any { return all }
+	refs := listRowRefs(&view, p)
+	rows := make([]any, len(refs))
+	for i, ref := range refs {
+		rows[i] = ref.row
+	}
+	var keys []string
+	if d.resultActions() {
+		keys = d.resultKeys(all)
+		d.pruneResultSelection(keys)
+		d.buildResultColumns()
+	}
 	if cfg.ResetText != nil {
 		d.reset.Text = cfg.ResetText()
 	}
 	d.count.Text = num(float64(len(rows)), 0) + " matching"
+	if d.resultActions() {
+		selected := 0
+		for _, ref := range refs {
+			if (cfg.ExportSelected != nil && cfg.ExportSelected(ref.row)) || (cfg.ExportSelected == nil && d.resultSelection.rows[keys[ref.index]]) {
+				selected++
+			}
+		}
+		if selected > 0 {
+			d.count.Text += " · " + itoa(selected) + " selected"
+		}
+		d.resultAllChecked = len(rows) > 0 && selected == len(rows)
+		if d.copyResults != nil {
+			d.copyResults.Disabled = len(rows) == 0
+		}
+		if d.exportResults != nil {
+			d.exportResults.Disabled = len(all) == 0
+		}
+	}
 	size := cfg.PageSize
 	pages := (len(rows) + size - 1) / size
 	if d.page > pages-1 {
@@ -754,7 +846,7 @@ func (d *DataList) Refresh() {
 	if empty == "" {
 		empty = "No results have been recorded."
 	}
-	if len(cfg.Rows()) > 0 {
+	if len(all) > 0 {
 		empty = orText(cfg.Filtered, "No results match the current filters.")
 	}
 	if cfg.Card != nil {
@@ -762,8 +854,12 @@ func (d *DataList) Refresh() {
 			d.content.Children = []ui.Widget{listEmpty(empty)}
 		} else {
 			var kids []ui.Widget
-			for _, r := range shown {
-				kids = append(kids, cfg.Card(r))
+			for i, r := range shown {
+				item := cfg.Card(r)
+				if d.resultActions() {
+					item = d.resultCard(item, r, keys[refs[start+i].index])
+				}
+				kids = append(kids, item)
 			}
 			if cfg.CardGrid != nil {
 				g := &Grid{Gap: 16, Responsive: cfg.CardGrid}
@@ -777,23 +873,37 @@ func (d *DataList) Refresh() {
 		}
 	} else {
 		if d.table == nil {
-			d.table = &listTable{list: d}
+			d.table = &listTable{list: d, focusRow: -1, press: [2]int{-2, -2}}
 		}
 		d.table.rows, d.table.empty, d.table.pref = shown, empty, p
+		d.table.Focusable = d.resultActions()
+		if d.resultActions() {
+			d.table.Label = "Results. Arrow keys choose a row or column. Space selects a row. Control+C copies a row or column."
+			d.table.rowKeys = d.table.rowKeys[:0]
+			for _, ref := range refs[start:end] {
+				d.table.rowKeys = append(d.table.rowKeys, keys[ref.index])
+			}
+		}
 		d.content.Children = []ui.Widget{d.table}
 	}
 	text := "0 matching"
 	if len(rows) > 0 {
 		text = num(float64(start+1), 0) + " to " + num(float64(end), 0) + " of " + num(float64(len(rows)), 0) + " matching"
 	}
-	text += " · " + num(float64(len(cfg.Rows())), 0) + " total"
+	text += " · " + num(float64(len(all)), 0) + " total"
 	if cfg.Graph {
-		text = "0 of " + num(float64(len(cfg.Rows())), 0)
+		text = "0 of " + num(float64(len(all)), 0)
 		if len(rows) > 0 {
 			text = num(float64(start+1), 0) + "-" + num(float64(end), 0) + " of " + num(float64(len(rows)), 0)
 		}
 	}
 	d.foot.Children = []ui.Widget{ui.Text(text, 10, ui.WeightNormal, ui.ToneMuted)}
+	if cfg.Card != nil && d.resultActions() && cfg.ExportSelected == nil {
+		selectAll := ui.NewCheckbox("Select all filtered", d.resultAllChecked, func(bool) { d.toggleAllFiltered() })
+		selectAll.Compact, selectAll.Disabled = true, len(rows) == 0
+		selectAll.Tooltip = "Select matching results on every page"
+		d.foot.Children = append(d.foot.Children, selectAll)
+	}
 	if len(rows) > size {
 		prev := ui.NewButton("Previous", "", ui.BtnGhost, func() { d.page--; d.Refresh() })
 		next := ui.NewButton("Next", "", ui.BtnGhost, func() { d.page++; d.Refresh() })
@@ -818,15 +928,18 @@ func listEmpty(text string) ui.Widget {
 // text, pills and small ghost buttons, hover and keyboard focus.
 type listTable struct {
 	ui.Node
-	list   *DataList
-	rows   []any
-	empty  string
-	pref   listPref
-	widths []float64
-	rowY   []float64
-	rowH   []float64
-	hotBtn [2]int
-	press  [2]int
+	list               *DataList
+	rows               []any
+	empty              string
+	pref               listPref
+	widths             []float64
+	rowY               []float64
+	rowH               []float64
+	hotBtn             [2]int
+	press              [2]int
+	pressHeadCopy      bool
+	rowKeys            []string
+	focusRow, focusCol int
 	// sx is the sideways scroll of a table wider than its box.
 	sx, contentW float64
 	thumbDrag    *float64
@@ -950,7 +1063,12 @@ func (t *listTable) copyW(c ListCol) float64 {
 	return listCopyW
 }
 
-func (t *listTable) cols() []ListCol { return t.list.cfg.Columns }
+func (t *listTable) cols() []ListCol {
+	if t.list.resultActions() && t.list.renderCols != nil {
+		return t.list.renderCols
+	}
+	return t.list.cfg.Columns
+}
 
 func (t *listTable) cellWidth(x *ui.Ctx, c ListCol, row any) float64 {
 	switch {
@@ -1014,6 +1132,9 @@ func (t *listTable) layoutCols(x *ui.Ctx, w float64) {
 			continue
 		}
 		head := x.Measure(hf, c.Name).W
+		if t.headerCopyable(i) {
+			head += resultHeaderCopySpace
+		}
 		if !c.NoSort && c.Name != "" {
 			gap := 6.0
 			if t.list.cfg.Results {
@@ -1201,7 +1322,9 @@ func (t *listTable) rowHeight(c []ListCol) float64 {
 	v := 2 * t.vpad()
 	h := math.Max(16.5, t.list.cfg.MinCellH) + v
 	for _, col := range c {
-		if col.Button != nil {
+		if col.ID == resultCopyColumnID && t.list.resultActions() {
+			h = math.Max(h, 22+v)
+		} else if col.Button != nil {
 			h = math.Max(h, 29+v)
 		} else if col.Pill != nil {
 			h = math.Max(h, 24.5+v)
@@ -1333,7 +1456,7 @@ func (t *listTable) colX(i int) float64 {
 func (t *listTable) Paint(x *ui.Ctx, c ui.Canvas) {
 	th := x.Theme
 	r := t.Bounds
-	c.PushClip(r)
+	c.PushClip(t.viewportBounds())
 	defer c.PopClip()
 	defer t.paintHBar(x, c)
 	thH := t.thH()
@@ -1364,7 +1487,7 @@ func (t *listTable) Paint(x *ui.Ctx, c ui.Canvas) {
 				c.FillRect(ui.Rect{X: rr.X, Y: rr.Y, W: 3, H: rr.H}, col)
 			}
 		}
-		if sel := t.list.cfg.Selected; sel != nil && sel(row) {
+		if sel := t.list.cfg.Selected; (sel != nil && sel(row)) || t.resultSelected(ri) {
 			c.FillRect(rr, ui.Mix(th.Accent, 0.10, th.Panel))
 			c.FillRect(ui.Rect{X: rr.X, Y: rr.Y, W: 3, H: rr.H}, th.Accent)
 		}
@@ -1374,6 +1497,8 @@ func (t *listTable) Paint(x *ui.Ctx, c ui.Canvas) {
 		for i, col := range t.cols() {
 			cell := ui.Rect{X: t.colX(i) + t.pad(), Y: rr.Y + t.vpad(), W: t.widths[i] - 2*t.pad(), H: rr.H - 2*t.vpad()}
 			switch {
+			case col.ID == resultSelectColumnID && t.list.resultActions():
+				paintCheck(x, c, ui.Rect{X: cell.X, Y: cell.Y + 1.25, W: 14, H: 14}, t.resultSelected(ri))
 			case col.Check != nil:
 				on, _ := col.Check(row)
 				paintCheck(x, c, ui.Rect{X: cell.X, Y: cell.Y + 1.25, W: 14, H: 14}, on)
@@ -1483,6 +1608,7 @@ func (t *listTable) Paint(x *ui.Ctx, c ui.Canvas) {
 // paintHead draws the heading row, last, so a fixed heading covers the rows
 // scrolled under it.
 func (t *listTable) paintHead(x *ui.Ctx, c ui.Canvas, rowW float64) {
+	defer t.paintResultFocus(x, c)
 	th := x.Theme
 	r := t.Bounds
 	thH := t.thH()
@@ -1499,6 +1625,9 @@ func (t *listTable) paintHead(x *ui.Ctx, c ui.Canvas, rowW float64) {
 	}
 	for i, col := range t.cols() {
 		cell := ui.Rect{X: t.colX(i) + hl, Y: head.Y, W: t.widths[i] - hl - hr, H: head.H - 1}
+		if t.headerCopyable(i) {
+			cell.W -= resultHeaderCopySpace
+		}
 		tone := th.Muted
 		if !col.NoSort && x.Hovered(t) && cell.Contains(ptr) {
 			tone = th.Accent
@@ -1534,6 +1663,7 @@ func (t *listTable) paintHead(x *ui.Ctx, c ui.Canvas, rowW float64) {
 			}
 			ui.TextCentered(c, sf, ic, at, cell, ind)
 		}
+		t.paintHeaderCopy(x, c, i)
 	}
 }
 
@@ -1560,6 +1690,9 @@ func (t *listTable) buttonRect(x *ui.Ctx, ri, ci int) ui.Rect {
 	col := t.cols()[ci]
 	tx, _ := col.Button(t.rows[ri])
 	w := x.Measure(x.Theme.SansFont(11, ui.WeightSemibold), tx).W + 20
+	if col.ID == resultCopyColumnID && t.list.resultActions() {
+		return ui.Rect{X: t.colX(ci) + t.pad(), Y: t.rowY[ri] + (t.rowH[ri]-22)/2, W: w, H: 22}
+	}
 	return ui.Rect{X: t.colX(ci) + t.pad(), Y: t.rowY[ri] + t.vpad(), W: w, H: 29}
 }
 
@@ -1588,7 +1721,24 @@ func (t *listTable) menuRect(x *ui.Ctx, ri, ci int) (ui.Rect, bool) {
 	return r, true
 }
 
+// viewportBounds is also used for captured pointer releases: a cell may
+// extend beyond the horizontal or vertical scroll viewport, but the
+// clipped portion must never activate a result or its copy controls.
+func (t *listTable) viewportBounds() ui.Rect {
+	r := t.Bounds
+	if s := t.list.scroll; s != nil {
+		r = r.Intersect(s.Bounds)
+	}
+	if s := t.list.stick; s != nil {
+		r = r.Intersect(s.Bounds)
+	}
+	return r
+}
+
 func (t *listTable) hit(x *ui.Ctx, p ui.Point) (row, col int, head bool) {
+	if !t.viewportBounds().Contains(p) {
+		return -1, -1, false
+	}
 	if p.Y < t.headY()+t.thH() {
 		for i := range t.cols() {
 			if p.X >= t.colX(i) && p.X < t.colX(i)+t.widths[i] {
@@ -1609,7 +1759,7 @@ func (t *listTable) hit(x *ui.Ctx, p ui.Point) (row, col int, head bool) {
 				if c.Copy != nil && c.Copy(t.rows[ri]) != "" && t.copyRect(x, ri, i).Contains(p) {
 					return ri, i, false
 				}
-				if c.Check != nil && p.X >= t.colX(i) && p.X < t.colX(i)+t.widths[i] {
+				if (c.Check != nil || (c.ID == resultSelectColumnID && t.list.resultActions())) && p.X >= t.colX(i) && p.X < t.colX(i)+t.widths[i] {
 					return ri, i, false
 				}
 			}
@@ -1620,6 +1770,9 @@ func (t *listTable) hit(x *ui.Ctx, p ui.Point) (row, col int, head bool) {
 }
 
 func (t *listTable) Event(x *ui.Ctx, e *ui.Event) bool {
+	if t.resultKeyEvent(x, e) {
+		return true
+	}
 	if t.resizeEvent(x, e) {
 		return true
 	}
@@ -1665,7 +1818,18 @@ func (t *listTable) Event(x *ui.Ctx, e *ui.Event) bool {
 		if !head && c >= 0 {
 			t.hotBtn = [2]int{r + 1, c}
 		}
-		if (head && c >= 0 && !t.cols()[c].NoSort) || (!head && c >= 0) {
+		t.Tooltip = ""
+		if head && c >= 0 && t.headerCopyable(c) && t.headerCopyRect(c).Contains(e.Pos) {
+			t.Tooltip = "Copy " + t.cols()[c].Name + " from all filtered results"
+		} else if c >= 0 && t.cols()[c].ID == resultSelectColumnID {
+			t.Tooltip = "Select this result for export"
+			if head {
+				t.Tooltip = "Select all filtered results"
+			}
+		} else if !head && c >= 0 && t.cols()[c].ID == resultCopyColumnID {
+			t.Tooltip = "Copy this row's displayed fields"
+		}
+		if (head && c >= 0 && (!t.cols()[c].NoSort || t.cols()[c].HeadCheck != nil || t.headerCopyable(c))) || (!head && c >= 0) {
 			x.Host.SetCursor(ui.CursorHand)
 		}
 		x.Invalidate()
@@ -1679,11 +1843,20 @@ func (t *listTable) Event(x *ui.Ctx, e *ui.Event) bool {
 			}
 		}
 		t.press = [2]int{r + 1, c}
-		_ = head
+		t.pressHeadCopy = head && c >= 0 && t.headerCopyable(c) && t.headerCopyRect(c).Contains(e.Pos)
+		if e.Button == ui.ButtonLeft && t.list.resultActions() {
+			x.Focus(t)
+			t.focusRow = r
+			if c >= 0 {
+				t.focusCol = c
+			}
+		}
 		return e.Button == ui.ButtonLeft
 	case ui.MouseUp:
 		r, c, head := t.hit(x, e.Pos)
-		if e.Button != ui.ButtonLeft || t.press != [2]int{r + 1, c} {
+		pressed, pressedHeadCopy := t.press, t.pressHeadCopy
+		t.press, t.pressHeadCopy = [2]int{-2, -2}, false
+		if e.Button != ui.ButtonLeft || pressed != [2]int{r + 1, c} {
 			return true
 		}
 		if c < 0 {
@@ -1694,6 +1867,13 @@ func (t *listTable) Event(x *ui.Ctx, e *ui.Event) bool {
 		}
 		if head {
 			col := t.cols()[c]
+			onCopy := t.headerCopyable(c) && t.headerCopyRect(c).Contains(e.Pos)
+			if onCopy || pressedHeadCopy {
+				if onCopy && pressedHeadCopy {
+					t.list.CopyColumn(t.resultColumnID(c))
+				}
+				return true
+			}
 			if col.HeadCheck != nil {
 				if _, toggle := col.HeadCheck(); toggle != nil {
 					toggle()
@@ -1719,6 +1899,10 @@ func (t *listTable) Event(x *ui.Ctx, e *ui.Event) bool {
 			return true
 		}
 		col := t.cols()[c]
+		if col.ID == resultSelectColumnID && t.list.resultActions() {
+			t.toggleResultRow(r)
+			return true
+		}
 		if col.Check != nil {
 			if _, toggle := col.Check(t.rows[r]); toggle != nil {
 				toggle()

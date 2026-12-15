@@ -93,6 +93,27 @@ func fakeCaptureEngine(t *testing.T) (*httptest.Server, func() []string) {
 				locate = len(shown) - 1
 			}
 			write(w, map[string]any{"capture": info, "total": len(shown), "offset": 0, "packets": shown, "locateIndex": locate})
+		case path == "/c1/report-snapshot":
+			q := r.URL.Query()
+			shown := append([]capture.Packet(nil), packets...)
+			if q.Get("filter") != "" {
+				shown = shown[2:]
+			}
+			if q.Get("query") == "no-match" {
+				shown = nil
+			}
+			if q.Get("direction") == "desc" {
+				for i, j := 0, len(shown)-1; i < j; i, j = i+1, j-1 {
+					shown[i], shown[j] = shown[j], shown[i]
+				}
+			}
+			allStats, shownStats := capture.Stats(packets), capture.Stats(shown)
+			review := capture.Troubleshoot(packets, capture.TroubleshootContext{})
+			data := captureReportData{Capture: captureInfo{ID: "c1", Name: "Capture 1", Count: 3, Revision: 1}, View: q.Get("view"), Packets: packets, AllStatistics: &allStats, Statistics: &shownStats, Troubleshooting: &review}
+			for _, packet := range shown {
+				data.FilteredNumbers = append(data.FilteredNumbers, packet.Number)
+			}
+			write(w, data)
 		case strings.HasPrefix(path, "/c1/packet/"):
 			write(w, map[string]any{"packet": packets[2], "layers": []capture.Layer{{Name: "Ethernet II", Length: 14, Fields: []capture.Field{{Name: "Source", Value: "02:00:00:00:00:01", Offset: 6, Length: 6}}}}, "data": []byte{0x02, 0, 0, 0, 0, 1, 0x41, 0x42}})
 		case strings.HasPrefix(path, "/c1/graph-overview"):

@@ -990,7 +990,9 @@ func localStatus(e *env, op *localOperation, errText string) ui.Widget {
 	out := ui.VBox(6, n)
 	out.Align = ui.AlignStretch
 	if op.NetworkAction != "" && !busy {
-		out.Children = append(out.Children, ui.HBox(0, newXbtn("Copy result", "", "ghost", 10, 8, 27, func() { e.copyText(networkActionResultText(op)) })))
+		snap := keyValueSnapshot("network-action", "Network action result", [][2]string{{"Result", networkActionResultText(op)}, {"Windows output", op.Output}})
+		out.Children = append(out.Children, ui.HBox(6, newXbtn("Copy result", "", "ghost", 10, 8, 27, func() { e.copyText(networkActionResultText(op)) }),
+			newXbtn("Export", "download", "ghost", 10, 8, 27, func() { e.openResultsExport(snap) })))
 	}
 	if op.Output != "" {
 		out.Children = append(out.Children, details("ip-operation-output", "Windows output", false, preBlock(op.Output)))
