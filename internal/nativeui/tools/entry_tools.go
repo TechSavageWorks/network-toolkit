@@ -664,7 +664,8 @@ func (e *env) probeDetails(en entry) {
 			}},
 			{ID: "error", Name: "Detail", Value: func(r any) any { return fieldStr(r, "error") }},
 		}
-		icmp = append(icmp, e.dataList(&ListConfig{ID: "probe:" + row.key + ":icmp", View: "probe-details:icmp", Name: "ICMP samples", Columns: cols, Rows: func() []any { return rows }, DefaultSort: "sequence", PageSize: 100}))
+		icmp = append(icmp, e.dataList(&ListConfig{ID: "probe:" + row.key + ":icmp", View: "probe-details:icmp", Name: "ICMP samples", Columns: cols, Rows: func() []any { return rows }, DefaultSort: "sequence", PageSize: 100,
+			Exportable: true, RowKey: func(r any) string { return jvString(field(r, "sequence")) }}))
 	} else {
 		msg := "No ICMP samples were recorded for this address."
 		if en.SourceTool == "tcp" {
@@ -710,7 +711,8 @@ func (e *env) probeDetails(en entry) {
 			}},
 		}
 		tcp = append(tcp, e.dataList(&ListConfig{ID: "probe:" + row.key + ":tcp", View: "probe-details:tcp", Name: "TCP attempts", Columns: cols, Rows: func() []any { return rows },
-			DefaultSort: "port", PageSize: 64, Entry: func(r any) (entry, bool) { return portEntry(r), true }}))
+			DefaultSort: "port", PageSize: 64, Entry: func(r any) (entry, bool) { return portEntry(r), true }, Exportable: true,
+			RowKey: func(r any) string { return jvString(field(r, "port")) + "|" + fieldStr(r, "address") }}))
 	} else {
 		msg := "No individual TCP results were recorded for this address."
 		if en.SourceTool == "ping" {

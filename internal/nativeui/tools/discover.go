@@ -1322,7 +1322,8 @@ func (w *discoverWorkspace) build() {
 	// .network-table: td and th padding 7px 6px, sort labels beside the
 	// heading, the table max-content wide (it scrolls sideways).
 	cfg := &ListConfig{ID: "network:" + w.run, View: "network:discover", Name: "addresses", Columns: shown, NoTools: true, MaxCellW: 260,
-		Results: true, PinHorizontalBar: true, CellPadV: 7, HeadPadV: 7, MinCellH: 29,
+		Results: true, ExportColumns: cols, RowKey: func(r any) string { return r.(*discoverRow).key },
+		PinHorizontalBar: true, CellPadV: 7, HeadPadV: 7, MinCellH: 29,
 		Rows: func() []any { return all }, DefaultSort: "address", Empty: empty,
 		Filter: func(r any, _ listPref) bool { return discoverMatch(r.(*discoverRow), e.discoverFilter()) },
 		OnRow: func(r any) {
@@ -2296,7 +2297,11 @@ func (p *discoverPane) detail() []ui.Widget {
 		for i, v := range ports {
 			rows[i] = v
 		}
-		tcp = append(tcp, e.dataList(&ListConfig{ID: "device-ports:" + row.key, View: "selected-device:ports", Name: "ports", Columns: cols, Rows: func() []any { return rows }, NoTools: true}),
+		list := e.dataList(&ListConfig{ID: "device-ports:" + row.key, View: "selected-device:ports", Name: "ports", Columns: cols, Rows: func() []any { return rows }, NoTools: true, Exportable: true,
+			RowKey: func(r any) string { return jvString(field(r, "port")) + "|" + fieldStr(r, "address") }})
+		actions := ui.HBox(6, list.copyResults, list.exportResults)
+		actions.Wrap = true
+		tcp = append(tcp, actions, list,
 			helpLine("Service labels are common port names, not verified identities."))
 	} else {
 		msg := "No individual TCP attempts were recorded."

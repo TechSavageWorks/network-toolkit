@@ -1,3 +1,9 @@
+## 1.21.171 - Filtered copying and selective report exports
+
+- Copy filtered columns, individual result rows and complete filtered result lists across the Windows tools.
+- Select rows and columns for clipboard, CSV, Word DOCX, PDF and standalone interactive HTML reports.
+- Preserve matching results beyond the current page or packet window, with a fixed export snapshot and no fallback when filters match nothing.
+
 ## 1.21.170 - Live Tab returns to an empty prompt
 
 - Keep the Bash result in the Command bar and automatically clear the temporary terminal line. The next completion can start without manually clearing the prompt. Live Tab still never submits a command.

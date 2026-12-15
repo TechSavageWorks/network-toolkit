@@ -1,17 +1,13 @@
 package tools
 
 import (
-	"context"
 	"encoding/json"
 	"math"
-	"net/url"
 	"regexp"
 	"sort"
 	"strings"
-	"time"
 
 	ui "networktoolkit/internal/nativeui"
-	"networktoolkit/internal/nativeui/app"
 	"networktoolkit/internal/nativeui/appstate"
 )
 
@@ -58,13 +54,13 @@ func newDiagResults(p *diagPage) *diagResults {
 	r.runs.Label = "Previous runs"
 	r.runs.MaxW = 210
 	cp := newXbtn("", "copy", "iconbtn", 13, 7, 34, func() { r.copyJob() })
-	cp.IconOnly, cp.IconSz, cp.Label = true, 18, "Copy result text"
+	cp.IconOnly, cp.IconSz, cp.Label = true, 18, "Copy filtered results"
 	ex := newXbtn("", "download", "iconbtn", 13, 7, 34, func() {
-		if j := p.job(); j != nil {
-			(&reportsPage{e: p.e}).exportDialog(j.ID)
+		if p.job() != nil {
+			p.e.showResultsExport(r.snapshot())
 		}
 	})
-	ex.IconOnly, ex.IconSz, ex.Label = true, 18, "Export this result"
+	ex.IconOnly, ex.IconSz, ex.Label = true, 18, "Export results"
 	actions := ui.HBox(6, r.runs, cp, ex)
 	actions.Align = ui.AlignStart
 	r.head = &ui.Box{Node: ui.Node{Children: []ui.Widget{left, actions}}, Axis: ui.AxisRow, Gap: 10, Align: ui.AlignStart}
@@ -277,38 +273,8 @@ func recovery(tool string) string {
 	return "Check the target, your network connection and the selected options, then try again."
 }
 
-// copyJob is copy-job: the job as the TXT report (jobText).
-func (r *diagResults) copyJob() {
-	e := r.p.e
-	j := r.p.job()
-	if j == nil {
-		return
-	}
-	id, title := j.ID, jobTitle(j)+" - "+orText(j.Target, "Local computer")
-	system := e.app.System.Raw
-	app.Go(e.shell, func() (string, error) {
-		var raw json.RawMessage
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		if err := e.app.Engine.Get(ctx, "/api/jobs/"+url.PathEscape(id), &raw); err != nil {
-			return "", err
-		}
-		report := orderedMap{{"app", "Network Toolkit"}, {"version", e.shell.Version}, {"label", title},
-			{"exported", time.Now().UTC().Format("2006-01-02T15:04:05.000Z")}, {"system", any(system)}, {"jobs", []json.RawMessage{raw}}}
-		b, _ := json.Marshal(report)
-		parsed, err := parseOrdered(b)
-		if err != nil {
-			return "", err
-		}
-		return reportText(parsed), nil
-	}, func(text string, err error) {
-		if err != nil {
-			e.toast("Could not copy: "+err.Error(), "error")
-			return
-		}
-		e.copyText(text)
-	})
-}
+// copyJob copies the full filtered model in the current displayed order.
+func (r *diagResults) copyJob() { r.p.e.copyResultsSnapshot(r.snapshot()) }
 
 // ---- the body ----
 
@@ -1158,7 +1124,7 @@ func (e *env) renderObject(jd *jobData, obj jv, depth int, skip map[string]bool,
 			rows = append(rows, indexed{i, v})
 		}
 		parts := strings.Split(path, ".")
-		cfg := &ListConfig{ID: "job:" + jd.j.ID + ":" + jd.j.Started + ":" + path, View: "result:" + jd.j.Tool + ":" + path, Name: label(parts[len(parts)-1]),
+		cfg := &ListConfig{ID: "job:" + jd.j.ID + ":" + jd.j.Started + ":" + path, View: "result:" + jd.j.Tool + ":" + path, Name: label(parts[len(parts)-1]), Exportable: true,
 			Columns: []ListCol{
 				{ID: "index", Name: "#", Type: "number", Value: func(r any) any { return float64(r.(indexed).i + 1) }},
 				{ID: "value", Name: "Value", Type: "ip", Value: func(r any) any {
@@ -1171,6 +1137,7 @@ func (e *env) renderObject(jd *jobData, obj jv, depth int, skip map[string]bool,
 				}, Text: func(r any) string { return jvScalar(r.(indexed).v) }},
 			},
 			Rows:        func() []any { return rows },
+			RowKey:      func(r any) string { return itoa(r.(indexed).i) },
 			Search:      func(r any) string { b, _ := json.Marshal(r.(indexed).v); return string(b) },
 			DefaultSort: "index"}
 		return []ui.Widget{e.dataList(cfg)}
@@ -1920,13 +1887,15 @@ func (e *env) renderQuick(jd *jobData) []ui.Widget {
 	for i, c := range checks {
 		rows[i] = indexed{i, c}
 	}
-	cfg := &ListConfig{ID: "job:" + jd.j.ID + ":checks", View: "result:quick:checks", Name: "checks", NoTools: true,
+	cfg := &ListConfig{ID: "job:" + jd.j.ID + ":checks", View: "result:quick:checks", Name: "checks", NoTools: true, Exportable: true,
 		Columns: []ListCol{
 			{ID: "order", Name: "Recorded order", Type: "number", Value: func(r any) any { return float64(r.(indexed).i + 1) }},
 			{ID: "name", Name: "Check", Value: func(r any) any { return field(r.(indexed).v, "name") }},
 			{ID: "status", Name: "Status", Value: func(r any) any { return field(r.(indexed).v, "status") }},
+			{ID: "detail", Name: "Detail", Value: func(r any) any { return field(r.(indexed).v, "detail") }},
 		},
 		Rows: func() []any { return rows }, DefaultSort: "order", CardGap: 8,
+		RowKey: func(r any) string { return itoa(r.(indexed).i) },
 		Search: func(r any) string { b, _ := json.Marshal(r.(indexed).v); return string(b) },
 		Card:   func(r any) ui.Widget { return checkItem(r.(indexed).v) },
 	}

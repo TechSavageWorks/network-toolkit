@@ -191,6 +191,8 @@ type capturePage struct {
 	typeChoices       map[string]bool
 	report            *capture.Troubleshooting
 	reportStamp       string
+	reportSelected    captureReportSelection
+	reportBusy        bool
 	check             *checkState
 	stats             *capture.Statistics
 	statsStamp        string
@@ -238,6 +240,7 @@ type capturePage struct {
 	saveBox                                  *ui.Box
 	exportFmt                                *ui.Select
 	exportShown, exportAll                   *ui.Button
+	copyResults, exportResults               *ui.Button
 	viewbar                                  *ui.Box
 	analysis                                 *ui.Box
 	packets                                  *packetsView
@@ -488,9 +491,15 @@ func (p *capturePage) build() {
 	p.exportShown.Tooltip = "Save the packets that match the current search and filters"
 	p.exportAll = smallBtn("Save all", "", ui.BtnGhost, func() { p.exportCapture(true) })
 	p.exportAll.Tooltip = "Save every recorded packet"
-	p.saveBox = ui.HBox(5, ui.Text("Save as", 11, ui.WeightMedium, ui.ToneMuted), p.exportFmt, p.exportShown, p.exportAll)
-	p.viewbar = styled(ui.AxisRow, 5, barStyle(ui.Sym(3, 9)), p.tabs, ui.Spacer(), p.pause, p.saveBox)
-	p.viewbar.Wrap = false
+	packetFile := smallBtn("Capture file", "download", ui.BtnGhost, p.showCaptureFileExport)
+	packetFile.Tooltip = "Save original packets as PCAPNG or PCAP, or save a packet summary"
+	p.saveBox = ui.HBox(5, packetFile)
+	p.copyResults = smallBtn("Copy", "copy", ui.BtnGhost, p.copyFilteredResults)
+	p.copyResults.Tooltip = "Copy all filtered results in the current view, using the displayed columns"
+	p.exportResults = smallBtn("Export results", "download", ui.BtnGhost, p.showResultExport)
+	p.exportResults.Tooltip = "Choose results and columns, then copy or export CSV, Word, PDF or interactive HTML"
+	p.viewbar = styled(ui.AxisRow, 5, barStyle(ui.Sym(3, 9)), p.tabs, ui.Spacer(), p.pause, p.copyResults, p.exportResults, p.saveBox)
+	p.viewbar.Wrap = true
 
 	p.analysis = &ui.Box{Axis: ui.AxisColumn, Align: ui.AlignStretch}
 	p.analysis.Grow = 1
@@ -825,6 +834,7 @@ func (p *capturePage) stamp() string {
 func (p *capturePage) selectCapture(id string, user bool) {
 	if id != p.selected {
 		p.report, p.reportStamp, p.stats, p.statsStamp = nil, "", nil, ""
+		p.clearReportSelection()
 		p.typeChoices = map[string]bool{}
 		p.packets.reset()
 		p.seq++
@@ -1035,6 +1045,7 @@ func (p *capturePage) updateStatus() {
 	p.deleteBtn.Disabled = sel == nil || sel.active()
 	p.exportShown.Disabled = sel == nil || sel.Count == 0
 	p.exportAll.Disabled = p.exportShown.Disabled
+	p.updateReportButtons()
 	p.tabs.Active = p.view
 }
 
@@ -1406,6 +1417,7 @@ func (p *capturePage) applyFilter(expression, query string) {
 	p.filter.SetValue(expression)
 	p.search.SetValue(query)
 	p.expression, p.query = expression, query
+	p.clearReportSelection()
 	p.renderFilterHint()
 	p.packets.reset()
 	p.view = "packets"
@@ -1431,6 +1443,7 @@ func (p *capturePage) showStatistic(key string) {
 		key = ""
 	}
 	p.statFilter = key
+	p.clearReportSelection()
 	p.renderFilterHint()
 	p.packets.reset()
 	p.view, p.tabs.Active = "packets", "packets"

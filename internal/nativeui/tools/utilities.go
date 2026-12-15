@@ -66,10 +66,12 @@ func jsValueText(v any) string {
 
 type bandwidthTab struct {
 	ui.Box
-	e                  *env
-	size, rate, ovh    *ui.TextField
-	sizeUnit, rateUnit *ui.Select
-	result             *ui.Box
+	e                        *env
+	size, rate, ovh          *ui.TextField
+	sizeUnit, rateUnit       *ui.Select
+	result                   *ui.Box
+	copyResult, exportResult *xbtn
+	exportFields             [][2]string
 }
 
 func unitOptions(units []string) []ui.Option {
@@ -108,8 +110,12 @@ func newBandwidthTab(e *env) ui.Widget {
 	form.Align = ui.AlignStretch
 	t.result = ui.VBox(0)
 	t.result.Align = ui.AlignStretch
+	t.copyResult = newXbtn("", "copy", "iconbtn", 13, 6, 34, func() { t.e.copyResultsSnapshot(t.resultSnapshot()) })
+	t.copyResult.Tooltip = "Copy transfer estimate"
+	t.exportResult = newXbtn("", "download", "iconbtn", 13, 6, 34, func() { t.e.showResultsExport(t.resultSnapshot()) })
+	t.exportResult.Tooltip = "Export transfer estimate"
 	grid := &Grid{AutoMin: 300, Gap: 12, Start: true}
-	grid.Children = []ui.Widget{utilPanel("Transfer time estimate", "", iconBox("activity"), form), utilPanel("Estimated duration", "", nil, t.result)}
+	grid.Children = []ui.Widget{utilPanel("Transfer time estimate", "", iconBox("activity"), form), utilPanel("Estimated duration", "", ui.HBox(4, t.copyResult, t.exportResult), t.result)}
 	t.Children = []ui.Widget{grid}
 	t.calculate()
 	return t
@@ -130,6 +136,8 @@ func bandwidthDuration(secs float64) string {
 }
 
 func (t *bandwidthTab) calculate() {
+	t.exportFields = nil
+	t.copyResult.Disabled, t.exportResult.Disabled = true, true
 	b := bandwidthState{Size: fieldNumber(t.size.Value), SizeUnit: t.sizeUnit.Value, Rate: fieldNumber(t.rate.Value), RateUnit: t.rateUnit.Value, Overhead: fieldNumber(t.ovh.Value)}
 	stored := b
 	for _, p := range []*any{&stored.Size, &stored.Rate, &stored.Overhead} {
@@ -163,11 +171,14 @@ func (t *bandwidthTab) calculate() {
 	}
 	eyebrow := &ui.Label{Text: "Calculated transfer time", Size: 10, Weight: 650, Upper: true, Spacing: 1.5, Tone: ui.ToneAccent}
 	value := &ui.Label{Text: bandwidthDuration(secs), Size: 22, Weight: 650, Mono: true, Tone: ui.ToneAccent, Wrap: true}
-	grid := kvGridOf([][2]string{
+	fields := [][2]string{
 		{"Data size", num(bytes, 0) + " bytes"}, {"Nominal rate", num(bits/1e6, 2) + " Mbps"},
 		{"Effective throughput", num(effective/1e6, 2) + " Mbps"}, {"Effective transfer rate", num(effective/8/1e6, 2) + " MB/s"},
 		{"Unavailable capacity", num(ovh, 2) + "%"}, {"Exact estimate", num(secs, 3) + " seconds"},
-	})
+	}
+	grid := kvGridOf(fields)
+	t.exportFields = append([][2]string{{"Calculated transfer time", bandwidthDuration(secs)}}, fields...)
+	t.copyResult.Disabled, t.exportResult.Disabled = false, false
 	t.result.Children = []ui.Widget{eyebrow, marginTop(value, 19), marginTop(grid, 24),
 		helpLine("MB, GB, and TB use powers of 1,000. MiB, GiB, and TiB use powers of 1,024. A byte contains 8 bits.")}
 }
@@ -347,7 +358,7 @@ func newMacTab(e *env) ui.Widget {
 	uniqueBox := ui.VBox(0, unique)
 	uniqueBox.Style.Padding = ui.Insets{Bottom: 8}
 	t.copyBtn = smallBtn("Copy valid list", "copy", "primary", func() {
-		if text := macFormattedList(t.rows, macCopy.format, macCopy.unique); text != "" {
+		if text := macFormattedList(t.filteredRows(), macCopy.format, macCopy.unique); text != "" {
 			e.copyText(text)
 		}
 	})
@@ -365,7 +376,7 @@ func newMacTab(e *env) ui.Widget {
 	right := growPanel(panelHead("Formatted addresses", t.summary, nil), toolbar, t.noticeB, scroll)
 	right.Grow = 1
 	t.list = e.dataList(&ListConfig{
-		ID: "utility:mac-batch", View: "utility:mac-batch", Name: "addresses",
+		ID: "utility:mac-batch", View: "utility:mac-batch", Name: "addresses", Exportable: true, RowKey: func(r any) string { return strconv.Itoa(r.(*macRow).Order) },
 		Columns: []ListCol{
 			{ID: "order", Name: "#", Type: "number", Value: func(r any) any { return float64(r.(*macRow).Order) }},
 			{ID: "input", Name: "Input", Mono: true, MinW: 155, Value: func(r any) any { return r.(*macRow).Input }},
@@ -423,6 +434,18 @@ func newMacTab(e *env) ui.Widget {
 	t.Children = []ui.Widget{left, right}
 	t.calculate()
 	return t
+}
+
+func (t *macTab) filteredRows() []*macRow {
+	if t.list == nil {
+		return nil
+	}
+	rows := listRows(t.list.cfg, t.e.listPref(t.list.cfg.View, t.list.cfg.DefaultSort, t.list.cfg.DefaultDesc))
+	out := make([]*macRow, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, row.(*macRow))
+	}
+	return out
 }
 
 func macFormatCol(key, name string) ListCol {

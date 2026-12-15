@@ -26,6 +26,9 @@ type env struct {
 	// closeEntryDialog closes an open Entry tools or Recorded probes
 	// dialog (closeModal in followupDevice and connectDeviceTerminal).
 	closeEntryDialog func()
+	// Result selections are per-window and memory-only, keyed by dataset.
+	resultSelections     map[string]*resultSelection
+	resultSelectionOrder []string
 }
 
 var envs = map[*app.Shell]*env{}

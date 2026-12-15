@@ -566,20 +566,38 @@ func (o *overview) buildAdapters() ui.Widget {
 				return 1
 			}
 			return 0
+		}, Text: func(r any) string {
+			if r.(*appstate.Interface).Up {
+				return "Up"
+			}
+			return "Down"
 		}},
 		{ID: "name", Name: "Name", Value: func(r any) any { return r.(*appstate.Interface).Name }},
 		{ID: "description", Name: "Description", Value: func(r any) any { return r.(*appstate.Interface).Description }},
 		{ID: "index", Name: "Interface index", Type: "number", Value: func(r any) any { return r.(*appstate.Interface).Index }},
-		{ID: "address", Name: "IP address", Type: "ip", Value: func(r any) any {
+		{ID: "address", Name: "IP addresses", Type: "ip", Value: func(r any) any {
 			if a := r.(*appstate.Interface).Addresses; len(a) > 0 {
 				return a[0]
 			}
 			return ""
-		}},
+		}, Text: func(r any) string { return strings.Join(r.(*appstate.Interface).Addresses, ", ") }},
 		{ID: "mtu", Name: "MTU", Type: "number", Value: func(r any) any { return r.(*appstate.Interface).MTU }},
+		{ID: "mac", Name: "MAC address", Value: func(r any) any { return r.(*appstate.Interface).MAC }},
+		{ID: "speed", Name: "Link speed", Type: "number", Value: func(r any) any { return r.(*appstate.Interface).SpeedMbps }, Text: func(r any) string {
+			if speed := r.(*appstate.Interface).SpeedMbps; speed > 0 {
+				return num(speed, 0) + " Mbps"
+			}
+			return "Not reported"
+		}},
+		{ID: "gateway", Name: "Gateway", Value: func(r any) any { return scalar(r.(*appstate.Interface).Gateway) }},
+		{ID: "dns", Name: "DNS servers", Value: func(r any) any { return strings.Join(r.(*appstate.Interface).DNS, ", ") }},
 	}
 	o.adapters = e.dataList(&ListConfig{
-		ID: "overview:adapters", View: "overview:adapters", Name: "adapters", Columns: cols,
+		ID: "overview:adapters", View: "overview:adapters", Name: "adapters", Columns: cols, Exportable: true,
+		RowKey: func(r any) string {
+			a := r.(*appstate.Interface)
+			return itoa(a.Index) + "|" + a.Name
+		},
 		Rows: func() []any {
 			ifs := e.app.System.Interfaces
 			out := make([]any, len(ifs))

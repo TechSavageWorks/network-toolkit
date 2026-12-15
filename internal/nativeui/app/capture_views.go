@@ -237,12 +237,8 @@ func (p *capturePage) troubleshootingView() ui.Widget {
 	}
 	text.Grow = 1
 	actions := ui.VBox(6,
-		smallBtn("Copy findings", "copy", ui.BtnGhost, func() {
-			if p.x != nil && p.x.Host != nil {
-				p.x.Host.SetClipboardText(p.reviewText())
-			}
-		}),
-		smallBtn("Save troubleshooting report", "download", ui.BtnGhost, p.saveReview),
+		smallBtn("Copy findings", "copy", ui.BtnGhost, p.copyFilteredResults),
+		smallBtn("Export troubleshooting report", "download", ui.BtnGhost, p.showResultExport),
 	)
 	icon := iconGlyph(verdictIcons[state], 24, verdictColor(state))
 	verdict := &edgeBox{edge: verdictColor(state), width: 4}
@@ -388,6 +384,11 @@ func (p *capturePage) findingCard(index int, f capture.TroubleshootFinding) ui.W
 	d.SummaryTone, d.SummaryPad, d.SummarySize = ui.ToneMuted, ui.Insets{}, 11
 	d.OnToggle = func(v bool) { p.technicalOpen[id] = v }
 	card.Children = append(card.Children, d)
+	result := captureFindings(&capture.Troubleshooting{Findings: []capture.TroubleshootFinding{f}}).Rows[0]
+	result.ID = id
+	selected := ui.NewCheckbox("Select for export", p.marked("findings", id), func(on bool) { p.markResult("findings", id, on) })
+	copyFinding := smallBtn("Copy finding", "copy", ui.BtnGhost, func() { p.copyResultRow(result) })
+	card.Children = append(card.Children, ui.HBox(8, selected, ui.Spacer(), copyFinding))
 	return card
 }
 
@@ -718,6 +719,7 @@ func (p *capturePage) statisticsView() ui.Widget {
 				para(packetLocalTime(&start), 11, ui.ToneText), para(packetLocalTime(c.End), 11, ui.ToneText),
 				para(strconv.Itoa(c.Resets), 11, ui.ToneText), para(strconv.Itoa(c.Retransmissions), 11, ui.ToneText), acts)
 		}
+		t.enableResultActions(p, captureConversations(s), 11)
 		hint := para("Result: Worked the connection was accepted · Refused the device said no · No reply nothing came back · Already open it started before the recording · Answered / One way for other traffic. Packets shows the total, then each direction. Names come from name lookups seen in this capture. Repeated identical TCP payloads may indicate retransmission or multiple observations within the network stack.", 11, ui.ToneMuted)
 		b := ui.VBox(10, t, hint)
 		b.Style.Padding = ui.Uniform(14)
@@ -731,6 +733,7 @@ func (p *capturePage) statisticsView() ui.Widget {
 				para(formatBytes(float64(e.Bytes)), 11, ui.ToneText),
 				ui.HBox(0, smallBtn("Filter endpoint", "", ui.BtnGhost, func() { p.applyFilter(endpointFilter(e.Address), p.search.Value) })))
 		}
+		t.enableResultActions(p, captureEndpoints(s), 0)
 		b := ui.VBox(10, t, para("Names come from name lookups seen in this capture.", 11, ui.ToneMuted))
 		b.Style.Padding = ui.Uniform(14)
 		return p.keepScroll("endpoints", b)
@@ -768,6 +771,7 @@ func (p *capturePage) statisticsView() ui.Widget {
 		shareRow := ui.HBox(8, ui.Text(trimNumber(share, 1)+"%", 11, ui.WeightNormal, ui.ToneText), bar)
 		t.add(para(it.name, 11, ui.ToneText), para(groupInt(int64(it.count)), 11, ui.ToneText), shareRow)
 	}
+	t.enableResultActions(p, captureProtocols(s), 0)
 	b.Children = append(b.Children, ui.VBox(8, ui.Text("Protocol distribution", 13, ui.WeightBold, ui.ToneText), t))
 	b.Style.Padding = ui.Uniform(14)
 	return p.keepScroll("statistics", b)
@@ -814,23 +818,47 @@ func (p *capturePage) statisticSummary(s *capture.Statistics, total int) ui.Widg
 		values["traffic"] = trimNumber(float64(s.TimedBytes)*8/s.Duration, 2) + " bit/s"
 	}
 	var tiles []ui.Widget
+	summary := captureStatisticsSummary(s)
 	for _, key := range []string{"packets", "bytes", "duration", "expert", "average", "traffic"} {
 		key := key
-		tile := cardButton([]ui.Widget{ui.Text(values[key], 15, ui.WeightBold, ui.ToneText), para(packetStatisticLabels[key], 10, ui.ToneMuted)}, func() { p.showStatistic(key) }, nil)
+		value := ui.Text(values[key], 15, ui.WeightBold, ui.ToneText)
+		value.Grow = 1
+		copyValue := ui.NewIconButton("copy", "Copy "+packetStatisticLabels[key], func() {
+			for _, row := range summary.Rows {
+				if row.ID == key {
+					p.copyResultRow(row)
+					return
+				}
+			}
+		})
+		copyValue.Size, copyValue.IconSize, copyValue.Plain = 22, 12, true
+		selected := ui.NewCheckbox("", p.marked(summary.ID, key), func(on bool) { p.markResult(summary.ID, key, on) })
+		selected.Label, selected.Tooltip = "Select "+packetStatisticLabels[key], "Select this statistic for export"
+		selected.Hidden = p.view != "statistics"
+		valueRow := ui.HBox(4, selected, value, copyValue)
+		tile := cardButton([]ui.Widget{valueRow, para(packetStatisticLabels[key], 10, ui.ToneMuted)}, func() { p.showStatistic(key) }, nil)
+		tile.Align = ui.AlignStretch
 		tile.active = func() bool { return p.statFilter == key }
 		tile.Tooltip = packetStatisticExplanations[key]
 		tiles = append(tiles, tile)
 	}
 	g := newGrid(6, 8, tiles...)
-	g.MinCol = 120
-	return g
+	g.MinCol = 150
+	if p.view != "statistics" {
+		return g
+	}
+	heading := ui.HBox(6, ui.Text("Traffic summary", 13, ui.WeightBold, ui.ToneText), ui.Spacer(),
+		smallBtn("Copy names", "copy", ui.BtnGhost, func() { p.copyResultColumn(summary, "statistic") }),
+		smallBtn("Copy values", "copy", ui.BtnGhost, func() { p.copyResultColumn(summary, "value") }))
+	heading.Wrap = true
+	return ui.VBox(8, heading, g)
 }
 
 // summaryTable is .packet-summary-table: a header row and rows of cells,
 // columns sized by their content and shared out when they do not fit.
 type summaryTable struct {
 	ui.Node
-	heads []*ui.Label
+	heads []ui.Widget
 	rows  [][]ui.Widget
 	cols  []float64
 }
@@ -959,9 +987,9 @@ func (t *summaryTable) Paint(x *ui.Ctx, c ui.Canvas) {
 	r := t.Bounds
 	headH := 0.0
 	if len(t.heads) > 0 {
-		headH = t.heads[0].Bounds.Y - r.Y
+		headH = t.heads[0].Base().Bounds.Y - r.Y
 		for _, h := range t.heads {
-			headH = math.Max(headH, h.Bounds.Bottom()-r.Y+cellPadY)
+			headH = math.Max(headH, h.Base().Bounds.Bottom()-r.Y+cellPadY)
 		}
 	}
 	c.FillRect(ui.Rect{X: r.X, Y: r.Y, W: r.W, H: headH}, x.Theme.Panel2)

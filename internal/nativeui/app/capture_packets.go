@@ -72,21 +72,27 @@ const keyApps = ui.Key(0x5D)
 
 type packetsView struct {
 	ui.Box
-	p             *capturePage
-	total         int
-	retained      int
-	rows          map[int]capture.Packet
-	windowStart   int
-	loading       bool
-	wantOffset    int
-	sort          string
-	direction     string
-	selectedIndex int
-	detail        *packetDetail
-	detailBytes   []byte
-	rangeSel      [2]int
-	pendingNumber uint64
-	detailSeq     int
+	p                 *capturePage
+	total             int
+	retained          int
+	rows              map[int]capture.Packet
+	windowStart       int
+	loading           bool
+	wantOffset        int
+	sort              string
+	direction         string
+	selectedIndex     int
+	detail            *packetDetail
+	detailBytes       []byte
+	rangeSel          [2]int
+	pendingNumber     uint64
+	detailSeq         int
+	windowRevision    uint64
+	selectionIDs      map[string]bool
+	selectionRevision uint64
+	selectionSeq      int
+	filteredSelected  int
+	selectionKnown    bool
 
 	severity, typeSel *ui.Select
 	statLabel         *ui.Label
@@ -97,6 +103,7 @@ type packetsView struct {
 	inspector         *ui.Box
 	inspectScroll     *ui.Scroll
 	footer            *ui.Label
+	selectionLabel    *ui.Label
 	empty             *ui.Box
 	layerOpen         map[string]bool
 	explainOpen       bool
@@ -165,7 +172,7 @@ func newPacketsView(p *capturePage) *packetsView {
 
 	v.table = &packetTable{v: v}
 	v.table.Focusable, v.table.Grow = true, 1
-	v.table.Label = "Captured packets, continuous scroll"
+	v.table.Label = "Captured packets, continuous scroll. Space selects a result for export; Ctrl+C copies the focused row."
 	v.empty = &ui.Box{Axis: ui.AxisColumn, Gap: 6, Style: ui.Style{Padding: ui.Sym(22, 16)}}
 	v.empty.Hidden = true
 	tableCol := ui.VBox(0, v.table, v.empty)
@@ -199,10 +206,15 @@ func newPacketsView(p *capturePage) *packetsView {
 
 	v.footer = para("", 10, ui.ToneMuted)
 	v.footer.Grow = 1
+	v.selectionLabel = para("0 selected", 10, ui.ToneMuted)
+	clearSelection := smallBtn("Clear selection", "", ui.BtnGhost, func() {
+		v.changeFilteredSelection("clear")
+	})
+	clearSelection.Tooltip = "Clear the selected packets that match the current filters"
 	top := smallBtn("Top", "", ui.BtnGhost, func() { v.table.offset = 0; v.ensureRows() })
 	footer := styled(ui.AxisRow, 5, func(t ui.Theme) ui.Style {
 		return ui.Style{Padding: ui.Sym(5, 7), Border: t.Line, BorderW: 1, BorderSides: ui.Sides(true, false, false, false)}
-	}, v.footer, top)
+	}, v.footer, v.selectionLabel, clearSelection, top)
 	v.graph = newGraphDock(v)
 	v.Children = []ui.Widget{v.graph, filters, scope, body, footer}
 	v.renderDetail()
@@ -239,6 +251,7 @@ func (v *packetsView) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
 }
 
 func (v *packetsView) reset() {
+	v.selectionIDs, v.selectionKnown = nil, false
 	v.rows = map[int]capture.Packet{}
 	v.total, v.windowStart = 0, 0
 	v.selectedIndex = -1
@@ -248,6 +261,7 @@ func (v *packetsView) reset() {
 }
 
 func (v *packetsView) filtersChanged() {
+	v.p.clearReportSelection()
 	v.p.packets.reset()
 	v.p.seq++
 	v.p.refresh(true)
@@ -315,6 +329,7 @@ func (v *packetsView) load(offset int, force bool, done func()) {
 			v.rows = map[int]capture.Packet{}
 		}
 		v.total, v.retained, v.windowStart = w.Total, w.Capture.Count, w.Offset
+		v.windowRevision = w.Capture.Revision
 		for i, pk := range w.Packets {
 			v.rows[w.Offset+i] = pk
 		}
@@ -340,6 +355,7 @@ func (v *packetsView) load(offset int, force bool, done func()) {
 			}
 		}
 		v.update()
+		v.updateSelectionCount()
 		v.requestOverview()
 		v.graph.refresh(force)
 		p.layout()
@@ -900,19 +916,21 @@ type packetColumn struct {
 }
 
 func (t *packetTable) columns() []packetColumn {
-	return []packetColumn{{"number", "No.", 56}, {"time", "Recorded (" + zoneLabel() + ")", 300}, {"source", "Source", 150}, {"destination", "Destination", 150}, {"protocol", "Protocol", 83}, {"length", "Length", 65}, {"severity", "!", 26}, {"info", "Info", 0}}
+	return []packetColumn{{"number", "No.", 76}, {"time", "Recorded (" + zoneLabel() + ")", 300}, {"source", "Source", 150}, {"destination", "Destination", 150}, {"protocol", "Protocol", 100}, {"length", "Length", 85}, {"severity", "Severity", 85}, {"info", "Info", 0}}
 }
 
 type packetTable struct {
 	ui.Node
-	v      *packetsView
-	offset float64
-	hx     float64
-	drag   bool
-	grab   float64
+	v       *packetsView
+	offset  float64
+	hx      float64
+	drag    bool
+	grab    float64
+	pressed packetResultAction
 }
 
-const packetTableMinW = 1060
+const packetActionsW = 78.0
+const packetTableMinW = 1240
 
 func (t *packetTable) Measure(_ *ui.Ctx, avail ui.Size) ui.Size { return ui.Size{W: avail.W, H: 120} }
 func (t *packetTable) Layout(_ *ui.Ctx, r ui.Rect) {
@@ -951,18 +969,12 @@ func (t *packetTable) widths() []float64 {
 		out[i] = c.width
 		fixed += c.width
 	}
-	out[len(out)-1] = math.Max(80, t.contentW()-fixed)
+	out[len(out)-1] = math.Max(80, t.contentW()-packetActionsW-fixed)
 	return out
 }
 
 func (t *packetTable) cells(p capture.Packet) []string {
-	src, dst := p.Source, p.Destination
-	if p.SourcePort != 0 {
-		src += ":" + strconv.Itoa(int(p.SourcePort))
-	}
-	if p.DestinationPort != 0 {
-		dst += ":" + strconv.Itoa(int(p.DestinationPort))
-	}
+	src, dst := endpointText(p, "source"), endpointText(p, "destination")
 	length := strconv.Itoa(int(p.Length))
 	if uint32(p.Captured) < p.Length {
 		length += "*"
@@ -981,7 +993,8 @@ func (t *packetTable) Paint(x *ui.Ctx, c ui.Canvas) {
 	c.FillRect(ui.Rect{X: r.X, Y: r.Y, W: r.W, H: packetHeadH}, th.Panel2)
 	c.FillRect(ui.Rect{X: r.X, Y: r.Y + packetHeadH - 1, W: r.W, H: 1}, th.Border)
 	hf := th.SansFont(11, ui.WeightSemibold)
-	px := r.X - t.hx
+	px := r.X + packetActionsW - t.hx
+	c.PushClip(ui.Rect{X: r.X + packetActionsW, Y: r.Y, W: math.Max(0, r.W-packetActionsW-8), H: packetHeadH})
 	for i, col := range cols {
 		title := col.title
 		if t.v.sort == col.key {
@@ -992,11 +1005,14 @@ func (t *packetTable) Paint(x *ui.Ctx, c ui.Canvas) {
 			}
 		}
 		cell := ui.Rect{X: px, Y: r.Y, W: ws[i], H: packetHeadH}
-		c.PushClip(cell)
+		c.PushClip(ui.Rect{X: cell.X, Y: cell.Y, W: math.Max(0, cell.W-25), H: cell.H})
 		ui.TextCentered(c, hf, th.Text, px+5, cell, title)
 		c.PopClip()
+		t.paintColumnCopy(x, c, cell)
 		px += ws[i]
 	}
+	c.PopClip()
+	t.paintHeaderActions(x, c)
 	body := ui.Rect{X: r.X, Y: r.Y + packetHeadH, W: r.W - 8, H: t.bodyH()}
 	c.PushClip(body)
 	first := int(t.offset / packetRowH)
@@ -1035,7 +1051,8 @@ func (t *packetTable) Paint(x *ui.Ctx, c ui.Canvas) {
 			c.StrokeRoundRect(row.Inset(ui.Uniform(0.5)), 0, 1, th.Accent)
 		}
 		texts := t.cells(pk)
-		cx := body.X - t.hx
+		cx := body.X + packetActionsW - t.hx
+		c.PushClip(ui.Rect{X: body.X + packetActionsW, Y: y, W: math.Max(0, body.W-packetActionsW), H: packetRowH})
 		for ci := range cols {
 			cell := ui.Rect{X: cx, Y: y, W: ws[ci], H: packetRowH}
 			c.PushClip(cell)
@@ -1080,6 +1097,8 @@ func (t *packetTable) Paint(x *ui.Ctx, c ui.Canvas) {
 			c.PopClip()
 			cx += ws[ci]
 		}
+		c.PopClip()
+		t.paintRowActions(x, c, row, pk)
 	}
 	c.PopClip()
 	// Scroll bars.
@@ -1121,7 +1140,7 @@ func ellipsize(c ui.Canvas, f ui.Font, s string, w float64) string {
 }
 
 func (t *packetTable) rowAt(pt ui.Point) int {
-	if pt.Y < t.Bounds.Y+packetHeadH {
+	if !t.Bounds.Contains(pt) || pt.Y < t.Bounds.Y+packetHeadH || pt.Y >= t.Bounds.Y+packetHeadH+t.bodyH() || pt.X >= t.Bounds.Right()-8 {
 		return -1
 	}
 	i := int((pt.Y - t.Bounds.Y - packetHeadH + t.offset) / packetRowH)
@@ -1132,7 +1151,10 @@ func (t *packetTable) rowAt(pt ui.Point) int {
 }
 
 func (t *packetTable) columnAt(px float64) string {
-	cx := t.Bounds.X - t.hx
+	if px < t.Bounds.X+packetActionsW || px >= t.Bounds.Right()-8 {
+		return ""
+	}
+	cx := t.Bounds.X + packetActionsW - t.hx
 	cols := t.columns()
 	for i, w := range t.widths() {
 		if px >= cx && px < cx+w {
@@ -1171,13 +1193,30 @@ func (t *packetTable) Event(x *ui.Ctx, e *ui.Event) bool {
 				t.offset = math.Max(0, math.Min((e.Pos.Y-t.grab-t.Bounds.Y-packetHeadH)/(track-h)*t.maxOffset(), t.maxOffset()))
 			}
 		}
+		t.updateActionHover(e.Pos)
 		x.Invalidate()
 		return true
 	case ui.MouseUp:
 		t.drag = false
+		if t.pressed.kind != "" {
+			pressed := t.pressed
+			t.pressed = packetResultAction{}
+			if e.Button == ui.ButtonLeft && pressed.same(t.resultActionAt(e.Pos)) {
+				t.runResultAction(pressed)
+			}
+			x.Invalidate()
+		}
 		return true
 	case ui.MouseDown:
 		x.Focus(t)
+		if e.Button == ui.ButtonLeft {
+			if action := t.resultActionAt(e.Pos); action.kind != "" {
+				t.pressed = action
+				x.Capture(t)
+				x.Invalidate()
+				return true
+			}
+		}
 		if e.Pos.X >= t.Bounds.Right()-8 && t.maxOffset() > 0 {
 			track := t.bodyH()
 			h := math.Max(24, track*track/(float64(t.v.total)*packetRowH))
@@ -1193,7 +1232,9 @@ func (t *packetTable) Event(x *ui.Ctx, e *ui.Event) bool {
 			return true
 		}
 		if e.Pos.Y < t.Bounds.Y+packetHeadH {
-			t.v.setSort(t.columnAt(e.Pos.X))
+			if col := t.columnAt(e.Pos.X); col != "" && e.Button == ui.ButtonLeft {
+				t.v.setSort(col)
+			}
 			return true
 		}
 		i := t.rowAt(e.Pos)
@@ -1209,6 +1250,18 @@ func (t *packetTable) Event(x *ui.Ctx, e *ui.Event) bool {
 		return true
 	case ui.KeyDown:
 		cur := t.v.selectedIndex
+		if e.Ctrl() && !e.Alt() && !e.Shift() && e.Key == ui.KeyC {
+			if pk, ok := t.v.rows[cur]; ok {
+				t.runResultAction(packetResultAction{kind: "row-copy", number: pk.Number, packet: pk})
+			}
+			return true
+		}
+		if e.Key == ui.KeySpace && e.Mods == 0 {
+			if pk, ok := t.v.rows[cur]; ok {
+				t.runResultAction(packetResultAction{kind: "row-select", number: pk.Number})
+			}
+			return true
+		}
 		page := int(t.bodyH()/packetRowH) - 1
 		next := cur
 		switch e.Key {

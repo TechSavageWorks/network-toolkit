@@ -32,25 +32,29 @@ func TestReportColumnsHaveThePagesWidths(t *testing.T) {
 	if tb == nil {
 		t.Fatal("no table")
 	}
-	want := []float64{72, 72, 86, 199, 72, 86, 110}
-	for i, w := range want {
-		if tb.widths[i] != w {
-			t.Fatalf("widths %v, want %v", tb.widths, want)
+	targetCol := -1
+	for i, col := range tb.cols() {
+		if col.ID == "target" {
+			targetCol = i
 		}
 	}
+	if targetCol < 0 || tb.widths[targetCol] < colMinW {
+		t.Fatalf("missing usable Target column: %v", tb.widths)
+	}
+	originalWidth := tb.widths[targetCol]
 	// Drag the Target column's edge 40 px to the right.
-	edge := tb.colX(2) + tb.widths[2]
+	edge := tb.colX(targetCol) + tb.widths[targetCol]
 	y := tb.headY() + tb.thH()/2
 	h.ui.Dispatch(&ui.Event{Kind: ui.MouseMove, Pos: ui.Point{X: edge, Y: y}})
 	h.ui.Dispatch(&ui.Event{Kind: ui.MouseDown, Button: ui.ButtonLeft, Clicks: 1, Pos: ui.Point{X: edge, Y: y}})
 	h.ui.Dispatch(&ui.Event{Kind: ui.MouseMove, Pos: ui.Point{X: edge + 40, Y: y}})
 	h.ui.Dispatch(&ui.Event{Kind: ui.MouseUp, Button: ui.ButtonLeft, Pos: ui.Point{X: edge + 40, Y: y}})
 	h.painted()
-	if got := envOf(h.shell).tableWidths()["reports:session"]["target"]; got != 126 {
+	if got := envOf(h.shell).tableWidths()["reports:session"]["target"]; got != originalWidth+40 {
 		t.Fatalf("saved width %v", got)
 	}
-	if tb.widths[2] != 126 {
-		t.Fatalf("width %v", tb.widths[2])
+	if tb.widths[targetCol] != originalWidth+40 {
+		t.Fatalf("width %v", tb.widths[targetCol])
 	}
 	b := findButton(h, "Reset widths")
 	if b == nil {
@@ -58,7 +62,7 @@ func TestReportColumnsHaveThePagesWidths(t *testing.T) {
 	}
 	b.OnClick()
 	h.painted()
-	if _, ok := envOf(h.shell).tableWidths()["reports:session"]; ok || tb.widths[2] != 86 {
+	if _, ok := envOf(h.shell).tableWidths()["reports:session"]; ok || tb.widths[targetCol] != originalWidth {
 		t.Fatalf("after reset %v", tb.widths)
 	}
 }

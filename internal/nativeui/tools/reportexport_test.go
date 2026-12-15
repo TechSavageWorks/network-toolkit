@@ -110,7 +110,7 @@ func TestReportsExportAndImport(t *testing.T) {
 		{"CSV data", "out.csv", "\"\t=Lab check\""},
 		{"JSON report", "out.json", `"summary": "4 of 4 replies"`},
 	} {
-		findButton(h, "Export").OnClick()
+		findButton(h, "Complete report").OnClick()
 		h.ui.Layout()
 		b := findButton(h, c.button)
 		if b == nil {
