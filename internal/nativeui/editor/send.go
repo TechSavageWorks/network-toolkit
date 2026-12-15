@@ -39,16 +39,13 @@ func (e *Editor) docsFor() []terminal.EditorDocument {
 
 // insertBlocked is insertBlocked() of the page: why d cannot take text now.
 func (e *Editor) insertBlocked(d *Document) string {
-	switch {
-	case d == nil:
+	if d == nil {
 		return "That document is no longer open."
-	case d.Loading:
-		return "That document is still loading."
-	case d.Binary:
-		return "This file is not text. It is shown read-only."
-	case d.locked:
-		return "Wait for the document operation to finish."
-	case e.cmp != nil:
+	}
+	if msg := d.editBlocked(); msg != "" {
+		return msg
+	}
+	if e.cmp != nil {
 		return "Close the document comparison first."
 	}
 	return ""
@@ -95,7 +92,8 @@ func (e *Editor) sendText(req terminal.EditorInsert) error {
 	return nil
 }
 
-// whenOpen runs fn once d's buffer is open (after its open in the queue).
+// whenOpen runs fn after the opening callback, whether opening succeeded or
+// failed. The caller must check readiness before using the buffer.
 func (d *Document) whenOpen(fn func()) {
 	d.enqueue(func(context.Context) func() { return fn })
 }

@@ -39,6 +39,7 @@ Read [docs/UX_POLISH_PLAN.md](docs/UX_POLISH_PLAN.md) first. It is the owner's a
 - Keep What's New short, plain-language and focused on the experience; technical detail belongs under Additional Details. The updater shows every What's New item in full (owner request, v1.21.5), so keep the list to a few clear sentences.
 
 ## Repository layout
+- Native Text Editor input: an activated tab can still be waiting for its first buffer page. Keep typing and paste in the document-bound startup queue, including input from the blank editor. Pending input counts as unsaved and must finish before Save, Save copy or history operations. Reject failed-open edits before the offset fallback; cached endpoint lines must exist before slicing. Closing a loading document releases its lease after the opening callback, never from a lease captured before Open finishes. The quick Windows gate runs the TestEditorNewDocument regressions.
 - cmd/network-toolkit/: Go application and Windows native host; internal/: platform, network operations, security, Terminal and transfer logic.
 - web/: UI sources; assets/ and themes/: resources; scripts/: tests, generators and release tooling.
 - docs/guide/: user-facing topic guides; docs/releases/: archived release notes; docs/archive/: superseded plans; docs/RELEASE###_HANDOFF.md: historic engineering handoffs.

@@ -1,0 +1,11 @@
+Network Toolkit 1.21.173
+
+What's New
+- Fixed the app closing when pasting into a newly opened document or document tab.
+- Typing and pasting while a document opens stay in order and remain with that tab, including when you switch to another document.
+
+Additional details
+- The main, standalone and detached Text Editors share the corrected native input handling. Paste into the empty editor uses the same path.
+- Failed document opens show an error without applying text to another tab. The clipboard and existing unsaved documents are preserved.
+- Pending input counts as unsaved work. Closing its tab asks before discarding, and Save, Save copy, Undo and Redo wait until that input has been applied.
+- Native Windows regression checks cover immediate paste, failed opens, tab switching, blank-editor paste, close confirmation, delayed buffer release, input order and undo/redo.

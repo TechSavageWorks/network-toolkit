@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	ui "networktoolkit/internal/nativeui"
 	"networktoolkit/internal/nativeui/app"
@@ -113,13 +112,7 @@ func (e *Editor) importDroppedFile(path string) {
 		delete(e.imports, d)
 		cancel()
 		if e.indexOf(d) < 0 {
-			if d.Lease != 0 {
-				go func(lease uint64) {
-					ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-					defer cancel()
-					_ = d.backend.Release(ctx, d.UID, lease)
-				}(d.Lease)
-			}
+			// Close releases any lease acquired while this tab was opening.
 			return
 		}
 		if err != nil {

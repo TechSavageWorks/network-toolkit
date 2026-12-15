@@ -8,7 +8,7 @@ import (
 )
 
 func canSaveCopy(d *Document) bool {
-	return d != nil && !d.Loading && !d.Binary && !d.frozen && !d.moved
+	return d != nil && d.editBlocked() == "" && d.openingInput == 0 && !d.moved
 }
 
 // saveCopy writes the active text without adopting the destination or

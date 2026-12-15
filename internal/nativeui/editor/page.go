@@ -525,12 +525,15 @@ func (e *Editor) NewNamed(name string) {
 	d.Kind, d.Path, d.Untitled, d.Source = "localDraft", name, true, "Untitled"
 	e.add(d)
 	d.open("draft", func(err error) {
+		if d.closed {
+			return
+		}
 		if err != nil {
 			e.setMessage(err.Error(), true)
 			return
 		}
 		e.setMessage("New file. Save asks where to keep it.", false)
-		if e.x != nil {
+		if e.x != nil && e.active == d {
 			e.view.focus(e.x)
 		}
 	})
@@ -687,8 +690,16 @@ func (e *Editor) Save(as bool) {
 	if d == nil || d.Loading || d.frozen {
 		return
 	}
+	if d.openingInput > 0 {
+		e.setMessage("Wait for the pending text to finish before saving.", false)
+		return
+	}
 	if d.Binary {
 		e.setMessage(d.Name()+" is not a text file. It is shown read-only and cannot be saved from the Text Editor.", true)
+		return
+	}
+	if msg := d.editBlocked(); msg != "" {
+		e.setMessage(msg, true)
 		return
 	}
 	path := ""
@@ -757,6 +768,10 @@ func (e *Editor) Reload() {
 func (e *Editor) history(redo bool) {
 	d := e.active
 	if d == nil {
+		return
+	}
+	if d.openingInput > 0 {
+		e.setMessage("Wait for the pending text to finish before using Undo or Redo.", false)
 		return
 	}
 	if d.Binary {
@@ -1080,7 +1095,7 @@ func (e *Editor) openContextMenu(x *ui.Ctx, at ui.Point) {
 		return
 	}
 	sel := v.HasSelection()
-	editable := !d.Binary && !d.Loading && !d.locked
+	editable := d.editBlocked() == "" && d.openingInput == 0
 	send := "Send document to terminal…"
 	if sel {
 		send = "Send selection to terminal…"

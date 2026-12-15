@@ -9,9 +9,7 @@ import (
 // with that text (the page's input on an empty editor makes a new file).
 type blankView struct {
 	ui.Node
-	e       *Editor
-	pending *Document // the new document typing goes to while it opens
-	typed   string    // what was typed before it opened
+	e *Editor
 }
 
 func newBlankView(e *Editor) *blankView {
@@ -80,24 +78,11 @@ func (b *blankView) Event(x *ui.Ctx, ev *ui.Event) bool {
 // start makes Untitled.txt and types text into it once it is open; keys
 // pressed while it opens follow in order.
 func (b *blankView) start(x *ui.Ctx, text string) {
-	if b.pending != nil {
-		b.typed += text
-		return
-	}
 	e := b.e
 	e.New()
-	d := e.active
-	if d == nil {
+	if e.active == nil {
 		return
 	}
-	b.pending, b.typed = d, text
-	d.whenOpen(func() {
-		s := b.typed
-		b.pending, b.typed = nil, ""
-		if e.active != d || e.x == nil {
-			return
-		}
-		e.view.focus(e.x)
-		e.view.Insert(e.x, s)
-	})
+	e.view.focus(x)
+	e.view.Insert(x, text)
 }

@@ -963,25 +963,83 @@ func endAfter(p Pos, text string) Pos {
 // Insert replaces the selection with text (typing, paste, Enter).
 func (v *View) Insert(x *ui.Ctx, text string) {
 	d := v.Doc
+	if d == nil || d.closed {
+		return
+	}
 	text = normalizeNewlines(text)
-	a, b := v.Selection()
+	if d.Loading || d.openingInput > 0 {
+		// The view is shared by tabs. Keep both the input and its destination,
+		// and keep queuing until earlier input has reached this document.
+		d.openingInput++
+		d.whenOpen(func() {
+			d.openingInput--
+			if !d.closed {
+				v.insert(x, d, text)
+			}
+		})
+		v.changed(x)
+		return
+	}
+	v.insert(x, d, text)
+}
+
+// insert applies ready input to its original document, which may no longer
+// be the tab this view shows. Only a visible document changes view state.
+func (v *View) insert(x *ui.Ctx, d *Document, text string) {
+	if msg := d.editBlocked(); msg != "" {
+		v.note(msg, true)
+		return
+	}
+	// Select all can leave an unknown end column while the first page is
+	// loading. Resolve it against the now-open document before editing.
+	if d.Anchor.Col < 0 {
+		d.Anchor = d.End()
+	}
+	if d.Caret.Col < 0 {
+		d.Caret = d.End()
+	}
+	a, b := d.Anchor, d.Caret
+	if b.Less(a) {
+		a, b = b, a
+	}
 	end, err := d.Replace(a, b, text)
 	if err != nil {
-		from, to, ok := v.selectionOffsets()
-		if !ok || d.Binary {
+		from, haveA := d.offset(a)
+		to, haveB := d.offset(b)
+		ok := haveA && haveB
+		if v.Doc == d {
+			from, to, ok = v.selectionOffsets()
+		}
+		if !ok {
 			v.note(err.Error(), true)
 			return
 		}
 		start := a
+		if to < from {
+			from, to = to, from
+			start = b
+		}
 		d.ReplaceOffsets(from, to, text, nil)
 		end = endAfter(start, text)
 		d.Caret, d.Anchor = end, end
+		if v.Doc != d {
+			if d.onChange != nil {
+				d.onChange()
+			}
+			return
+		}
 		v.caretOff, v.anchorOff = from+u16len(text), from+u16len(text)
 		v.reveal(x)
 		v.changed(x)
 		return
 	}
 	d.Caret, d.Anchor = end, end
+	if v.Doc != d {
+		if d.onChange != nil {
+			d.onChange()
+		}
+		return
+	}
 	v.caretOff = v.offsetOr(end)
 	v.anchorOff = v.caretOff
 	if d.HasLine(end.Line) {

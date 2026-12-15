@@ -1,9 +1,7 @@
 package editor
 
 import (
-	"context"
 	"errors"
-	"time"
 
 	"networktoolkit/internal/nativeui/app"
 	"networktoolkit/internal/nativeui/terminal"
@@ -171,15 +169,7 @@ func (e *Editor) openBoundFor(f boundFile, receipt func(*Document, error)) {
 	e.setMessage("Opening "+d.Name()+"...", false)
 	d.open(mode, func(err error) {
 		if receipt != nil && e.docByUID(d.UID) != d {
-			// The user closed this tab while Open was still allocating its lease.
-			// Its earlier Close could not release a lease it had not received.
-			if d.Lease != 0 {
-				go func(uid string, lease uint64) {
-					ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-					defer cancel()
-					_ = e.backend.Release(ctx, uid, lease)
-				}(d.UID, d.Lease)
-			}
+			// Close releases the lease after this opening callback finishes.
 			done(nil, errors.New("The requested tab was closed while opening."))
 			return
 		}
