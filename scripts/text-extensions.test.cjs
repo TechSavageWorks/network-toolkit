@@ -88,7 +88,7 @@ test('the portable program registers exactly Setup\'s list and keys, from the sa
 
 test('the guide shows the list as generated',()=>{
  assert.equal(list.guideBlock(),list.block(),'docs/guide/editor.md is out of date: run node scripts/text-extensions.cjs --write');
- assert.match(read('AGENTS.md'),/scripts\/installer\/text-extensions\.nsh/,'AGENTS.md names the one list');
+ assert.match([read('AGENTS.md'),...fs.readdirSync(path.join(list.ROOT,'docs/agents')).filter(f=>f.endsWith('.md')).map(f=>read('docs/agents/'+f))].join('\n'),/scripts\/installer\/text-extensions\.nsh/,'the agent rules (AGENTS.md or docs/agents) name the one list');
 });
 
 test('Setup only offers the editor: per user, no UserChoice, no default value of a type, no type limit',()=>{
