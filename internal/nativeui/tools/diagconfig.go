@@ -387,7 +387,7 @@ func (c *diagConfig) field(f diagField) (ui.Widget, bool) {
 		if f.ID == "ports" && (tool == "tcp" || tool == "discover") {
 			ta := ui.NewTextArea("", func(val string) { c.portsInput(val) })
 			ta.Mono, ta.FontSize, ta.Rows = true, 11, 2
-			ta.Pad = &ui.Insets{Top: 7, Right: 39, Bottom: 7, Left: 9} // padding 6px 38px 6px 8px inside the border
+			ta.Pad = &ui.Insets{Top: 7, Right: 9, Bottom: 7, Left: 9} // TextArea adds 22 px for its Clear button
 			ta.SetValue(valueText(v))
 			c.syncs = append(c.syncs, func() {
 				if v := valueText(e.formValue(tool, f)); v != ta.Value && !focused(ta) {
@@ -1005,7 +1005,11 @@ func (b *diagConfigBody) Paint(x *ui.Ctx, c ui.Canvas) {
 func (b *diagConfigBody) Event(*ui.Ctx, *ui.Event) bool { return false }
 
 // formGrid is .tool-options: two equal columns (gap 8 / 7), wide fields
-// span both, items in a row align to the bottom.
+// span both. Items in a row align to the top, so each field's label and
+// input line up with its neighbour's even when one field carries extra
+// controls below its input (Samples' Run until stopped and hint, SMTP's
+// port buttons, DNS's server presets). Bottom alignment left a gap above
+// the shorter field (James, 2026-12-17).
 type formGrid struct {
 	ui.Node
 	items       []formItem
@@ -1086,7 +1090,7 @@ func (g *formGrid) Layout(x *ui.Ctx, r ui.Rect) {
 				iw = r.W
 			}
 			ih := it.w.Measure(x, ui.Size{W: iw, H: math.Inf(1)}).H
-			it.w.Layout(x, ui.Rect{X: cx, Y: y + rh - ih, W: iw, H: ih})
+			it.w.Layout(x, ui.Rect{X: cx, Y: y, W: iw, H: ih})
 			cx += iw + g.ColGap
 		}
 		y += rh + g.Gap
