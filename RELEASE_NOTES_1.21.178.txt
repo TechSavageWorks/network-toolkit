@@ -1,0 +1,9 @@
+Network Toolkit 1.21.178
+
+What's New
+- Tab in the Terminal Command bar now completes commands the way the terminal itself does, on switches and routers over SSH, Telnet and serial, Linux shells, PowerShell and Command Prompt. No setting to turn on.
+
+Additional details
+- With Send to set to Current terminal and the terminal waiting at its prompt, Tab types your line and Tab into the terminal (never Enter), copies the completed command back into the Command bar, then clears the terminal line again with Backspace.
+- If there is no single completion, press Tab again to list the choices in the terminal. Lines containing ? are never sent, and nothing is typed into a password question.
+- The old Live Tab switch, which only worked with Bash over SSH, is gone.
