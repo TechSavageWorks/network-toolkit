@@ -392,9 +392,11 @@ func (c *diagConfig) scopeField() ui.Widget {
 		}
 		p.e.setNetworkRange(v)
 	})
-	// #globalTarget in network mode: 11px/16.5px, padding 6px 56px 6px 8px, min-height 60px.
+	// #globalTarget in network mode: 11px/16.5px, min-height 60px. The
+	// right padding leaves room for the one Clear button (22 px, which
+	// TextArea reserves itself while there is text).
 	ta.Mono, ta.FontSize, ta.Rows = true, 11, 2
-	ta.Pad = &ui.Insets{Top: 7, Right: 57, Bottom: 7, Left: 9}
+	ta.Pad = &ui.Insets{Top: 7, Right: 9, Bottom: 7, Left: 9}
 	ta.MinH = 60
 	ta.SetValue(p.e.networkRange())
 	ta.OnSubmit = func() { p.start() }
@@ -406,36 +408,11 @@ func (c *diagConfig) scopeField() ui.Widget {
 			ta.SetValue(v)
 		}
 	})
-	clear := newXbtn("", "close", "ghost", 11, 4, 22, func() {
-		ta.SetValue("")
-		p.e.setNetworkRange("")
-	})
-	clear.IconOnly, clear.IconSz, clear.Muted, clear.MinW = true, 12, true, 22
-	clear.Label = "Clear all scan scopes"
-	c.syncs = append(c.syncs, func() { clear.Hidden = ta.Value == "" })
-	o := &overlayBox{base: ta, over: clear}
-	o.Grow = 1
-	return o
+	// The text area draws its own Clear button (input-clear.js). A second
+	// overlaid button used to sit on top of it, showing two crossed x's
+	// (James, 2026-12-17).
+	return ta
 }
-
-// overlayBox places a small control at the top right inside a field (the
-// page's in-field Clear button).
-type overlayBox struct {
-	ui.Node
-	base ui.Widget
-	over *xbtn
-}
-
-func (o *overlayBox) Measure(x *ui.Ctx, a ui.Size) ui.Size { return o.base.Measure(x, a) }
-func (o *overlayBox) Layout(x *ui.Ctx, r ui.Rect) {
-	o.Bounds = r
-	o.Children = []ui.Widget{o.base, o.over}
-	o.base.Layout(x, r)
-	s := o.over.Measure(x, ui.Size{W: 22, H: 22})
-	o.over.Layout(x, ui.Rect{X: r.Right() - s.W - 6, Y: r.Y + 6, W: s.W, H: 22})
-}
-func (o *overlayBox) Paint(x *ui.Ctx, c ui.Canvas)  { ui.PaintChildren(x, c, &o.Node) }
-func (o *overlayBox) Event(*ui.Ctx, *ui.Event) bool { return false }
 
 // routeState is scan-routes.js's module state (shared by the windows of
 // this process, as the page module is per page).

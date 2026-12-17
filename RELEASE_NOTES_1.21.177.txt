@@ -1,0 +1,9 @@
+Network Toolkit 1.21.177
+
+What's New
+- Fields that sit side by side in Configuration now line up at the top, so Check method no longer floats below Samples with empty space above it.
+- Scan scopes in Network discovery shows a single clear (x) button, matching the other boxes, instead of two overlapping ones.
+
+Additional details
+- The two-column Configuration form aligns each row to the top. A field with extra controls under its input (Samples with Run until stopped, SMTP port presets, DNS server presets) no longer pushes its neighbour down.
+- Scan scopes and the port lists use the text box's own clear button, with the text kept clear of it. New tests check both.
