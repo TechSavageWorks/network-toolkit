@@ -1,3 +1,8 @@
+## 1.21.174 - Interface size up to 250%
+
+- Add 150%, 175%, 200%, 225% and 250% to Interface size, so the whole interface can be enlarged up to 250%.
+- Ctrl+scroll steps through the same larger sizes.
+
 ## 1.21.173 - New document paste crash
 
 - Fix the app closing when text is pasted before a new document finishes opening.
