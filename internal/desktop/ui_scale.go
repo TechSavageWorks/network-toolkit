@@ -30,7 +30,7 @@ const (
 	uiScaleStep    = 0.05
 	// A chosen size outside these bounds is ignored (automatic is used).
 	uiScaleMin = 0.5
-	uiScaleMax = 2
+	uiScaleMax = 2.5 // owner request, 2026-12-17: "as large as 250%"
 	// UIScaleEnvironment forces one size for every window (hosted checks
 	// compare layouts with older builds at fixed sizes).
 	UIScaleEnvironment = "NETWORK_TOOLKIT_UI_SCALE"
@@ -164,7 +164,7 @@ func UIZoom(environment, choice string, workWidth, workHeight float64) float64 {
 
 // uiScaleSteps are the Interface size choices of the setting (UI_SCALE_CHOICES
 // without Automatic), in order.
-var uiScaleSteps = []int{50, 60, 65, 70, 75, 80, 90, 100, 110, 125}
+var uiScaleSteps = []int{50, 60, 65, 70, 75, 80, 90, 100, 110, 125, 150, 175, 200, 225, 250}
 
 // StepUIScaleChoice is the Interface size choice one step larger (up) or
 // smaller than the zoom in use, for Ctrl+wheel in the native window, as the

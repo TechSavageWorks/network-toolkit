@@ -806,7 +806,7 @@ function accentPickerHTML(){const color=currentAccentColor();return '<div class=
 function currentAccentColor(){return /^#[0-9a-f]{6}$/i.test(state.accentColor||'')?state.accentColor:(state.theme==='light'?'#1765c5':'#6eabff');}
 // Interface size (owner request, 2026-12-02): the native window zooms the whole page (WebView2 ZoomFactor,
 // internal/desktop/ui_scale.go). The page only publishes the choice; Automatic is chosen by the host from the display.
-const UI_SCALE_CHOICES=['auto','50','60','65','70','75','80','90','100','110','125'];
+const UI_SCALE_CHOICES=['auto','50','60','65','70','75','80','90','100','110','125','150','175','200','225','250'];
 function uiScaleValue(value){return UI_SCALE_CHOICES.includes(value)?value:'auto';}
 function uiScaleHost(){let host='',os='';try{host=status?.uiHost||'';os=status?.os||'';}catch{}return host==='webview2'?'native':(host==='browser-window'||host==='browser-tab')&&os==='windows'?'browser':'';}
 function uiScaleNote(){let zoom=Number(window.__networkToolkitUiZoom);if(!(zoom>0)){try{zoom=Number(status?.uiZoom);}catch{zoom=0}}const auto=uiScaleValue(state.uiScale)==='auto'&&zoom>0?'Automatic uses '+Math.round(zoom*100)+'% on this display. ':'';return auto+(uiScaleHost()==='browser'?'In this browser window a new size applies the next time Network Toolkit starts.':'');}
