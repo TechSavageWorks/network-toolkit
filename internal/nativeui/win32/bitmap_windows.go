@@ -33,7 +33,7 @@ func NewBitmap(w, h int, scale float64) (*Bitmap, error) {
 	}
 	bi := bitmapInfoHeader{Size: uint32(unsafe.Sizeof(bitmapInfoHeader{})), Width: pw, Height: -ph, Planes: 1, BitCount: 32}
 	var bits unsafe.Pointer
-	bmp := call(pCreateDIBSection, c.dc, ptr(&bi), dibRGBColors, uintptr(unsafe.Pointer(&bits)), 0, 0)
+	bmp := call(pCreateDIBSection, c.dc, uintptr(unsafe.Pointer(&bi)), dibRGBColors, uintptr(unsafe.Pointer(&bits)), 0, 0)
 	if bmp == 0 || bits == nil {
 		call(pDeleteDC, c.dc)
 		return nil, errors.New("CreateDIBSection failed")

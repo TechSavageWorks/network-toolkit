@@ -27,7 +27,7 @@ func (w *Window) receiveFiles(h uintptr) {
 	}
 	defer call(pDragFinish, h)
 	var pt point
-	if call(pDragQueryPoint, h, ptr(&pt)) == 0 {
+	if call(pDragQueryPoint, h, uintptr(unsafe.Pointer(&pt))) == 0 {
 		return
 	}
 	files := hdropFiles(h)

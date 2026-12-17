@@ -58,7 +58,7 @@ func (w *Window) SetTag(port int, view string) {
 // gives port 0.
 func (w *Window) TagAt(p nativeui.Point) (port int, view string, self bool) {
 	pt := point{int32(math.Round(p.X * w.scale)), int32(math.Round(p.Y * w.scale))}
-	call(pClientToScreen, w.hwnd, ptr(&pt))
+	call(pClientToScreen, w.hwnd, uintptr(unsafe.Pointer(&pt)))
 	packed := uintptr(uint32(pt.X)) | uintptr(uint32(pt.Y))<<32
 	h := call(pWindowFromPoint, packed)
 	if h == 0 {

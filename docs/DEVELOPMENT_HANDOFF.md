@@ -1,3 +1,11 @@
+## Ready for release: random native window crash and split-view test flake
+
+Nightly Checks on 2026-12-17 (run 50070786155) failed `TestNativeSFTPToExplorer` with exception 0xc0000005 inside `GdiplusStartup` as the native window opened, and timed out the modal pointer drag in `scripts/editor-views112.browser.cjs`. Both had passed on the same code earlier.
+
+Crash: `internal/nativeui/win32` converted pointers to `uintptr` in a helper (`ptr(&v)`) before calling Windows through `call`, which lacked `//go:uintptrescapes`. The variables stayed on the goroutine stack; when the first call into a DLL grew the stack, Go moved it and Windows read the stale copy. A non-zero `SuppressBackgroundThread` read from it made GDI+ write its output through the null pointer. This could hit any user when a native window opens, and explains the earlier intermittent Native-to-Explorer failures (#350). Every Windows call in the package now converts inline, `call` and the packet-capture wrapper carry the directive, `go build -gcflags=-m` shows the arguments moved to the heap, and `TestSyscallWrappersKeepPointerArgumentsOnTheHeap` (added to the quick `check` job) guards it. Rule 1 in docs/agents records it.
+
+Split view: the test started a pointer drag before the window's first ownership poll; the drag correctly cancels when a document's lease changes mid-gesture. Reproduced locally by forcing a poll during the drag; the test now waits until the window owns every open document, and passes in all three modes with the forced poll.
+
 ## Ready for release: native editor new-document paste crash (#398)
 
 Branch fix/editor-new-document-paste fixes the owner's report that opening a new document or document tab and immediately pasting closes the app. Baseline main is 112a6ad909396feeaf24c69a3b29ed79d97f5ca0, with published Stable 1.21.172. The implementation is complete; the PR records the exact final candidate and hosted check results. Proceed through the existing full Stable release and verify Windows publication before any related user-facing documentation work.

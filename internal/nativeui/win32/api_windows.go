@@ -279,12 +279,18 @@ const (
 	dwmwaUseImmersiveDarkMode = 20
 )
 
+// call passes pointer arguments the way syscall.(*LazyProc).Call does: write
+// them as uintptr(unsafe.Pointer(&v)) in the call itself. The directive below
+// then moves v to the heap and keeps it alive until Windows returns. Converting
+// earlier (in a helper) leaves v on the goroutine stack, which Go may move while
+// the call loads the DLL, and Windows then reads or writes the old stack. That
+// crashed GdiplusStartup at random (nightly Checks, 2026-12-17).
+//
+//go:uintptrescapes
 func call(p *syscall.LazyProc, a ...uintptr) uintptr {
 	r, _, _ := p.Call(a...)
 	return r
 }
-
-func ptr[T any](v *T) uintptr { return uintptr(unsafe.Pointer(v)) }
 
 // ptrOf turns an address Windows handed back (a locked global block, a
 // message's lParam) into a pointer. The memory is not Go's, so it never moves.
