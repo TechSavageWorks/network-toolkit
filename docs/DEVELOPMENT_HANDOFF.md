@@ -1,3 +1,7 @@
+## Ready for release: Interface size up to 250% (1.21.174)
+
+Owner request 2026-12-17: "the zoom for the UI should be able to go as large as 250%". `internal/desktop/ui_scale.go` raises `uiScaleMax` to 2.5 and adds 150/175/200/225/250 to the Ctrl+wheel steps; the same choices are in native App settings (`internal/nativeui/tools/app_settings.go`) and the shared web lists (`web/index.html`, `web/assets/shared-data.js`). Layout was previewed with the SVG harness at 768×416 (1080p at 250%) and 512×296 (1280×800 at 250%): the navigation becomes a drawer, pages and dialogs scroll with their footers visible. 250% on a 1280×800 screen is cramped (about a 512×300 layout); not checked on a real machine yet.
+
 ## Ready for release: native editor new-document paste crash (#398)
 
 Branch fix/editor-new-document-paste fixes the owner's report that opening a new document or document tab and immediately pasting closes the app. Baseline main is 112a6ad909396feeaf24c69a3b29ed79d97f5ca0, with published Stable 1.21.172. The implementation is complete; the PR records the exact final candidate and hosted check results. Proceed through the existing full Stable release and verify Windows publication before any related user-facing documentation work.

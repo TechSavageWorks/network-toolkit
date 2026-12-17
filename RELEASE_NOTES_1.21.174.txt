@@ -1,0 +1,9 @@
+Network Toolkit 1.21.174
+
+What's New
+- Interface size now goes up to 250%, so everything in the window can be made much larger on high-resolution or distant screens.
+- Ctrl+scroll steps through the same larger sizes.
+
+Additional details
+- New Interface size choices: 150%, 175%, 200%, 225% and 250%, under App settings > Appearance, shared by the main window, Terminal and Text Editor.
+- At large sizes on small screens the navigation folds into a drawer and pages scroll, as on any narrow window.
