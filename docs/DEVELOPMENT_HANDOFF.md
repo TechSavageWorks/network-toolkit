@@ -1,10 +1,13 @@
-## Ready for release: random native window crash and split-view test flake
+## Released as 1.21.175: random native window crash and split-view test flake
 
 Nightly Checks on 2026-12-17 (run 50070786155) failed `TestNativeSFTPToExplorer` with exception 0xc0000005 inside `GdiplusStartup` as the native window opened, and timed out the modal pointer drag in `scripts/editor-views112.browser.cjs`. Both had passed on the same code earlier.
 
 Crash: `internal/nativeui/win32` converted pointers to `uintptr` in a helper (`ptr(&v)`) before calling Windows through `call`, which lacked `//go:uintptrescapes`. The variables stayed on the goroutine stack; when the first call into a DLL grew the stack, Go moved it and Windows read the stale copy. A non-zero `SuppressBackgroundThread` read from it made GDI+ write its output through the null pointer. This could hit any user when a native window opens, and explains the earlier intermittent Native-to-Explorer failures (#350). Every Windows call in the package now converts inline, `call` and the packet-capture wrapper carry the directive, `go build -gcflags=-m` shows the arguments moved to the heap, and `TestSyscallWrappersKeepPointerArgumentsOnTheHeap` (added to the quick `check` job) guards it. Rule 1 in docs/agents records it.
 
 Split view: the test started a pointer drag before the window's first ownership poll; the drag correctly cancels when a document's lease changes mid-gesture. Reproduced locally by forcing a poll during the drag; the test now waits until the window owns every open document, and passes in all three modes with the forced poll.
+## Ready for release: Interface size up to 250% (1.21.174)
+
+Owner request 2026-12-17: "the zoom for the UI should be able to go as large as 250%". `internal/desktop/ui_scale.go` raises `uiScaleMax` to 2.5 and adds 150/175/200/225/250 to the Ctrl+wheel steps; the same choices are in native App settings (`internal/nativeui/tools/app_settings.go`) and the shared web lists (`web/index.html`, `web/assets/shared-data.js`). Layout was previewed with the SVG harness at 768×416 (1080p at 250%) and 512×296 (1280×800 at 250%): the navigation becomes a drawer, pages and dialogs scroll with their footers visible. 250% on a 1280×800 screen is cramped (about a 512×300 layout); not checked on a real machine yet.
 
 ## Ready for release: native editor new-document paste crash (#398)
 

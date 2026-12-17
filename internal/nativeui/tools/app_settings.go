@@ -526,7 +526,7 @@ func colorHex(c ui.Color) string {
 }
 
 // uiScaleChoices is UI_SCALE_CHOICES.
-var uiScaleChoices = []string{"auto", "50", "60", "65", "70", "75", "80", "90", "100", "110", "125"}
+var uiScaleChoices = []string{"auto", "50", "60", "65", "70", "75", "80", "90", "100", "110", "125", "150", "175", "200", "225", "250"}
 
 func uiScaleValue(v string) string {
 	if contains(uiScaleChoices, v) {

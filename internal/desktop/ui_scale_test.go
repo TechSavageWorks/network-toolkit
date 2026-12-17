@@ -95,7 +95,7 @@ func TestBrowserScale(t *testing.T) {
 }
 
 func TestParseUIScaleChoice(t *testing.T) {
-	for choice, want := range map[string]float64{"auto": 0, "": 0, "65": .65, "100": 1, "125": 1.25, "10": 0, "x": 0, "0.8": 0, "500": 0} {
+	for choice, want := range map[string]float64{"auto": 0, "": 0, "65": .65, "100": 1, "125": 1.25, "250": 2.5, "255": 0, "10": 0, "x": 0, "0.8": 0, "500": 0} {
 		if got := ParseUIScaleChoice(choice); got != want {
 			t.Errorf("ParseUIScaleChoice(%q) = %v, want %v", choice, got, want)
 		}
@@ -122,8 +122,8 @@ func TestStepUIScaleChoiceMovesOneSettingChoice(t *testing.T) {
 		up      bool
 		want    string
 	}{
-		{1, true, "110"}, {1, false, "90"}, {1.25, true, "125"}, {0.5, false, "50"},
-		{0.85, true, "90"}, {0.85, false, "80"}, {0.62, false, "60"}, {0, true, "110"}, {1.5, false, "125"},
+		{1, true, "110"}, {1, false, "90"}, {1.25, true, "150"}, {2.5, true, "250"}, {2.5, false, "225"}, {2, true, "225"}, {0.5, false, "50"},
+		{0.85, true, "90"}, {0.85, false, "80"}, {0.62, false, "60"}, {0, true, "110"}, {1.5, false, "125"}, {1.4, true, "150"},
 	} {
 		if got := StepUIScaleChoice(c.current, c.up); got != c.want {
 			t.Errorf("StepUIScaleChoice(%v, %v) = %q, want %q", c.current, c.up, got, c.want)

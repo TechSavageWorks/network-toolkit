@@ -69,7 +69,7 @@ function normalize(values,deps={}){
  out.sftpVerifiedHostKeys=plain(source.sftpVerifiedHostKeys)?source.sftpVerifiedHostKeys:{};
  // Settings.
  out.theme=['dark','light'].includes(source.theme)?source.theme:'dark';
- out.uiScale=['auto','50','60','65','70','75','80','90','100','110','125'].includes(source.uiScale)?source.uiScale:'auto';
+ out.uiScale=['auto','50','60','65','70','75','80','90','100','110','125','150','175','200','225','250'].includes(source.uiScale)?source.uiScale:'auto';
  // An ordinary settings save does not invent an interface choice.
  if(source.interfaceMode==='classic'||source.interfaceMode==='native')out.interfaceMode=source.interfaceMode;
  out.accentColor=typeof source.accentColor==='string'&&/^(#[0-9a-f]{6})?$/i.test(source.accentColor)?source.accentColor:'';

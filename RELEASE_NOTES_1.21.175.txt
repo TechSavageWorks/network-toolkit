@@ -1,0 +1,8 @@
+Network Toolkit 1.21.175
+
+What's New
+- Fixed the app sometimes closing as soon as a window opened, which also made dragging files between File Transfer and Explorer fail now and then.
+
+Additional details
+- The native windows now pass Windows the information it needs at startup in a way that can no longer be disturbed while Windows is still loading. Every Windows call in the native interface follows the same rule, and a new check stops the mistake from coming back.
+- A Text Editor split-view test now waits until the window is ready before dragging tabs, so it no longer fails at random.
