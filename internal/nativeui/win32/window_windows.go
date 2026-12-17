@@ -98,7 +98,7 @@ func startGDIPlus() error {
 	gdipOnce.Do(func() {
 		var token uintptr
 		in := gdiplusStartupInput{Version: 1}
-		if r := call(pGdiplusStartup, ptr(&token), ptr(&in), 0); r != 0 {
+		if r := call(pGdiplusStartup, uintptr(unsafe.Pointer(&token)), uintptr(unsafe.Pointer(&in)), 0); r != 0 {
 			gdipErr = errors.New("GDI+ could not start")
 		}
 	})
@@ -116,7 +116,7 @@ func register() error {
 			Cursor:    call(pLoadCursorW, 0, idcArrow),
 			ClassName: className,
 		}
-		if call(pRegisterClassExW, ptr(&wc)) == 0 {
+		if call(pRegisterClassExW, uintptr(unsafe.Pointer(&wc))) == 0 {
 			classErr = errors.New("the window class could not be registered")
 		}
 	})
@@ -259,7 +259,7 @@ func (w *Window) SetZoom(zoom float64) {
 	w.zoom = zoom
 	w.applyScale()
 	var cr rect
-	call(pGetClientRect, w.hwnd, ptr(&cr))
+	call(pGetClientRect, w.hwnd, uintptr(unsafe.Pointer(&cr)))
 	w.UI.Resize(nativeui.Size{W: float64(cr.Right-cr.Left) / w.scale, H: float64(cr.Bottom-cr.Top) / w.scale})
 	w.Invalidate()
 }
@@ -282,7 +282,7 @@ func (w *Window) WorkArea() (float64, float64) {
 		Flags         uint32
 	}
 	mi.Size = uint32(unsafe.Sizeof(mi))
-	if call(pGetMonitorInfoW, mon, ptr(&mi)) == 0 {
+	if call(pGetMonitorInfoW, mon, uintptr(unsafe.Pointer(&mi))) == 0 {
 		return 0, 0
 	}
 	return float64(mi.Work.Right-mi.Work.Left) / w.dpiScale, float64(mi.Work.Bottom-mi.Work.Top) / w.dpiScale
@@ -293,7 +293,7 @@ func (w *Window) HWND() uintptr { return w.hwnd }
 
 func (w *Window) sizeClient(cw, ch float64) {
 	var cr, wr rect
-	call(pGetClientRect, w.hwnd, ptr(&cr))
+	call(pGetClientRect, w.hwnd, uintptr(unsafe.Pointer(&cr)))
 	getWindowRect(w.hwnd, &wr)
 	fw := (wr.Right - wr.Left) - (cr.Right - cr.Left)
 	fh := (wr.Bottom - wr.Top) - (cr.Bottom - cr.Top)
@@ -302,7 +302,7 @@ func (w *Window) sizeClient(cw, ch float64) {
 
 var pGetWindowRect = user32.NewProc("GetWindowRect")
 
-func getWindowRect(h uintptr, r *rect) { call(pGetWindowRect, h, ptr(r)) }
+func getWindowRect(h uintptr, r *rect) { call(pGetWindowRect, h, uintptr(unsafe.Pointer(r))) }
 
 // SetTitle changes the window title.
 func (w *Window) SetTitle(s string) {
@@ -318,7 +318,7 @@ func (w *Window) SetDark(dark bool) {
 	if dark {
 		v = 1
 	}
-	call(pDwmSetWindowAttribute, w.hwnd, dwmwaUseImmersiveDarkMode, ptr(&v), 4)
+	call(pDwmSetWindowAttribute, w.hwnd, dwmwaUseImmersiveDarkMode, uintptr(unsafe.Pointer(&v)), 4)
 }
 
 // Post runs fn on the window thread soon. Safe from any goroutine.
@@ -453,7 +453,7 @@ func (w *Window) ensureBack(cw, ch int32) {
 	w.back.dc = call(pCreateCompatibleDC, 0)
 	bi := bitmapInfoHeader{Size: uint32(unsafe.Sizeof(bitmapInfoHeader{})), Width: cw, Height: -ch, Planes: 1, BitCount: 32}
 	var bits unsafe.Pointer
-	w.back.bmp = call(pCreateDIBSection, w.back.dc, ptr(&bi), dibRGBColors, uintptr(unsafe.Pointer(&bits)), 0, 0)
+	w.back.bmp = call(pCreateDIBSection, w.back.dc, uintptr(unsafe.Pointer(&bi)), dibRGBColors, uintptr(unsafe.Pointer(&bits)), 0, 0)
 	w.back.old = call(pSelectObject, w.back.dc, w.back.bmp)
 	w.back.bits, w.back.w, w.back.h = bits, cw, ch
 }
@@ -475,7 +475,7 @@ func (w *Window) onPaint() {
 	// grow the Go stack (also possible during a nested Windows drag loop).
 	defer func() { pEndPaint.Call(w.hwnd, uintptr(unsafe.Pointer(&ps))) }()
 	var cr rect
-	call(pGetClientRect, w.hwnd, ptr(&cr))
+	call(pGetClientRect, w.hwnd, uintptr(unsafe.Pointer(&cr)))
 	w.ensureBack(cr.Right, cr.Bottom)
 	c := w.paint
 	if c.dc != w.back.dc {
@@ -617,7 +617,7 @@ func wndProc(hwnd uintptr, m uint32, wp, lp uintptr) uintptr {
 		if w.opts.MinWidth > 0 && w.hwnd != 0 {
 			mm := (*minMaxInfo)(ptrOf(lp))
 			var cr, wr rect
-			call(pGetClientRect, hwnd, ptr(&cr))
+			call(pGetClientRect, hwnd, uintptr(unsafe.Pointer(&cr)))
 			getWindowRect(hwnd, &wr)
 			fw := (wr.Right - wr.Left) - (cr.Right - cr.Left)
 			fh := (wr.Bottom - wr.Top) - (cr.Bottom - cr.Top)
@@ -632,7 +632,7 @@ func wndProc(hwnd uintptr, m uint32, wp, lp uintptr) uintptr {
 	case wmMouseMove:
 		if !w.tracking {
 			t := trackMouseEvent{Size: uint32(unsafe.Sizeof(trackMouseEvent{})), Flags: tmeLeave, Track: hwnd}
-			call(pTrackMouseEvent, ptr(&t))
+			call(pTrackMouseEvent, uintptr(unsafe.Pointer(&t)))
 			w.tracking = true
 		}
 		w.UI.Dispatch(&nativeui.Event{Kind: nativeui.MouseMove, Pos: w.pos(lp), Mods: mods(), Time: time.Now()})
@@ -670,7 +670,7 @@ func wndProc(hwnd uintptr, m uint32, wp, lp uintptr) uintptr {
 		return 0
 	case wmMouseWheel:
 		pt := point{int32(int16(lp & 0xFFFF)), int32(int16((lp >> 16) & 0xFFFF))}
-		call(pScreenToClient, hwnd, ptr(&pt))
+		call(pScreenToClient, hwnd, uintptr(unsafe.Pointer(&pt)))
 		delta := float64(int16((wp>>16)&0xFFFF)) / 120
 		w.UI.Dispatch(&nativeui.Event{Kind: nativeui.MouseWheel, Pos: nativeui.Point{X: float64(pt.X) / w.scale, Y: float64(pt.Y) / w.scale}, Wheel: delta, Mods: mods()})
 		return 0

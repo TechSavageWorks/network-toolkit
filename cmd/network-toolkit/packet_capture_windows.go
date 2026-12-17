@@ -61,6 +61,11 @@ func openPacketNative() (*packetNativeAPI, error) {
 	return a, nil
 }
 func (a *packetNativeAPI) close() { _ = syscall.FreeLibrary(a.module) }
+
+// Callers pass pointers as uintptr(unsafe.Pointer(&v)); keep them on the heap
+// and alive until the call returns, as syscall.(*LazyProc).Call does.
+//
+//go:uintptrescapes
 func (a *packetNativeAPI) call(name string, args ...uintptr) error {
 	result, _, _ := syscall.SyscallN(a.functions[name], args...)
 	if int32(result) < 0 {

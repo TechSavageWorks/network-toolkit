@@ -1,3 +1,9 @@
+## 1.21.175 - Random window crash at startup
+
+- Fix the app sometimes closing as a native window opened, which also made File Transfer drags to and from Explorer fail now and then.
+- Pass every Windows call in the native interface its data in a way Go cannot move during the call, with a quick check that keeps it that way.
+- Make the Text Editor split-view drag test wait until the window owns its documents.
+
 ## 1.21.174 - Interface size up to 250%
 
 - Add 150%, 175%, 200%, 225% and 250% to Interface size, so the whole interface can be enlarged up to 250%.

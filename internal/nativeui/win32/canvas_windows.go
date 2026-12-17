@@ -101,7 +101,7 @@ func (c *canvas) d(v float64) float64 { return v * c.scale }
 
 // begin starts GDI+ drawing on the canvas's DC.
 func (c *canvas) begin() {
-	call(pGdipCreateFromHDC, c.dc, ptr(&c.g))
+	call(pGdipCreateFromHDC, c.dc, uintptr(unsafe.Pointer(&c.g)))
 	call(pGdipSetSmoothingMode, c.g, smoothingAntiAlias)
 	call(pGdipSetPixelOffsetMode, c.g, pixelOffsetHalf)
 	c.clips = c.clips[:0]
@@ -117,7 +117,7 @@ func (c *canvas) end() {
 
 func (c *canvas) brush(col nativeui.Color, fn func(b uintptr)) {
 	var b uintptr
-	if call(pGdipCreateSolidFill, argbRaw(c.fade(col)), ptr(&b)) != 0 || b == 0 {
+	if call(pGdipCreateSolidFill, argbRaw(c.fade(col)), uintptr(unsafe.Pointer(&b))) != 0 || b == 0 {
 		return
 	}
 	fn(b)
@@ -145,7 +145,7 @@ func (c *canvas) FillRect(r nativeui.Rect, col nativeui.Color) {
 // roundPath builds a rounded rectangle path in device pixels.
 func (c *canvas) roundPath(x, y, w, h, rad float64) uintptr {
 	var p uintptr
-	if call(pGdipCreatePath, 1, ptr(&p)) != 0 {
+	if call(pGdipCreatePath, 1, uintptr(unsafe.Pointer(&p))) != 0 {
 		return 0
 	}
 	rad = math.Min(rad, math.Min(w, h)/2)
@@ -182,7 +182,7 @@ func (c *canvas) FillRoundRect(r nativeui.Rect, rad float64, col nativeui.Color)
 
 func (c *canvas) pen(col nativeui.Color, w float64, round bool, fn func(p uintptr)) {
 	var p uintptr
-	if call(pGdipCreatePen1, argbRaw(c.fade(col)), f32(w), unitPixel, ptr(&p)) != 0 || p == 0 {
+	if call(pGdipCreatePen1, argbRaw(c.fade(col)), f32(w), unitPixel, uintptr(unsafe.Pointer(&p))) != 0 || p == 0 {
 		return
 	}
 	if round {
@@ -237,7 +237,7 @@ func (c *canvas) Line(a, b nativeui.Point, w float64, col nativeui.Color) {
 
 func (c *canvas) path(lines [][]nativeui.Point, close bool) uintptr {
 	var p uintptr
-	if call(pGdipCreatePath, 1, ptr(&p)) != 0 {
+	if call(pGdipCreatePath, 1, uintptr(unsafe.Pointer(&p))) != 0 {
 		return 0
 	}
 	for _, l := range lines {
@@ -301,7 +301,7 @@ func (c *canvas) font(f nativeui.Font) *gdiFont {
 		if base.h != 0 {
 			old := call(pSelectObject, c.dc, base.h)
 			var tm textMetric
-			call(pGetTextMetricsW, c.dc, ptr(&tm))
+			call(pGetTextMetricsW, c.dc, uintptr(unsafe.Pointer(&tm)))
 			call(pSelectObject, c.dc, old)
 			width = int32(math.Max(1, math.Round(float64(tm.AveCharWidth)*st)))
 		}
@@ -326,7 +326,7 @@ func (c *canvas) font(f nativeui.Font) *gdiFont {
 	if dc != 0 && h != 0 {
 		old := call(pSelectObject, dc, h)
 		var tm textMetric
-		call(pGetTextMetricsW, dc, ptr(&tm))
+		call(pGetTextMetricsW, dc, uintptr(unsafe.Pointer(&tm)))
 		call(pSelectObject, dc, old)
 		g.height = tm.Height
 	}
@@ -357,7 +357,7 @@ func (c *canvas) MeasureText(f nativeui.Font, s string) nativeui.Size {
 	}
 	old := call(pSelectObject, c.dc, g.h)
 	var sz struct{ CX, CY int32 }
-	call(pGetTextExtentPoint32W, c.dc, uintptr(unsafe.Pointer(&u[0])), uintptr(len(u)), ptr(&sz))
+	call(pGetTextExtentPoint32W, c.dc, uintptr(unsafe.Pointer(&u[0])), uintptr(len(u)), uintptr(unsafe.Pointer(&sz)))
 	call(pSelectObject, c.dc, old)
 	return nativeui.Size{W: float64(sz.CX) / c.scale, H: h}
 }
@@ -457,7 +457,7 @@ func (c *canvas) advances(dc uintptr, g *gdiFont, u []uint16) ([]float64, bool) 
 				continue
 			}
 			var w int32
-			if call(pGetCharWidth32W, dc, uintptr(ch), uintptr(ch), ptr(&w)) == 0 {
+			if call(pGetCharWidth32W, dc, uintptr(ch), uintptr(ch), uintptr(unsafe.Pointer(&w))) == 0 {
 				g.adv[ch] = noGlyph
 				continue
 			}
@@ -506,7 +506,7 @@ func (c *canvas) TextSpaced(f nativeui.Font, orig nativeui.Color, x, y float64, 
 		return
 	}
 	var hdc uintptr
-	if call(pGdipGetDC, c.g, ptr(&hdc)) != 0 || hdc == 0 {
+	if call(pGdipGetDC, c.g, uintptr(unsafe.Pointer(&hdc))) != 0 || hdc == 0 {
 		return
 	}
 	defer call(pGdipReleaseDC, c.g, hdc)

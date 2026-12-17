@@ -19,7 +19,7 @@ Give a new rule the next free number (rule 1 if `rules/` does not exist yet), pu
 
 ## Numbered rules
 
-None yet.
+- [Rule 1](rules/001-010.md#rule-1): pointers passed to Windows calls are converted inside the call, and `...uintptr` wrappers carry `//go:uintptrescapes`.
 
 ## Moved sections
 

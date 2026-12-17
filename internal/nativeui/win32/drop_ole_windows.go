@@ -109,7 +109,7 @@ func readHDrop(data uintptr) []string {
 	if hr != dropOK {
 		return nil
 	}
-	defer call(pReleaseDropMedium, ptr(&m))
+	defer call(pReleaseDropMedium, uintptr(unsafe.Pointer(&m)))
 	if m.kind != dropHGlobal || m.handle == 0 {
 		return nil
 	}
@@ -123,7 +123,7 @@ func (d *oleFileTarget) point(p uintptr) (nativeui.Point, bool) {
 		return nativeui.Point{}, false
 	}
 	xy := point{X: int32(p), Y: int32(p >> 32)}
-	if call(pScreenToClient, d.win.hwnd, ptr(&xy)) == 0 {
+	if call(pScreenToClient, d.win.hwnd, uintptr(unsafe.Pointer(&xy))) == 0 {
 		return nativeui.Point{}, false
 	}
 	return nativeui.Point{X: float64(xy.X) / d.win.scale, Y: float64(xy.Y) / d.win.scale}, true
@@ -208,7 +208,7 @@ func (w *Window) enableOLEDrop() bool {
 	w.dropApartment = true
 	t := &oleFileTarget{vtable: &dropVtable, win: w}
 	t.refs.Store(1)
-	if hr := call(pRegisterDrop, w.hwnd, ptr(t)); hr != dropOK {
+	if hr := call(pRegisterDrop, w.hwnd, uintptr(unsafe.Pointer(t))); hr != dropOK {
 		runtime.KeepAlive(t)
 		call(pDropOleUninit)
 		w.dropApartment = false

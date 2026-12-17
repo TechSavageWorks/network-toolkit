@@ -78,7 +78,7 @@ func monitorWork(mon uintptr) (rect, bool) {
 		Flags         uint32
 	}
 	mi.Size = uint32(unsafe.Sizeof(mi))
-	if mon == 0 || call(pGetMonitorInfoW, mon, ptr(&mi)) == 0 {
+	if mon == 0 || call(pGetMonitorInfoW, mon, uintptr(unsafe.Pointer(&mi))) == 0 {
 		return rect{}, false
 	}
 	return mi.Work, true
@@ -93,7 +93,7 @@ func (w *Window) followMonitor() {
 		return
 	}
 	normal := rect{w.placement.Left, w.placement.Top, w.placement.Right, w.placement.Bottom}
-	from := call(pMonitorFromRect, ptr(&normal), 2 /* MONITOR_DEFAULTTONEAREST */)
+	from := call(pMonitorFromRect, uintptr(unsafe.Pointer(&normal)), 2 /* MONITOR_DEFAULTTONEAREST */)
 	to := call(pMonitorFromWindow, w.hwnd, 2)
 	if from == to {
 		return

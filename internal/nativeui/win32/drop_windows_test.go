@@ -62,7 +62,7 @@ func sendShellDrop(w *Window, x, y int32, nonclient bool, paths []string) error 
 		call(pGlobalFree, h)
 		return syscall.EINVAL
 	}
-	copy(unsafe.Slice((*byte)(unsafe.Pointer(addr)), len(buf)), buf)
+	copy(unsafe.Slice((*byte)(ptrOf(addr)), len(buf)), buf)
 	call(pGlobalUnlock, h)
 	call(user32.NewProc("SendMessageW"), w.HWND(), wmDropFiles, h, 0)
 	return nil
