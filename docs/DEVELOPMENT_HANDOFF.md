@@ -1,3 +1,7 @@
+## Ready for release: Browse server shares lists network computers (1.21.176)
+
+Owner report 2026-12-17: Browse server shares "doesn't bring up a browser to search directories" (an empty box and Browse only showed "Enter a server name"). `internal/nativeui/tools/share_browser.go` now has three levels (`shareNetwork`, `shareServer`, `shareFolder`): the dialog browses as soon as it opens, an empty box lists computers, a computer opens its shares, Up goes folder → share → server → network. `platform.NetworkComputers` (internal/platform/network_computers_windows.go) merges Explorer's Network folder (IShellFolder on CSIDL_NETWORK, only `\\NAME` parsing names), `NetServerEnum`, mapped/remembered connections (`WNetOpenEnum`) and `LOGONSERVER`, minus this computer; every source is best effort. Tests: `TestSpeedServerAndFileShareControls` (network list, invalid name skipped, Up back to network), `TestShareBrowsePathLevels`; the hosted share fixture also logs the runner's computer list. Not yet checked on a real network: which computers each source finds there, and how long Explorer's Network folder takes.
+
 ## Released as 1.21.175: random native window crash and split-view test flake
 
 Nightly Checks on 2026-12-17 (run 50070786155) failed `TestNativeSFTPToExplorer` with exception 0xc0000005 inside `GdiplusStartup` as the native window opened, and timed out the modal pointer drag in `scripts/editor-views112.browser.cjs`. Both had passed on the same code earlier.
@@ -69,7 +73,7 @@ At an idle supported prompt in Current terminal mode, Tab completes literal synt
 
 ## LAN method and operation buttons
 
-Windows LAN Speed test shows both methods as buttons. File Share shows both operations, with a check on the selected option. Browse server shares lists disk shares on the server the user enters and lets them choose a subfolder using their Windows access. Choosing a mode only updates the form. [PR 386](https://github.com/TechSavageWorks/network-toolkit/pull/386) records the exact checks and release.
+Windows LAN Speed test shows both methods as buttons. File Share shows both operations, with a check on the selected option. Browse server shares opens to the network's computers (1.21.176, `platform.NetworkComputers`), lists disk shares on the server the user picks or enters and lets them choose a subfolder using their Windows access. Choosing a mode only updates the form. [PR 386](https://github.com/TechSavageWorks/network-toolkit/pull/386) records the exact checks and release.
 
 ## SMB write destination picker
 

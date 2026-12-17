@@ -121,7 +121,7 @@ type speedTestPage struct {
 	share, shareWrite bool
 	sharePath         *ui.TextField
 	chooseFolder      func(func(string, error))
-	browseShares      func(string, bool) ([]string, error)
+	browseShares      func(string, shareLevel) ([]string, error)
 	// request numbers polls so a late answer never replaces a newer one.
 	request     int
 	stop        func()
