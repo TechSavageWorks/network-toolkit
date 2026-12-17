@@ -27,8 +27,8 @@ func TestLiveTabOnlyQueuesLiteralDraftAndHT(t *testing.T) {
 	if len(targets) != 1 {
 		t.Fatal("missing fixture target")
 	}
-	good := LiveTabRequest{Generation: targets[0].Generation, OutputSeq: info.LastOutputSeq, BytesSent: info.BytesSent, Prefix: "sha256su"}
-	for _, prefix := range []string{"", " ", "one\ntwo", "one\rtwo", "one\ttwo", "one\x1btwo", "a\x03", "a\x7f", "one;two", "a\x00", "λ", strings.Repeat("a", 129)} {
+	good := LiveTabRequest{Generation: targets[0].Generation, OutputSeq: info.LastOutputSeq, BytesSent: info.BytesSent, Prefix: "sha256su", Bracketed: true}
+	for _, prefix := range []string{"", " ", "one\ntwo", "one\rtwo", "one\ttwo", "one\x1btwo", "a\x03", "a\x7f", "show ?", "a\x00", "λ", strings.Repeat("a", 257)} {
 		bad := good
 		bad.Prefix = prefix
 		if err := m.LiveTab(info.ID, bad); err == nil {
@@ -121,7 +121,7 @@ func TestLiveTabErasesOneUnchangedStageAndWaitsForFreshOutput(t *testing.T) {
 			writeScreen := <-output
 			writeScreen([]byte("fixture@host:~$ "))
 			info = awaitSession(t, m, info.ID, func(s SessionInfo) bool { return s.State == "connected" && s.LastOutputSeq != 0 })
-			packet := []byte("\x1b[200~sha256su\x1b[201~\t")
+			packet := []byte("sha256su\t") // device CLIs: no bracketed paste
 			expect := func(want []byte) {
 				t.Helper()
 				select {
@@ -135,7 +135,7 @@ func TestLiveTabErasesOneUnchangedStageAndWaitsForFreshOutput(t *testing.T) {
 			}
 			gen := m.AutomationTargets()[0].Generation
 			stage := LiveTabRequest{Generation: gen, OutputSeq: info.LastOutputSeq, BytesSent: info.BytesSent, Prefix: "sha256su"}
-			erase := LiveTabRequest{Generation: gen, OutputSeq: info.LastOutputSeq, BytesSent: info.BytesSent, Erase: true}
+			erase := LiveTabRequest{Generation: gen, OutputSeq: info.LastOutputSeq, BytesSent: info.BytesSent, Erase: true, EraseCount: len("sha256sum ")}
 			if err := m.LiveTab(info.ID, erase); !errors.Is(err, ErrLiveTabChanged) {
 				t.Fatalf("erased an unstaged line: %v", err)
 			}
@@ -169,6 +169,8 @@ func TestLiveTabErasesOneUnchangedStageAndWaitsForFreshOutput(t *testing.T) {
 				{Generation: gen, OutputSeq: erase.OutputSeq, BytesSent: erase.BytesSent, Erase: true, Prefix: "x"},
 				{Generation: gen, OutputSeq: erase.OutputSeq, BytesSent: erase.BytesSent, Erase: true, Clear: true},
 				{Generation: gen + 1, OutputSeq: erase.OutputSeq, BytesSent: erase.BytesSent, Erase: true},
+				{Generation: gen, OutputSeq: erase.OutputSeq, BytesSent: erase.BytesSent, EraseCount: 3},
+				{Generation: gen, OutputSeq: erase.OutputSeq, BytesSent: erase.BytesSent, Erase: true, EraseCount: maxLiveTabErase + 1},
 			} {
 				if m.LiveTab(info.ID, bad) == nil {
 					t.Fatalf("accepted unsafe erase: %+v", bad)
@@ -177,8 +179,8 @@ func TestLiveTabErasesOneUnchangedStageAndWaitsForFreshOutput(t *testing.T) {
 			if err := m.LiveTab(info.ID, erase); err != nil {
 				t.Fatal(err)
 			}
-			expect([]byte{0x15})
-			info = awaitSession(t, m, info.ID, func(s SessionInfo) bool { return s.BytesSent == erase.BytesSent+1 })
+			expect(bytes.Repeat([]byte{0x7f}, erase.EraseCount))
+			info = awaitSession(t, m, info.ID, func(s SessionInfo) bool { return s.BytesSent == erase.BytesSent+uint64(erase.EraseCount) })
 			clear := LiveTabRequest{Generation: gen, OutputSeq: info.LastOutputSeq, BytesSent: info.BytesSent, Clear: true}
 			if err := m.LiveTab(info.ID, clear); !errors.Is(err, ErrLiveTabChanged) || !info.LiveTabPending {
 				t.Fatalf("send guard released before the empty prompt: %v", err)

@@ -51,13 +51,15 @@ class LiveTabBashTests(unittest.TestCase):
                 os.write(fd, b"\x1b[200~ntk_fixture_complet\x1b[201~\t")
                 read_until(b"ntk_fixture_completion ")
                 self.assertFalse(marker.exists())
-                # A single Ctrl+U is the only additional input. Bash must
-                # empty the line in place, not execute it or change prompts.
-                os.write(fd, b"\x15")
+                # One Backspace (DEL) per staged character is the only
+                # additional input. Bash must empty the line in place, not
+                # execute it or change prompts.
+                staged = len("ntk_fixture_completion ")
+                os.write(fd, b"\x7f" * staged)
                 read_until(b"\x1b[K")
                 os.write(fd, b"\x1b[200~ntk_fixture_comple\x1b[201~\t")
                 read_until(b"ntk_fixture_completion ")
-                os.write(fd, b"\x15")
+                os.write(fd, b"\x7f" * staged)
                 read_until(b"\x1b[K")
                 self.assertFalse(marker.exists())
             finally:

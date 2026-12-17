@@ -188,7 +188,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - name: Verify the terminal tab chooser and command bar completion
-        run: go test -mod=vendor ./internal/nativeui/terminal -run '^(TestPlusOpensInlineTerminalChooser|TestCommandBarTabCompletion|TestBottomCommandBarOverlay|TestVisibleLiveTabDraftAndSubmitGuard)$' -count=1 -v
+        run: go test -mod=vendor ./internal/nativeui/terminal -run '^(TestPlusOpensInlineTerminalChooser|TestCommandBarTabCompletion|TestBottomCommandBarOverlay|TestCommandBarTabUsesBashCompletion|TestCommandBarTabUsesDeviceAndShellCompletion)$' -count=1 -v
       - name: Verify Native reconnect, serial port discovery and configuration highlighting
         if: runner.environment == 'github-hosted'
         run: go test -mod=vendor ./internal/nativeui/terminal ./internal/nativeui/syntax -run '^(TestDisconnectShowsStartScreenAndReconnectsOriginalSession|TestSerialPickerDiscovery|TestSerialFormProfilePasswordLink|TestArubaUnquotedApostrophe)$' -count=1 -v

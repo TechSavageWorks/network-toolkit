@@ -59,7 +59,7 @@ type macroUI struct {
 	pickerOpen  bool
 	pickerOv    *ui.Overlay
 	activity    *btn
-	liveTabB    *btn
+	liveRepeat  string // session, prompt and line of a Tab that found no single completion
 	liveTabHint *ui.Label
 	liveTab     *liveTabAttempt
 	liveAfter   func(time.Duration, func()) func()        // optional fixture time source

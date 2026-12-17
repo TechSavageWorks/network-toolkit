@@ -190,15 +190,10 @@ For file browsing over SSH see [Transfers](transfers.md).
 
 ## Command bar Tab completion
 
-Choose **Current terminal** and place the caret in a word in the command bar. Tab completes a unique local syntax match. If there are several, the notice lists alternatives. Type more letters and press Tab again. Shift+Tab leaves the field. Other draft lines stay in place. Run and Insert retain their usual review.
+Leave **Send to** on **Current terminal**, type the start of a command in the Command bar and press **Tab**. When the terminal is waiting at its prompt, Toolkit types the line up to the caret into that terminal with Tab (never Enter), copies the completed command back into the draft, and then clears the terminal line again with Backspace. It uses the terminal's own completion, so it works with switches and routers over SSH, Telnet or serial (for example **sh run** completes to **sh running-config** on switches that complete that word), Bash and other Linux shells, PowerShell (**get-netad** becomes **Get-NetAdapter**) and Command Prompt file names. Text after the caret and other draft lines stay as they are.
 
-Suggestions are built into Toolkit. At a simple device prompt such as edge-a# or edge-a> on SSH, Telnet or Serial, try **show ip rou** or **show ver**. At a default Windows PowerShell drive prompt, try **Get-NetAd** or **Test-NetConnection -Comp**. At a Command Prompt drive prompt, try **ipcon** or **netstat -a**. The list covers common literal command words and options. Live shell customizations, filenames, device-specific commands and configuration modes have no native completion provider. Login prompts, disconnected sessions and multiple-recipient modes leave the draft alone. Tab never transmits the draft or a keystroke to a terminal.
+- If there is no single completion, press **Tab** again: Toolkit sends two Tabs so shells such as Bash list the choices in the terminal. Type more letters and press Tab.
+- Tab never sends a line that contains **?** (device help), never types into a password question and does nothing while the terminal is busy or disconnected. Shift+Tab leaves the field.
+- Run and Insert keep their usual review. While a completion is on the terminal line, sending is paused until the line is clear again.
 
-
-### Live Tab for Bash over SSH (Windows)
-
-Leave **Send to** on **Current terminal**. At an empty Bash prompt with Readline's standard bracketed paste and key bindings, turn on **Live Tab** in the Command bar. Put the caret at the end of the draft line and press **Tab**. Toolkit sends only that unfinished line and Tab to the selected prompt.
-
-When Bash returns one clear completion on the same row, Toolkit adds it to the draft, then uses Readline's **Ctrl+U** to clear the temporary prompt text. As soon as the same prompt is empty, another line can be completed. No other draft lines change. Toolkit never sends Enter or runs the command during completion or cleanup.
-
-If the result lists options, wraps, rewrites the input, or cannot be verified, Toolkit does not erase it automatically. Use the terminal to clear any unfinished line before trying again. **Esc** closes the Command bar without dropping the draft. Keep **Live Tab** off if Tab or Ctrl+U does something different in the remote shell. The toggle is off by default and is not saved with the profile.
+If the terminal answers with something Toolkit cannot read back (output that wraps, a pager or a question), it leaves the draft unchanged and does not erase anything. Clear the line in the terminal yourself; sending resumes as soon as the empty prompt is back. **Esc** closes the Command bar without dropping the draft.
