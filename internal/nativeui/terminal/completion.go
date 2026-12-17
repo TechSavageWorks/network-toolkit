@@ -109,7 +109,9 @@ func draftInsertion(line []rune, caret int, syntax []string) (string, []string) 
 }
 
 func (m *macroUI) completeDraft() string {
-	if s := m.w.current(); s != nil && s.liveTabGen != 0 {
+	// Prefer the terminal's own Tab completion; the local list is the
+	// fallback when the terminal is not at an idle prompt.
+	if s := m.w.current(); s != nil && (m.liveTab != nil || s.liveTabBlocked() || m.liveTabReady(s)) {
 		m.startLiveTab(s)
 		return ""
 	}
@@ -119,7 +121,10 @@ func (m *macroUI) completeDraft() string {
 	}
 	syntax := m.draftSyntax()
 	if len(syntax) == 0 {
-		return note("Local syntax is unavailable here. For an idle Bash SSH prompt, choose Current terminal and turn on Live Tab.")
+		if m.mode != "current" {
+			return note("Tab completion works with Send to: Current terminal.")
+		}
+		return note("Tab completion needs a connected terminal waiting at its prompt.")
 	}
 	lo, hi := m.input.SelectionRange()
 	if lo != hi {

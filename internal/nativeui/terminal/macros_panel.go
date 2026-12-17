@@ -261,12 +261,9 @@ func (m *macroUI) buildComposer() *ui.Box {
 	m.expandB.Side, m.expandB.Glyph = 30, 15
 	m.result = &sendMark{}
 	m.result.Hidden = true
-	m.liveTabB = newBtn("Live Tab", "", kindGhost, m.toggleLiveTab)
-	m.liveTabB.ID, m.liveTabB.Hidden = "terminal-live-tab", true
-	m.liveTabB.Tooltip = "Use real Bash Tab for this SSH session. Types one draft line and Tab, never Enter."
 	m.liveTabHint = ui.Text("", 11, ui.WeightNormal, ui.ToneMuted)
 	m.liveTabHint.Hidden = true
-	recipients := ui.HBox(8, scope, recips, m.liveTabB)
+	recipients := ui.HBox(8, scope, recips)
 	recipients.Wrap, recipients.RowGap, recipients.Align = true, 4, ui.AlignCenter
 	actions := ui.HBox(6, m.insertB, m.sendB)
 	footer := ui.HBox(6, m.expandB, m.result, ui.Spacer(), actions)

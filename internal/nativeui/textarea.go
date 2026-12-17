@@ -575,6 +575,18 @@ func (a *TextArea) InsertAtCaret(x *Ctx, text string) bool {
 	return true
 }
 
+// ReplaceRange replaces runes [lo, hi) with plain text as one undoable edit
+// and leaves the caret after it. It does not invoke OnSubmit.
+func (a *TextArea) ReplaceRange(x *Ctx, lo, hi int, text string) bool {
+	a.sync()
+	if a.ReadOnly || lo < 0 || hi < lo || hi > len(a.runes) || lo == hi && text == "" {
+		return false
+	}
+	a.anchor, a.caret = lo, hi
+	a.insert(x, text)
+	return true
+}
+
 func (a *TextArea) wordLeft(i int) int {
 	for i > 0 && !isWord(a.runes[i-1]) {
 		i--

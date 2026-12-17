@@ -1,3 +1,9 @@
+## 1.21.178 - Command bar Tab works everywhere
+
+- Tab in the Terminal Command bar uses the terminal's own completion on SSH, Telnet, serial, PowerShell and Command Prompt, with no switch to turn on.
+- Press Tab again with no single match to list the choices; the terminal line is cleared with Backspace afterwards and never submitted.
+- Remove the Bash-only Live Tab switch.
+
 ## 1.21.177 - Configuration fields line up
 
 - Line up side-by-side Configuration fields at the top, so Check method sits level with Samples.
