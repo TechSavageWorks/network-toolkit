@@ -20,3 +20,5 @@ func chooseShareFolder(s *app.Shell, done func(string, error)) {
 }
 
 func serverDiskShares(server string) ([]string, error) { return platform.DiskShares(server) }
+
+func networkComputers() ([]string, error) { return platform.NetworkComputers() }

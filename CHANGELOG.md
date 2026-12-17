@@ -1,3 +1,8 @@
+## 1.21.176 - Browse server shares lists network computers
+
+- Browse server shares opens to a list of computers on the network instead of an empty box, so a share can be picked without knowing the server name.
+- Up goes back from a server to the computer list; an empty box with Browse lists the computers again.
+
 ## 1.21.175 - Random window crash at startup
 
 - Fix the app sometimes closing as a native window opened, which also made File Transfer drags to and from Explorer fail now and then.

@@ -1,0 +1,7 @@
+Network Toolkit 1.21.176
+
+What's New
+- Browse server shares now opens straight to a list of computers on your network. Choose a computer to see its shared folders, open a folder, then select Use this folder. You can still type a server name or share path.
+
+Additional details
+- The computer list combines what Explorer's Network folder shows, the network browse list where it still exists, the servers behind your mapped and remembered drives, and the domain controller you signed in to. Up goes back from a server to the computer list.

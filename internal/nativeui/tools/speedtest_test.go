@@ -306,13 +306,15 @@ func TestSpeedServerAndFileShareControls(t *testing.T) {
 	const serverPath = `\\fixture`
 	const shareRoot = serverPath + `\shared documents`
 	const selected = shareRoot + `\nested`
-	p.browseShares = func(path string, server bool) ([]string, error) {
+	p.browseShares = func(path string, level shareLevel) ([]string, error) {
 		switch {
-		case server && path == serverPath:
+		case level == shareNetwork && path == "":
+			return []string{"fixture", `bad\name`}, nil
+		case level == shareServer && path == serverPath:
 			return []string{"shared documents"}, nil
-		case !server && path == shareRoot:
+		case level == shareFolder && path == shareRoot:
 			return []string{"nested"}, nil
-		case !server && path == selected:
+		case level == shareFolder && path == selected:
 			return nil, nil
 		default:
 			return nil, os.ErrPermission
@@ -353,6 +355,23 @@ func TestSpeedServerAndFileShareControls(t *testing.T) {
 	if address == nil {
 		t.Fatal("server address unavailable")
 	}
+	// An empty box lists the network's computers; a computer opens its shares and Up goes back.
+	address.SetValue("")
+	button(dialog, "Browse").OnClick()
+	h.pump(func() bool { return button(dialog, "fixture") != nil })
+	if button(dialog, `bad\name`) != nil || !button(dialog, "Up").Disabled || !button(dialog, "Use this folder").Disabled {
+		t.Fatal("network list offered an invalid computer, Up or a selection")
+	}
+	if computer := button(dialog, "fixture"); computer.Icon != "server" {
+		t.Fatalf("computer row icon %q", computer.Icon)
+	}
+	button(dialog, "fixture").OnClick()
+	h.pump(func() bool { return button(dialog, "shared documents") != nil })
+	if address.Value != serverPath {
+		t.Fatalf("address after choosing a computer %q", address.Value)
+	}
+	button(dialog, "Up").OnClick()
+	h.pump(func() bool { return button(dialog, "fixture") != nil })
 	address.SetValue("fixture")
 	button(dialog, "Browse").OnClick()
 	h.pump(func() bool { return button(dialog, "shared documents") != nil })
@@ -373,17 +392,22 @@ func TestSpeedServerAndFileShareControls(t *testing.T) {
 		t.Fatal("Cancel changed destination or browsing started a test")
 	}
 	if os.Getenv("NTK_HOSTED_SHARE_FIXTURE") == "1" && os.Getenv("GITHUB_ACTIONS") == "true" {
-		shares, err := listShareFolders(`\\localhost`, true)
+		shares, err := listShareFolders(`\\localhost`, shareServer)
 		if err != nil {
 			t.Fatal("hosted Windows share enumeration:", err)
 		}
+		computers, err := listShareFolders("", shareNetwork)
+		if err != nil {
+			t.Fatal("hosted Windows network computer enumeration:", err)
+		}
+		t.Logf("Network computers on the hosted runner: %q", computers)
 		dir := t.TempDir()
 		drive := filepath.VolumeName(dir)
 		if len(drive) == 2 && slices.Contains(shares, drive[:1]+"$") {
 			if err := os.Mkdir(filepath.Join(dir, "browse fixture"), 0700); err != nil {
 				t.Fatal(err)
 			}
-			folders, err := listShareFolders(`\\localhost\`+drive[:1]+"$"+dir[len(drive):], false)
+			folders, err := listShareFolders(`\\localhost\`+drive[:1]+"$"+dir[len(drive):], shareFolder)
 			if err != nil || !slices.Contains(folders, "browse fixture") {
 				t.Fatalf("hosted directory listing: %v %v", folders, err)
 			}
@@ -395,5 +419,24 @@ func TestSpeedServerAndFileShareControls(t *testing.T) {
 	got = se.posted("/api/speed-test/start")
 	if got["upload"] != true || got["download"] != false || got["sharePath"] != p.sharePath.Value {
 		t.Fatal("incorrect share write")
+	}
+}
+
+func TestShareBrowsePathLevels(t *testing.T) {
+	for _, tc := range []struct {
+		input, path string
+		level       shareLevel
+		bad         bool
+	}{
+		{"", "", shareNetwork, false},
+		{`  \\ `, "", shareNetwork, false},
+		{"fileserver", `\\fileserver`, shareServer, false},
+		{`\\fileserver\`, `\\fileserver`, shareServer, false},
+		{"bad:name", "", shareNetwork, true},
+	} {
+		path, level, err := shareBrowsePath(tc.input)
+		if (err != nil) != tc.bad || (!tc.bad && (path != tc.path || level != tc.level)) {
+			t.Errorf("%q: got %q %v %v", tc.input, path, level, err)
+		}
 	}
 }
