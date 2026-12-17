@@ -1,7 +1,12 @@
-## 1.21.176 - Configuration fields line up
+## 1.21.177 - Configuration fields line up
 
 - Line up side-by-side Configuration fields at the top, so Check method sits level with Samples.
 - Show one clear (x) button in Scan scopes instead of two overlapping ones.
+
+## 1.21.176 - Browse server shares lists network computers
+
+- Browse server shares opens to a list of computers on the network instead of an empty box, so a share can be picked without knowing the server name.
+- Up goes back from a server to the computer list; an empty box with Browse lists the computers again.
 
 ## 1.21.175 - Random window crash at startup
 

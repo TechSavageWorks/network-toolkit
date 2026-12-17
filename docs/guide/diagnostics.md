@@ -132,4 +132,4 @@ Review the chosen target, scope and options before starting any scans. A timeout
 
 In the Windows File Share write test, use **Choose folder** to browse to a shared folder or mapped network drive. You can also enter the share path. Cancel keeps your current path. Select **Write temporary test file** to start the measurement.
 
-If the Windows folder tree shows a server without its shares, choose **Browse server shares**, enter its name and click **Browse**. Open a shared folder, optionally open a subfolder, then select **Use this folder**. You can also browse directly to a known share path. Shared folders are listed using your Windows account.
+To pick a share on another computer, choose **Browse server shares**. It opens to the computers on your network (from Explorer's Network folder, your mapped drives and your domain). Choose a computer to see its shared folders, open one, optionally open a subfolder, then select **Use this folder**. **Up** goes back a level. If a computer is not listed, type its name or a known share path and click **Browse**. Shared folders are listed using your Windows account.
