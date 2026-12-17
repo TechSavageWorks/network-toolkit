@@ -14,3 +14,7 @@ func chooseShareFolder(_ *app.Shell, done func(string, error)) {
 func serverDiskShares(string) ([]string, error) {
 	return nil, errors.New("Browsing SMB shares requires Windows.")
 }
+
+func networkComputers() ([]string, error) {
+	return nil, errors.New("Browsing network computers requires Windows.")
+}
