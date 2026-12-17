@@ -1,3 +1,7 @@
+## Released as 1.21.176: Configuration field alignment and Scan scopes clear button
+
+Owner request 2026-12-17: Samples and Check method were misaligned with empty space, and Scan scopes showed two overlapping x's. `formGrid` (`internal/nativeui/tools/diagconfig.go`) now aligns each row to the top instead of the bottom. `scopeField` (`internal/nativeui/tools/discover.go`) no longer overlays its own Clear button on the text area, which already draws one; the unused `overlayBox` is gone, and Scan scopes and the port list use 9 px right padding (TextArea reserves 22 px for its Clear button). `TestFormFieldsInARowLineUp` and `TestScanScopesShowOneClearButton` cover both.
+
 ## Released as 1.21.175: random native window crash and split-view test flake
 
 Nightly Checks on 2026-12-17 (run 50070786155) failed `TestNativeSFTPToExplorer` with exception 0xc0000005 inside `GdiplusStartup` as the native window opened, and timed out the modal pointer drag in `scripts/editor-views112.browser.cjs`. Both had passed on the same code earlier.

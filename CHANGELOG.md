@@ -1,3 +1,8 @@
+## 1.21.176 - Configuration fields line up
+
+- Line up side-by-side Configuration fields at the top, so Check method sits level with Samples.
+- Show one clear (x) button in Scan scopes instead of two overlapping ones.
+
 ## 1.21.175 - Random window crash at startup
 
 - Fix the app sometimes closing as a native window opened, which also made File Transfer drags to and from Explorer fail now and then.
