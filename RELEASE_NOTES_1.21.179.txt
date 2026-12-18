@@ -1,0 +1,8 @@
+Network Toolkit 1.21.179
+
+What's New
+- The Text Editor no longer stops taking new documents after 12 tabs. New tabs accept typing, pasting and dropped files however many are already open.
+
+Additional details
+- One editor window now holds up to 1,000 documents, and one drop can open up to 100 files.
+- Reopen files next time keeps every open tab, up to the same limit.
