@@ -145,8 +145,8 @@ func (e *Editor) openBoundFor(f boundFile, receipt func(*Document, error)) {
 			return
 		}
 	}
-	if len(e.docs) >= 12 {
-		err := errors.New("Close an editor tab before opening another file (12 maximum).")
+	if len(e.docs) >= windowDocumentLimit {
+		err := errors.New(tooManyDocuments)
 		e.setMessage(err.Error(), true)
 		done(nil, err)
 		return

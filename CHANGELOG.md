@@ -1,3 +1,8 @@
+## 1.21.179 - Text Editor opens more than 12 documents
+
+- New Text Editor tabs take typing, pasting and dropped files however many documents are open (up to 1,000 per window; 12 before).
+- Drop up to 100 files at once.
+
 ## 1.21.178 - Command bar Tab works everywhere
 
 - Tab in the Terminal Command bar uses the terminal's own completion on SSH, Telnet, serial, PowerShell and Command Prompt, with no switch to turn on.

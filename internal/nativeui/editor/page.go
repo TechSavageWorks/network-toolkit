@@ -514,6 +514,10 @@ func (e *Editor) New() { e.NewNamed("") }
 // NewNamed opens an empty document named name (Untitled.txt when empty);
 // Save still asks where to keep it.
 func (e *Editor) NewNamed(name string) {
+	if len(e.docs) >= windowDocumentLimit {
+		e.setMessage(tooManyDocuments, true)
+		return
+	}
 	d := newDocument(e.backend, e.post, e.refresh)
 	d.onEdit = func(line, removed, inserted, from, to, length int64) {
 		e.find.edited(d, line, removed, inserted, from, to, length)

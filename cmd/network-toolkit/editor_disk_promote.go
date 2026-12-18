@@ -113,7 +113,7 @@ func (m *editorViewRegistry) promoteDiskDocument(w http.ResponseWriter, r *http.
 	}
 	if r.Context().Err() != nil || ctx.Err() != nil || !m.callerLocked(caller) || m.documents[s.UID] != previous ||
 		(previous != nil && (previous.orphan || previous.owner != caller || previous.lease != req.Lease || previous.pending != "" || previous.busy != 1)) ||
-		(previous == nil && (len(m.documents) >= editorDocumentCountLimit || owned >= 12)) ||
+		(previous == nil && (len(m.documents) >= editorDocumentCountLimit || owned >= editorWindowDocumentLimit)) ||
 		m.explorerConflictLocked(s.Binding, s.Path) {
 		m.mu.Unlock()
 		disk.close()

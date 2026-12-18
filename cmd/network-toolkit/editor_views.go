@@ -27,7 +27,16 @@ import (
 const editorTransferLimit = 256 << 20
 const editorDocumentLimit = 32 << 20
 const editorViewLimit = 8
-const editorDocumentCountLimit = 64
+
+// editorDocumentCountLimit bounds the documents of every editor window of
+// one engine together, and editorWindowDocumentLimit those of one window.
+// Before 1.21.179 one window held at most 12 documents, and the native editor
+// then showed a 13th new tab that could not take text (owner report,
+// 2026-12-18): keep these far above any real use, like Notepad++.
+const (
+	editorDocumentCountLimit  = 2000
+	editorWindowDocumentLimit = 1000
+)
 
 // A newly launched destination gets its full host startup allowance before
 // the acknowledgement timer starts. Existing windows still have a bounded
@@ -1061,8 +1070,8 @@ func (m *editorViewRegistry) accept(caller, id string) (map[string]any, error) {
 			ownedCount++
 		}
 	}
-	if ownedCount+len(t.batch.Documents) > 12 {
-		return nil, errors.New("Close an editor tab before receiving more documents (12 per window).")
+	if ownedCount+len(t.batch.Documents) > editorWindowDocumentLimit {
+		return nil, fmt.Errorf("Close an editor tab before receiving more documents (%d per window).", editorWindowDocumentLimit)
 	}
 	for _, s := range t.batch.Documents {
 		d := m.documents[s.UID]
