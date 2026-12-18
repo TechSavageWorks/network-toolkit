@@ -27,6 +27,7 @@ import (
 const editorTransferLimit = 256 << 20
 const editorDocumentLimit = 32 << 20
 const editorViewLimit = 8
+
 // editorDocumentCountLimit bounds the documents of every editor window of
 // one engine together, and editorWindowDocumentLimit those of one window.
 // Before 1.21.179 one window held at most 12 documents, and the native editor
