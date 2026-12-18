@@ -12,7 +12,15 @@ import (
 	"networktoolkit/internal/nativeui/app"
 )
 
-const editorDropLimit = 12
+// windowDocumentLimit matches the engine's editorWindowDocumentLimit: the
+// documents one editor window may hold. editorDropLimit is how many files one
+// drop may open.
+const (
+	windowDocumentLimit = 1000
+	editorDropLimit     = 100
+)
+
+const tooManyDocuments = "Close an editor tab before opening more documents (1,000 per window)."
 
 func (e *Editor) acceptsFileDrop(x *ui.Ctx, at ui.Point) bool {
 	target := x.PointerTarget(at)
@@ -20,7 +28,7 @@ func (e *Editor) acceptsFileDrop(x *ui.Ctx, at ui.Point) bool {
 }
 
 func (e *Editor) FileDropInterest() (bool, bool) {
-	return true, !e.fileDropBusy && !e.fileDropBlocked() && len(e.docs) < editorDropLimit
+	return true, !e.fileDropBusy && !e.fileDropBlocked() && len(e.docs) < windowDocumentLimit
 }
 
 func (e *Editor) fileDropBlocked() bool {
@@ -41,7 +49,7 @@ func (e *Editor) receiveFileDrop(x *ui.Ctx, ev *ui.Event) bool {
 		return true
 	}
 	if len(ev.Files) == 0 || len(ev.Files) > editorDropLimit {
-		e.setMessage("Drop up to 12 files at once. Drop files, not folders.", true)
+		e.setMessage(fmt.Sprintf("Drop up to %d files at once. Drop files, not folders.", editorDropLimit), true)
 		return true
 	}
 	paths, pos := append([]string(nil), ev.Files...), ev.Pos
@@ -78,8 +86,8 @@ func (e *Editor) receiveFileDrop(x *ui.Ctx, ev *ui.Event) bool {
 				e.setMessage(err.Error(), true)
 				return
 			}
-			if len(e.docs)+len(valid) > editorDropLimit {
-				e.setMessage("Close an editor tab before opening more files (12 maximum).", true)
+			if len(e.docs)+len(valid) > windowDocumentLimit {
+				e.setMessage(tooManyDocuments, true)
 				return
 			}
 			for _, path := range valid {
@@ -198,8 +206,8 @@ func (e *Editor) dropSidebarFiles(x *ui.Ctx, at ui.Point, files []app.EditorFile
 			return true
 		}
 	}
-	if len(e.docs)+len(files) > editorDropLimit {
-		e.setMessage("Close an editor tab before opening more files (12 maximum).", true)
+	if len(e.docs)+len(files) > windowDocumentLimit {
+		e.setMessage(tooManyDocuments, true)
 		return true
 	}
 	for _, file := range files {

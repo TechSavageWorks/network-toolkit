@@ -246,10 +246,10 @@ test('native drag preparation may be inspected without weakening actual reorder 
 
 
 test('an empty split cannot reuse or edit the current document when creation reaches the tab limit',async()=>{
- const h=harness(),ta=await h.first();while(h.api.documents.size<12)await h.api.newDocument();
+ const h=harness(),ta=await h.first();while(h.api.documents.size<1000)await h.api.newDocument();
  let options;h.c.NTKEditorCompare={create:value=>{options=value;return {textarea:ta,refresh(){},showDocument(){},snapshot(){return {};},dispose(){}};}};
  h.api.openSplit();const current=h.api.active,before=[...h.api.documents.values()].map(d=>({uid:d.uid,content:d.content,dirty:d.dirty,undo:[...d.undo]})),groups=JSON.stringify(h.api.viewGroups);
- assert.equal(await options.createInView('right'),null);assert.equal(h.api.active,current);assert.equal(h.api.documents.size,12);assert.equal(JSON.stringify(h.api.viewGroups),groups);
+ assert.equal(await options.createInView('right'),null);assert.equal(h.api.active,current);assert.equal(h.api.documents.size,1000);assert.equal(JSON.stringify(h.api.viewGroups),groups);
  assert.deepEqual([...h.api.documents.values()].map(d=>({uid:d.uid,content:d.content,dirty:d.dirty,undo:[...d.undo]})),before);
 });
 

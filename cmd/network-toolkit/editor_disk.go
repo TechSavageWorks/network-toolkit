@@ -285,7 +285,7 @@ func (m *editorViewRegistry) openDiskDocument(w http.ResponseWriter, r *http.Req
 			owned++
 		}
 	}
-	if !m.callerLocked(caller) || r.Context().Err() != nil || m.documents[s.UID] != nil || len(m.documents) >= editorDocumentCountLimit || owned >= 12 || m.explorerConflictLocked(s.Binding, s.Path) {
+	if !m.callerLocked(caller) || r.Context().Err() != nil || m.documents[s.UID] != nil || len(m.documents) >= editorDocumentCountLimit || owned >= editorWindowDocumentLimit || m.explorerConflictLocked(s.Binding, s.Path) {
 		m.mu.Unlock()
 		disk.close()
 		jsonError(w, 409, "This document cannot be opened in the current workspace.")

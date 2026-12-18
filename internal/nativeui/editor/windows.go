@@ -417,8 +417,8 @@ func (w *windowSync) receive(t transferInfo) {
 			refused = "The receiving editor is closing."
 			return
 		}
-		if len(e.docs)+len(t.Batch.Documents) > 12 {
-			refused = "Close an editor tab before receiving more documents (12 per window)."
+		if len(e.docs)+len(t.Batch.Documents) > windowDocumentLimit {
+			refused = tooManyDocuments
 			return
 		}
 		for _, s := range t.Batch.Documents {
@@ -477,7 +477,7 @@ func (w *windowSync) recover(list []DocSnapshot, owned map[string]uint64) {
 		for _, d := range e.docs {
 			have = have || d.UID == s.UID
 		}
-		if have || owned[s.UID] == 0 || len(e.docs) >= 12 {
+		if have || owned[s.UID] == 0 || len(e.docs) >= windowDocumentLimit {
 			continue
 		}
 		d := e.fromSnapshot(s)

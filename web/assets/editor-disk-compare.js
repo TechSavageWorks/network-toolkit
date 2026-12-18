@@ -166,7 +166,7 @@ function create(options) {
   const blocked = !!(doc?.loading || doc?.frozen || doc?.reloading || doc?.promoting || doc?.staged);
   if (!doc?.disk) {
    const wasWrapped = ta.wrap === 'soft';
-   ta.disabled = blocked || (!doc && (comparing || options.documents().length >= 12));
+   ta.disabled = blocked || (!doc && (comparing || options.documents().length >= 1000));
    ta.placeholder = doc ? '' : comparing ? 'Choose a document to compare.' : 'Type here or move a tab to this view.';
    ta.wrap = wrapping() ? 'soft' : 'off';
    ta.classList.toggle('is-wrapped', ta.wrap === 'soft');

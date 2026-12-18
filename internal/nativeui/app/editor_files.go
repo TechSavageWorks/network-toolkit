@@ -385,8 +385,8 @@ func (f *EditorFiles) view(k string) *rbView {
 					reason = "The source folder or SFTP connection changed. Drag the files again."
 				}
 				files := make([]EditorFileRef, 0, len(items))
-				if len(items) > 12 {
-					reason = "Drop no more than 12 files at a time."
+				if len(items) > 100 {
+					reason = "Drop no more than 100 files at a time."
 				} else if reason == "" {
 					for _, item := range items {
 						if item.Directory {

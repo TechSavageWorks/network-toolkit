@@ -338,7 +338,7 @@ func (m *editorViewRegistry) checkpoint(caller string, batch editorBatch, leases
 		}
 		total += editorSnapshotBytes(snapshot)
 	}
-	if count > editorDocumentCountLimit || ownedCount > 12 || total > editorTransferLimit {
+	if count > editorDocumentCountLimit || ownedCount > editorWindowDocumentLimit || total > editorTransferLimit {
 		return nil, errors.New("The workspace editor recovery budget is full.")
 	}
 	batch = editorCloneBatch(batch)

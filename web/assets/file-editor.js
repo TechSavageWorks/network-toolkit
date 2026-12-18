@@ -503,6 +503,8 @@ let compareMapZoom=-3,compareHorizontalSync=false,compareUnderline=true,compareI
 // width (documentMapWidth) is one too: 0 (absent) is the default width, a
 // chosen one is 64 to 640 CSS pixels (WIDTH_MAX of the map, editor_views.go).
 let documentMapOn=false,documentMap=null,documentMapWidth=0;
+// Documents one editor window may hold; matches editorWindowDocumentLimit in the engine.
+const WINDOW_DOCUMENTS=1000;
 const documentMapWidthOf=value=>Number.isInteger(value)&&value>=64&&value<=640?value:0;
 // Sidebar tabs (owner request after v1.21.58): More → View → Document list,
 // Connections and Files show or remove Docs, Connect and Files on the editor
@@ -543,7 +545,7 @@ function validateSidebarFileSource(drag){
  if(!drag.host.isConnected||pane!==drag.pane||pane.entries!==drag.entries||drag.files.some(file=>!pane.entries.some(entry=>entry.path===file.path&&!!entry.directory===file.directory)))throw Error('The source folder changed. Drag the file again.');
  if(model.busy||model.connecting)throw Error('Finish the current file operation before opening a dropped file.');
  if(drag.side==='remote'&&(drag.k!=='ssh'||!model.connected||browser.dragIdentity(drag.k)!==drag.identity))throw Error('The SFTP connection changed or is unavailable. Drag the file again from the current connection.');
- if(!drag.files.length||drag.files.length>12||drag.files.some(file=>file.directory))throw Error('Drop text files to open them. Folders cannot be opened as text documents.');
+ if(!drag.files.length||drag.files.length>100||drag.files.some(file=>file.directory))throw Error('Drop text files to open them. Folders cannot be opened as text documents.');
  if(sidebarDropBusy||windowCloseState)throw Error('Wait for the current editor operation to finish before dropping files.');
  const editorGuard=canReorderDocuments();if(editorGuard)throw Error(editorGuard);
  return drag;
@@ -916,7 +918,7 @@ async function open({id,source,path,read,write,afterSave,list,binding=null,creat
  const key=String(id||source+':'+path),previous=active;
  let doc=documents.get(key);
  if(doc){noteAsked(key);active=key;doc.showStart=true;overlay.hidden=false;root.NetworkToolkitEditorFiles?.initialize?.(overlay);draw();if(doc.loading)return doc.loadingPromise;if(!comparison)findEl('[data-ed-text]')?.focus();return doc;}
- if(documents.size>=12)throw Error('Close an editor tab before opening another file (12 maximum).');
+ if(documents.size>=WINDOW_DOCUMENTS)throw Error('Close an editor tab before opening another file (1,000 per window).');
  startSession();
  doc={id:key,restoreRequest:restore,uid:root.crypto?.randomUUID?.()||'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const n=Math.floor(Math.random()*16);return (c==='x'?n:(n&3)|8).toString(16);}),binding,path,source:source||'SFTP',read,write,afterSave,diskRemote,desktopHandle,diskFile,list:typeof list==='function'?list:null,hash:'',encoding:'UTF-8',bom:false,original:initialContent,content:'',saved:'',dirty:false,eol:'LF',undo:[],redo:[],language:'',untitled:source==='Untitled',loading:!create};
  const paged=!!diskAvailable()&&(!!diskMode||!create&&['local','terminal','sshConnection','ftp'].includes(binding?.kind));
@@ -1179,7 +1181,7 @@ async function moreLinesThan(file,limit){
  for(let i=0;i<bytes.length;i++){const b=bytes[i];if(b===10){if(++feeds>limit)return true;}else if(b===13&&++returns>limit&&!feeds)return true;}
  return Math.max(feeds,feeds?0:returns)>limit;
 }
-async function importFiles(files,handles=[]){for(let i=0;i<Math.min(files.length,12);i++){const file=files[i],handle=handles[i]||null;try{
+async function importFiles(files,handles=[]){for(let i=0;i<Math.min(files.length,100);i++){const file=files[i],handle=handles[i]||null;try{
  const key='desktop:'+Date.now()+':'+i+':'+file.name;
  // The same rule as a file opened by its path: over 512 KiB or 4,000 lines the
  // engine holds the document and the page shows it in sections. A page-held
@@ -1367,7 +1369,7 @@ document.addEventListener('change',event=>{if(event.target.id==='ntEditorRemoteS
 root.addEventListener('beforeunload',e=>{const list=[...documents.values()],unkept=sessionKeeping()?list.filter(d=>!session.isKept(d)):list;if(pendingEditorDialog||editorComposing()||list.some(d=>documentCloseBlocked(d))||closeNeedsConfirmation(unkept)){e.preventDefault();e.returnValue='';}});
 const EDITOR_FILE_BYTES=16*1024*1024,EDITOR_DOCUMENT_BYTES=32*1024*1024,EDITOR_STATE_BYTES=256*1024*1024;
 const transferFields=['disk','id','uid','path','source','binding','hash','encoding','bom','original','content','saved','savedEol','savedBOM','savedEncoding','eol','dirty','saveFailed','undo','redo','language','untitled','editRevision','view','compareView'];
-function transferDocuments(ids){if(!Array.isArray(ids)||!ids.length||ids.length>12||new Set(ids).size!==ids.length)throw Error('Choose up to 12 distinct document tabs.');return ids.map(uid=>{const d=[...documents.values()].find(d=>d.uid===uid);if(!d)throw Error('A selected document is no longer open.');return d;});}
+function transferDocuments(ids){if(!Array.isArray(ids)||!ids.length||ids.length>WINDOW_DOCUMENTS||new Set(ids).size!==ids.length)throw Error('Choose distinct document tabs.');return ids.map(uid=>{const d=[...documents.values()].find(d=>d.uid===uid);if(!d)throw Error('A selected document is no longer open.');return d;});}
 function canTransfer(ids){try{if(pendingEditorDialog||editorComposing())throw Error('Finish the open editor dialog or text composition before moving documents.');for(const d of transferDocuments(ids)){if([d.content,d.saved,d.original,...d.undo,...d.redo].some(text=>typeof text!=='string'||text.length>EDITOR_DOCUMENT_BYTES)||d.undo.length>80||d.redo.length>80)throw Error('This document exceeds the 32 MiB decoded text or 80-entry undo window-move limit. No state was discarded.');if(d.loading||d.reloading||d.saving||d.formatting||d.frozen)throw Error('Wait for document loading, saving, formatting or another move to finish.');if(d.promoting||d.disk&&diskBusy(d))throw Error('Wait for the current document edit to finish.');if(d.desktopHandle||!['local','localDraft','terminal','sshConnection'].includes(d.binding?.kind))throw Error('This document cannot move without losing its existing file access. Save it as a local file first; the original tab remains unchanged.');}return '';}catch(error){return error.message;}}
 // Count serialized UTF-8 before allocating JSON: many Undo entries must not
 // allocate an unbounded intermediate string just to discover the 256 MiB limit.
@@ -1379,7 +1381,7 @@ let lastCheckpointIdentity=null,lastCheckpointVersion=0;
 function checkpointVersion(ids){if(displayedDocument&&!paneWorkspace())displayedDocument.view=captureView();paneWorkspace()?.snapshot();const chosen=transferDocuments(ids),identity={meta:JSON.stringify({documents:chosen.map(d=>Object.fromEntries(transferFields.filter(k=>!['content','original','saved','undo','redo'].includes(k)&&(!largeDocument(d)||!['view','compareView'].includes(k))).map(k=>[k,d[k]]))),active:current()?.uid,compare:comparison?.snapshot()||null,layout:{...groups.snapshot(ids),split:splitEnabled},preferences:{compareMapZoom,compareHorizontalSync,compareUnderline,compareIntralineHighlight,compareWrapNavigation,compareMoveCaret,compareShowSummary,documentMapOn,documentMapWidth,sidebarPanels,toolbarLabels,wordWrap,syntax,tabSpaces,editorFontSize,editorPalette,editorCustomColors,theme:typeof state!=='undefined'?state.theme:''}}),strings:chosen.flatMap(d=>[d.content,d.original,d.saved,...d.undo,...d.redo])};if(!lastCheckpointIdentity||lastCheckpointIdentity.meta!==identity.meta||lastCheckpointIdentity.strings.length!==identity.strings.length||identity.strings.some((text,index)=>text!==lastCheckpointIdentity.strings[index])){lastCheckpointIdentity=identity;lastCheckpointVersion++;}return lastCheckpointVersion;}
 
 function transferSnapshot(ids){const snapshot=transferCheckpoint(ids);for(const d of transferDocuments(ids))d.frozen=true;draw();paneWorkspace()?.refresh();return snapshot;}
-async function transferStage(batch,resolveBinding){if(windowCloseState)throw Error('The receiving editor is closing.');if(!batch||!Array.isArray(batch.documents)||!batch.documents.length||batch.documents.length+documents.size>12||typeof resolveBinding!=='function')throw Error('The receiving editor cannot accept these documents.');assertTransferSize(batch);const staged=[],uids=new Set(),ids=new Set();for(const value of batch.documents){if(!value||typeof value.uid!=='string'||typeof value.id!=='string'||typeof value.content!=='string'||uids.has(value.uid)||ids.has(value.id)||documents.has(value.id)||[...documents.values()].some(d=>d.uid===value.uid)||!Array.isArray(value.undo)||!Array.isArray(value.redo)||value.undo.some(x=>typeof x!=='string')||value.redo.some(x=>typeof x!=='string'))throw Error('The receiving editor already owns this document or the state is invalid.');uids.add(value.uid);ids.add(value.id);const binding=await resolveBinding(value.binding,value);if(typeof binding?.read!=='function'||typeof binding?.write!=='function')throw Error('The document file access could not be restored.');staged.push({...documentTransferValue(value),...binding,frozen:true,staged:true,transferActive:value.uid===batch.active,loading:false,saving:false,showStart:false});}if(windowCloseState||staged.length+documents.size>12||staged.some(d=>documents.has(d.id)||[...documents.values()].some(old=>old.uid===d.uid)))throw Error('The receiving editor changed while preparing the move.');skin();for(const d of staged)documents.set(d.id,d);if(!active)active=(staged.find(d=>d.uid===batch.active)||staged[0]).id;overlay.hidden=false;root.NetworkToolkitEditorFiles?.initialize?.(overlay);draw();return staged.map(d=>d.uid);}
+async function transferStage(batch,resolveBinding){if(windowCloseState)throw Error('The receiving editor is closing.');if(!batch||!Array.isArray(batch.documents)||!batch.documents.length||batch.documents.length+documents.size>WINDOW_DOCUMENTS||typeof resolveBinding!=='function')throw Error('The receiving editor cannot accept these documents.');assertTransferSize(batch);const staged=[],uids=new Set(),ids=new Set();for(const value of batch.documents){if(!value||typeof value.uid!=='string'||typeof value.id!=='string'||typeof value.content!=='string'||uids.has(value.uid)||ids.has(value.id)||documents.has(value.id)||[...documents.values()].some(d=>d.uid===value.uid)||!Array.isArray(value.undo)||!Array.isArray(value.redo)||value.undo.some(x=>typeof x!=='string')||value.redo.some(x=>typeof x!=='string'))throw Error('The receiving editor already owns this document or the state is invalid.');uids.add(value.uid);ids.add(value.id);const binding=await resolveBinding(value.binding,value);if(typeof binding?.read!=='function'||typeof binding?.write!=='function')throw Error('The document file access could not be restored.');staged.push({...documentTransferValue(value),...binding,frozen:true,staged:true,transferActive:value.uid===batch.active,loading:false,saving:false,showStart:false});}if(windowCloseState||staged.length+documents.size>WINDOW_DOCUMENTS||staged.some(d=>documents.has(d.id)||[...documents.values()].some(old=>old.uid===d.uid)))throw Error('The receiving editor changed while preparing the move.');skin();for(const d of staged)documents.set(d.id,d);if(!active)active=(staged.find(d=>d.uid===batch.active)||staged[0]).id;overlay.hidden=false;root.NetworkToolkitEditorFiles?.initialize?.(overlay);draw();return staged.map(d=>d.uid);}
 function transferActivate(ids){const list=transferDocuments(ids);for(const d of list){d.frozen=false;d.staged=false;}active=(list.find(d=>d.transferActive)||list[0]).id;disposeSingleDiskView();displayedDocument=null;updatePaneFactory();draw();paneWorkspace()?.refresh();}
 function transferRelease(ids){const selected=transferDocuments(ids);if(selected.some(d=>!d.frozen||d.staged))throw Error('Only frozen source documents may be released.');for(const d of selected){if(d.disk)discardDiskView(d,false);documents.delete(d.id);}active=documents.has(active)?active:[...documents.keys()][0]||'';displayedDocument=null;if(active)draw();else showNoDocuments('Documents moved to another editor window.');}
 function transferRollback(ids,{staged=false}={}){for(const d of transferDocuments(ids)){if(staged){if(!d.staged)throw Error('Cannot remove an active document as a staged move.');documents.delete(d.id);}else{if(d.staged)throw Error('This document belongs to a pending destination.');d.frozen=false;}}if(!documents.has(active))active=[...documents.keys()][0]||'';disposeSingleDiskView();displayedDocument=null;if(active)draw();else{if(paneWorkspace())disposePaneWorkspace();splitEnabled=false;groups.single();findEl('[data-ed-text]').value='';findEl('[data-ed-text]').disabled=false;findEl('[data-ed-highlight]').textContent='';findEl('[data-ed-gutter-lines]').textContent='';drawTabs();}paneWorkspace()?.refresh();}
@@ -1590,7 +1592,7 @@ async function adoptHandover(item){
  if(item.dirty&&shouldPage(text))throw Error('Its unsaved text is too large for this editor mode.');
  let d,exact=false;
  if(item.kind==='untitled'){
-  if(documents.size>=12)throw Error('Close an editor tab here first (12 maximum).');
+  if(documents.size>=WINDOW_DOCUMENTS)throw Error('Close an editor tab here first (1,000 per window).');
   d=await open({id:'untitled:'+Date.now()+':'+Math.random().toString(36).slice(2,7),source:'Untitled',binding:{kind:'localDraft'},path:String(item.name||'Untitled.txt'),create:true,initialContent:'',read:async()=>({content:''}),write:localWrite});
   if(text&&!setContent(d,text,false))fail(d,'Its unsaved text could not be carried.');
   sessionFormat(d,item.savedFormat||item.format,true);sessionFormat(d,item.format);
@@ -1600,7 +1602,7 @@ async function adoptHandover(item){
   const path=String(item.path||''),existing=await openLocalTab(path);
   // Already open here: a saved tab needs nothing more (its own history stays); unsaved text is never merged into another tab.
   if(existing){if(!item.dirty)return {document:existing,created:false,historyLost:history};throw Error(nameOf(path)+' is already open in this editor.');}
-  if(documents.size>=12)throw Error('Close an editor tab here first (12 maximum).');
+  if(documents.size>=WINDOW_DOCUMENTS)throw Error('Close an editor tab here first (1,000 per window).');
   d=await openLocalPath(path,false,true);
   if(item.dirty){
    if(d.hash!==item.hash)fail(d,nameOf(path)+' changed on disk since it was opened.');
@@ -1646,7 +1648,7 @@ const askedDocument=()=>askedBeforeRestore?documents.get(askedBeforeRestore)||cu
 // Called in tab order; each call adds its tab before it waits for anything.
 function restoreSessionRecord(record){restoringRecord=true;try{return reopenSessionRecord(record);}finally{restoringRecord=false;}}
 function reopenSessionRecord(record){
- if(documents.size>=12)return {carry:true,limit:true};
+ if(documents.size>=WINDOW_DOCUMENTS)return {carry:true,limit:true};
  if(record.kind==='local'){
   const existing=documents.get('local:'+record.path),name=nameOf(record.path);
   if(!record.dirty){

@@ -34,8 +34,8 @@ const (
 	editorSessionEndpoint   = "/api/editor-session"
 	editorSessionDirectory  = "Network_Toolkit.editor-session"
 	editorSessionIndexName  = "session.json"
-	editorSessionIndexLimit = 1 << 20
-	editorSessionTabLimit   = 64
+	editorSessionIndexLimit = 16 << 20
+	editorSessionTabLimit   = editorWindowDocumentLimit
 	// A kept copy written by this process is protected from cleanup until an
 	// index refers to it or this much time has passed.
 	editorSessionGrace = 10 * time.Minute
