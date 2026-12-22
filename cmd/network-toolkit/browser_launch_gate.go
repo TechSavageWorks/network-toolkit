@@ -89,6 +89,10 @@ func (g *browserLaunchGate) HandleLaunch(w http.ResponseWriter, r *http.Request)
 			http.Redirect(w, r, "/", http.StatusSeeOther)
 			return true
 		}
+		// no-referrer makes browsers send Origin: null on a form POST.
+		// Keep the exact origin for this same-origin form only. Its URL
+		// is public and cross-origin requests still get no referrer.
+		w.Header().Set("Referrer-Policy", "same-origin")
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 		_, _ = w.Write([]byte(`<!doctype html><html lang="en"><meta charset="utf-8"><title>Open Network Toolkit</title>

@@ -25,7 +25,11 @@ async function pairWindow(page,url,dir,child,args){
  await page.goto(url);
  assert.equal(new URL(page.url()).pathname,'/launch');
  await page.locator('#code').fill(value);
- await page.getByRole('button',{name:'Open',exact:true}).click();
+ const [paired]=await Promise.all([
+  page.waitForResponse(r=>r.url()===url&&r.request().method()==='POST'),
+  page.getByRole('button',{name:'Open',exact:true}).click()
+ ]);
+ assert.equal(paired.status(),303,'the browser submits the one-time code from the same origin');
  await page.waitForFunction(()=>window.__networkToolkitStartupState===1&&online,null,{timeout:20000});
  assert.equal(page.url(),new URL('/',url).href);
  const again=await fetch(url,{method:'POST',headers:{Origin:new URL(url).origin},body:new URLSearchParams({code:value}),redirect:'manual'});
