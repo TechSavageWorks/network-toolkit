@@ -1,4 +1,14 @@
-CURRENT v1.17.149 BETA 13 - 2026-11-01
+WINDOWS RELEASE VERIFICATION
+
+Network Toolkit 1.21.180 passed signed setup, upgrade, repair and uninstall
+checks on a clean Windows runner. The public programs matched the original
+build. Two forced failures confirmed rollback of all three programs.
+https://github.com/TechSavageWorks/network-toolkit/actions/runs/50988600516
+https://github.com/TechSavageWorks/network-toolkit/actions/runs/50991376171
+
+HISTORICAL RECORDS
+
+v1.17.149 BETA 13 - 2026-11-01
 
 Published opt-in prerelease:
 https://github.com/TechSavage1989/network-toolkit/releases/tag/v1.17.149

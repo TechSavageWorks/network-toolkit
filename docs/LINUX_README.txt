@@ -10,6 +10,11 @@ Start it
 2. Open a terminal in the folder and run:  ./network-toolkit
    (or double-click network-toolkit in a file manager that runs programs).
 
+Enter the one-time code in the window or tab Network Toolkit opens. The
+separate code dialog shows the local address to check. If Zenity and
+xmessage are unavailable, start the app from a terminal and read the code
+there. It works once and expires after two minutes. Restart for a new code.
+
 Network Toolkit opens in its own window using Google Chrome, Chromium,
 Microsoft Edge, Brave or Vivaldi, whichever is installed. Closing the window
 stops the app. Without one of these browsers it opens in your default browser

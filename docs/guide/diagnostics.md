@@ -25,6 +25,8 @@ Open **Test a website** and enter the address once:
 - **HTTP check:** status, timing, redirects and headers. A bare hostname such as `example.com` is checked as `https://example.com`.
 - **TLS certificate:** the server certificate, validity and trust result. A full address such as `https://example.com/login` is checked using its hostname.
 
+HTTP checks send the URL needed for the request. The result and redirect history omit embedded usernames and passwords, query strings and fragments. Review the remaining hostnames and paths before sharing a report.
+
 ## Copy and export results
 
 The Windows interface shares these controls across Network discovery, target and website tests, other diagnostic and probe results, the **Reports** summary list, Speed test and its history, network utilities, Local network information and Packet capture result views.

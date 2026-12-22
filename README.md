@@ -62,6 +62,7 @@ Network Toolkit is for network and systems administrators who want their everyda
 - When a session disconnects, the **Start a terminal** screen lets you **Reconnect** or press **R**. Choose **View output** to see the previous console output.
 - Switch prompts use the full terminal area from the moment you connect or reconnect, including in split panes.
 - The SFTP tab appears for recognized file servers or devices that have successfully offered SFTP. Use Browse SFTP to check an unknown SSH device when needed; connecting never starts that check automatically.
+- When a saved SSH credential has no approved host key, [check the fingerprint](docs/guide/terminal.md#save-a-password-before-you-connect) with the device administrator before approving the first connection.
 - Password authentication can reuse a saved password for a standard SSH login-password challenge, including ESXi; MFA and password changes still ask you.
 - SSH connections automatically continue through server notices that request no answer by default; you can turn this off in the connection settings, and saved off choices are kept.
 - With the Windows setup, make the Terminal your default app for `ssh://`, `telnet://` and `serial:` links; each link opens a filled-in connection form for you to confirm.
@@ -310,7 +311,7 @@ Started from the portable package, Network Toolkit can do the same as Setup from
 4. Enter a target or create a terminal connection, then run only the operations you are authorized to perform.
 5. Review any changes to network configuration before confirming them.
 
-On Linux (beta), extract the `.tar.gz`, run **`./network-toolkit`** from its folder, and use **App settings → Add to applications menu** to start it from your desktop's menu next time. Some Windows features arrive on Linux in later betas; the [Linux plan](docs/LINUX_PLAN.md) lists what is ready.
+On Linux (beta), extract the `.tar.gz` and run **`./network-toolkit`** from its folder. Enter the [one-time window code](docs/guide/settings-and-updates.md#open-the-linux-app) in the window Network Toolkit opens. Choose **App settings → Add to applications menu** to start it from your desktop's menu next time. Some Windows features arrive on Linux in later betas; the [Linux plan](docs/LINUX_PLAN.md) lists what is ready.
 
 ## How to use
 
