@@ -94,16 +94,22 @@ let watchdog;
    const editor=NetworkToolkitFileEditor,docs=editor.documents,source=editor.active;
    const right=editor.viewGroups.groups.find(g=>g.side==='right');
    if(!right)throw Error('Missing right tab');
+   // Reserve the remaining slots as staged documents. They count toward
+   // split capacity but do not claim ownership or generate activity for
+   // fictitious files. The 13 ordinary tabs still report their metadata.
+   const activeCount=editor.windowAdapter.activityDocuments().length;
+   if(activeCount!==13)throw Error('Expected 13 ordinary tabs');
    for(let i=docs.size;i<1000;i++){
     const id='fixture-limit-'+i;
-    docs.set(id,{...source,id,uid:id,name:id,path:id,content:'',dirty:false});
+    docs.set(id,{...source,id,uid:crypto.randomUUID(),name:id,path:id,content:'',dirty:false,staged:true});
    }
-   editor.moveDocumentToView(right.uid,'left');
+   if(editor.windowAdapter.activityDocuments().length!==activeCount)throw Error('Staged slots entered normal editor activity');
+   if(!editor.moveDocumentToView(right.uid,'left'))throw Error('Could not empty the right split');
   });
   await page.waitForFunction(()=>document.querySelector('[data-compare-text=right]').disabled);
   assert.equal(await pane('right').locator('[data-ed-open]').count(),0);
   assert.equal(await page.evaluate(()=>NetworkToolkitFileEditor.documents.size),1000);
-  check(mode+' empty split accepts tab 13 and stops at the 1,000-document limit');
+  check(mode+' empty split accepts tab 13 and stops when all 1,000 slots are occupied');
   // Remove pending fixture routes before closing a page with dirty-document guards.
   await within(mode+' remove fixture routes',()=>f.context.unrouteAll({behavior:'ignoreErrors'}));await within(mode+' close fixture page',()=>page.close({runBeforeUnload:false}));await within(mode+' close fixture context',()=>f.context.close());check(mode+' isolated fixture closed');
  }
