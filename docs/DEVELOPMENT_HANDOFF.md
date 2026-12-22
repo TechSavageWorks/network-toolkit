@@ -1,12 +1,12 @@
-## Security fixes in review · December 21, 2026
+## 1.21.180 security fixes in review · December 21, 2026
 
-Ten Daybreak findings have local changes based on 91886bfb. The release workflow now locks dependencies, checks build inputs before signing and verifies the signed payloads on a separate Windows machine before publication. See [the signing notes](CODE_SIGNING_PLAN.md) for the trust checks. The updater uses a private local staging folder independent of the selected settings folder. Existing settings and older backup folders stay in place.
+Ten security fixes in PR #408 are based on 91886bfb. The release workflow now locks dependencies, checks build inputs before signing and verifies the signed payloads on a separate Windows machine before publication. See [the signing notes](CODE_SIGNING_PLAN.md) for the trust checks. The updater uses a private local staging folder independent of the selected settings folder. Existing settings and older backup folders stay in place.
 
 Linux opens a public loopback page and asks for a one-time code shown separately on the computer. The static development preview no longer starts the backend. The first use of a saved SSH password without a pinned host key requires confirming and saving the fingerprint. HTTP results omit sensitive URL details before storage or export.
 
 Transfer listeners limit simultaneous requests before starting workers. FTP server file operations stay relative to the open root. FTP and SFTP directory listings, previews, edits and drag exports enforce limits while receiving data. Disk-backed editing can still process large files given sufficient free space.
 
-Local Windows checks include synthetic transfers, the window and preview gates, and the published 1.21.179 update archive. The full JavaScript suite passed. The release verification checks used already signed files. Run the protected signing workflow, clean Windows install and rollback tests, and an interactive Linux window check before shipping. No version or release marker changed.
+Local Windows checks include synthetic transfers, the window and preview gates, and the published 1.21.179 update archive. The full JavaScript suite passed. The release verification checks used already signed files. Run the protected signing workflow, clean Windows install and rollback tests, and an interactive Linux window check before shipping. Version 1.21.180 is prepared on the Stable channel. The release workflow verifies the build before publication.
 
 ## Ready for release: Text Editor holds more than 12 documents (1.21.179, PR #406)
 

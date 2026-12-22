@@ -1,3 +1,9 @@
+## 1.21.180 - Verified updates and safer connections
+
+- Updates check the publisher and keep installation files separate from settings.
+- Saved SSH credentials require a trusted host fingerprint. Linux windows pair with a one-time code.
+- HTTP reports hide sensitive URL details. File transfer limits protect disk space and keep the app responsive.
+
 ## 1.21.179 - Text Editor opens more than 12 documents
 
 - New Text Editor tabs take typing, pasting and dropped files however many documents are open (up to 1,000 per window; 12 before).
