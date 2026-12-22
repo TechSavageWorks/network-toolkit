@@ -22,5 +22,13 @@ Review the remote host, protocol, local and remote paths, overwrite confirmation
 
 Use the visible **Reset panes** action in the two-pane browser to restore the default layout. The divider can also be reset by double-clicking.
 
+If a saved SSH credential asks for a fingerprint, [check the device key](terminal.md#save-a-password-before-you-connect) before approving it. If FTP or SFTP reports that a listing is too large, open a smaller subfolder directly. The browser limits each listing to 10,000 entries and 8 MiB of response data. Long names or lines can reach a limit sooner.
+
 ## During a transfer
 Monitor progress and cancellations. Closing a borrowed SFTP operation should not terminate the interactive SSH terminal. Preserve open sessions and avoid writing incomplete data over valid files.
+
+## When the server is busy
+
+Each listener accepts up to 16 active requests, including up to eight from one address. TFTP allows up to four uploads at a time. Wait for a transfer to finish before retrying. FTP file operations stay inside the folder selected for sharing.
+
+Previewing, editing or dragging a remote file can require a temporary local copy. If the app reports a size or free-space limit, check the available storage and download the file directly to a folder with enough room.

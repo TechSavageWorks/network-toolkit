@@ -1,12 +1,16 @@
-## 1.21.180 security fixes in review · December 21, 2026
+## Takeover brief · December 22, 2026
+
+[Windows Setup 1.21.180](https://github.com/TechSavageWorks/network-toolkit/releases/download/v1.21.180/Network_Toolkit_1.21.180_Windows_x64_Setup.exe) is published on Stable. [PR #408](https://github.com/TechSavageWorks/network-toolkit/pull/408) is in the tagged source at `244452b1284f`. All seven downloads and both Stable feed addresses were verified. See the [signed installation, upgrade and recovery checks](releases/1.21.180.md) for the exact files, runs and testing limits.
+
+[PR #409](https://github.com/TechSavageWorks/network-toolkit/pull/409) adds the optional hosted signed restart check. The [manual run](https://github.com/TechSavageWorks/network-toolkit/actions/runs/50991376171) passed. This documentation follow-up records the changes to Linux startup, SSH approval and Windows recovery. The 1.21.180 archives retain the earlier text files. Use the updated [guide](guide/settings-and-updates.md#updates) for current recovery instructions.
+
+## 1.21.180 changes
 
 Ten security fixes in PR #408 are based on 91886bfb. The release workflow now locks dependencies, checks build inputs before signing and verifies the signed payloads on a separate Windows machine before publication. See [the signing notes](CODE_SIGNING_PLAN.md) for the trust checks. The updater uses a private local staging folder independent of the selected settings folder. Existing settings and older backup folders stay in place.
 
 Linux opens a public loopback page and asks for a one-time code shown separately on the computer. The static development preview no longer starts the backend. The first use of a saved SSH password without a pinned host key requires confirming and saving the fingerprint. HTTP results omit sensitive URL details before storage or export.
 
 Transfer listeners limit simultaneous requests before starting workers. FTP server file operations stay relative to the open root. FTP and SFTP directory listings, previews, edits and drag exports enforce limits while receiving data. Disk-backed editing can still process large files given sufficient free space.
-
-Local Windows checks include synthetic transfers, the window and preview gates, and the published 1.21.179 update archive. The full JavaScript suite passed. The release verification checks used already signed files. Run the protected signing workflow, clean Windows install and rollback tests, and an interactive Linux window check before shipping. Version 1.21.180 is prepared on the Stable channel. The release workflow verifies the build before publication.
 
 ## Ready for release: Text Editor holds more than 12 documents (1.21.179, PR #406)
 

@@ -14,7 +14,9 @@ SSH and Telnet connections opened from Terminal or Saved/Recent use the current 
 
 You can save a password or SSH key for a device before you have ever connected to it. In **Password manager**, add the credential and enter the device's host, port and username under **Approved destinations**, or fill in the **New terminal connection** form (host, username and password) and choose **Save / update credential**. Windows asks you to approve the destination.
 
-Saving never contacts the device. If you already trust its SSH host key, the destination is pinned to it; otherwise it is saved with "host key checked on first connect": the first connection shows the server's host key and asks you to trust it, and only then is the saved password sent. After that, connections with the saved credential sign in on their own.
+You can save the credential without contacting the device. If Network Toolkit already knows the device’s trusted SSH key, it records that fingerprint with the approved destination. Otherwise you’ll see **host key checked on first connect**.
+
+When asked to approve a fingerprint, compare it with the one shown on the device console or supplied by its administrator. Cancel if it differs. The vault has to save your approval before the credential can be used. A later change to the list of known hosts cannot replace that approval.
 
 **Telnet:** a saved password can sign in to Telnet too. In the **New terminal connection** form for Telnet, enter the username and password and choose **Save / update credential**, or add a **Telnet (not encrypted)** destination in Password manager. Windows' approval warns that Telnet sends the password as plain text. With the credential linked, the terminal answers the device's first username prompt (`login:`, `Username:`, `User:`) and its first password prompt (`Password:`) once, during the first minute of the connection; a device that asks only for a password gets only the password. A rejected login is never repeated: you finish it by hand. The password is never shown in the terminal. Use it only for devices you trust on networks you trust.
 
@@ -24,7 +26,7 @@ Password manager's **Approval prompts** section lets you turn each prompt off. A
 
 - **Ask before a saved password or key is used for a new SSH or FTPS device.** When off, saving a credential for a device or linking it to a connection no longer asks Windows to approve it. A saved credential still goes only to the exact host, port and username it was saved for.
 - **Ask before a saved password is used for a new Telnet device.** When off, the plain-text warning for Telnet is not shown when you save a password for a Telnet device.
-- **Ask before trusting a new SSH host key.** This question protects you from a device that pretends to be the one you meant (a man-in-the-middle). When off, the first key a device shows is trusted and remembered without asking, and a saved password is then sent to it. A host key that changes for a device you already trust is always refused until you check it, whatever this setting says.
+- **Ask before trusting a new SSH host key.** Turning off this general prompt lets the app remember a new key for ordinary connections. A saved credential without an approved fingerprint still asks for your confirmation. If a trusted key changes, check with the administrator before trying again.
 
 ## SSH negotiation and older devices
 

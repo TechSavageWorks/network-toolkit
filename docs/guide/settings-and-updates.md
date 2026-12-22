@@ -66,6 +66,14 @@ To use the editor when you double-click a file, open **Settings → Apps → Def
 
 Setup also lists **Network Toolkit Terminal** in Default apps for SSH, Telnet and serial links (`ssh://`, `telnet://`, `serial:`). To use it, choose **Make Network Toolkit the default for SSH, Telnet and serial links** in Terminal settings → Features → Links, or search for Network Toolkit Terminal in **Settings → Apps → Default apps**. Setup never picks a default for you and does not replace another app's link handler; uninstall removes only what setup added. A link always opens the connection form for you to confirm, and passwords in links are ignored. See [Open SSH, Telnet and serial links](terminal.md#open-ssh-telnet-and-serial-links). The Terminal runs Command Prompt and PowerShell in its own tabs; it does not replace the Windows default terminal.
 
+## Open the Linux app
+
+1. Start Network Toolkit from the applications menu or run `./network-toolkit` from its folder.
+2. Look for **Network Toolkit window code** in a separate dialog or in the terminal that started the app. If the desktop has neither Zenity nor xmessage, start the app from a terminal.
+3. Compare the local address in the code message with the address of the window or tab the app opened. Enter the code there and choose **Open**. It works once and expires after two minutes. Restart the app for a fresh code if it expires.
+
+![The Linux startup page with an empty Window code field and an Open button](../images/linux-window-code.png)
+
 ## Linux: applications menu
 In the Linux edition, **App settings → General → Applications menu** adds Network Toolkit to your desktop's applications menu (only files in your own account are written: a menu entry and the icon). If you move the program folder, choose **Update menu entry**. **Remove from menu** takes it out again.
 
@@ -83,6 +91,10 @@ You can switch later: **Add master password** or **Remove master password** in P
 
 ## Updates
 Use **Check for updates** for an on-demand check. Stable updates and opt-in beta updates use separate channels. A beta must be explicitly selected. Downloading and installing updates requires user consent and package checksum verification. For an update or interface switch, you can choose **Close connections and stop safe diagnostic tools for me**. This ends ordinary terminal sessions and eligible diagnostics. Export any output you want to keep first. Active file writes, transfers, local configuration changes, and unsaved work are still protected.
+
+**Windows update files.** Starting with 1.21.180, the updater uses a private folder under `%LOCALAPPDATA%\NetworkToolkit-Setup\updates` for each installation. Moving your settings to a share or a different drive leaves this folder on your PC. The updater checks the publisher and the files before it starts them. If verification fails, use **Check for updates** to get a fresh copy.
+
+If the updated window fails to open, the helper tries to restore and reopen the previous version. See [recovery instructions](../UPDATING.txt) before moving any files. A copy of the previous program is kept separately for each installation.
 
 Automatic **checks** run at startup, every 30 minutes while the app is running, and when you return to the app after 10 minutes away, while enabled. When a check finds a newer version, a notice appears at the top of the app and a short message tells you once per version. The manual Check for updates remains available, and downloading and installing still require explicit approval. If the app displays a filename setup warning, select **Open Updates** in the alert to see the running filename, the expected filename, and the reason. The button opens settings without changing any files.
 
