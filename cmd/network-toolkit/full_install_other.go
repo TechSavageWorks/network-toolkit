@@ -47,3 +47,9 @@ func fullInstallOpenHeld(path string) (*os.File, error) {
 	}
 	return os.Open(path)
 }
+
+func verifyUpdatePublisher(*os.File) error {
+	return errors.New("Windows update signatures must be verified on Windows")
+}
+
+func holdUpdateParents(string) (func(), error) { return func() {}, nil }

@@ -137,11 +137,8 @@ jobs:
   # windows, server2025 (owner request, 2026-12-05: "Route releases there
   # too"), for push and workflow_dispatch runs of this repository only. That
   # runner keeps state between runs, so this job installs nothing system-wide
-  # there: NSIS, the .NET SDK and the Azure CLI come from the server, Python
-  # from setup-python's tool cache, the signing client goes into the job's
-  # temporary folder, and the Azure sign-in lives in that folder too, which
-  # the runner empties after every job. windows-setup
-  # stays on GitHub's runner, because it installs and uninstalls Setup and
+  # there. The .NET SDK and Azure CLI are preinstalled. All other tools
+  # are digest-checked and unpacked under RUNNER_TEMP. windows-setup
   # needs a clean machine.
   sign-package:
     needs: [build, hosted-overflow]
@@ -233,6 +230,8 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
+      - name: Preserve the same file bytes used in the release packages
+        run: git config --global core.autocrlf false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ needs.build.outputs.commit }}
@@ -244,6 +243,7 @@ jobs:
       - name: Verify all four signatures and compare payloads with the build
         id: verified
         env:
+          PYTHONUTF8: '1'
           BUILD_DIGEST: ${{ needs.build.outputs.inputs }}
           RELEASE_TAG: ${{ needs.build.outputs.tag }}
         run: python scripts/release_provenance.py signed "${{ runner.temp }}/ntk-setup-release"

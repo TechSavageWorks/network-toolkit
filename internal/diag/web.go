@@ -183,6 +183,23 @@ type HTTPHeader struct {
 	Value string `json:"value"`
 }
 
+// ReportURL removes credentials, query values and fragments before a URL reaches a job or event.
+func ReportURL(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Opaque != "" || u.User != nil {
+		return "[redacted]"
+	}
+	u.RawFragment = ""
+	u.Fragment = ""
+	if u.RawQuery != "" {
+		u.RawQuery = "redacted"
+	}
+	return u.String()
+}
+
 func cleanHeaders(h http.Header) []HTTPHeader {
 	keys := make([]string, 0, len(h))
 	for k := range h {
@@ -195,7 +212,9 @@ func cleanHeaders(h http.Header) []HTTPHeader {
 		// A troubleshooting report must not export authentication cookies or
 		// credentials returned by an endpoint.
 		value := strings.Join(h.Values(k), ", ")
-		if strings.EqualFold(k, "Set-Cookie") || strings.EqualFold(k, "Authorization") || strings.EqualFold(k, "Proxy-Authorization") {
+		if strings.EqualFold(k, "Location") || strings.EqualFold(k, "Content-Location") || strings.EqualFold(k, "Link") || strings.EqualFold(k, "Refresh") {
+			value = "[redacted]"
+		} else if strings.EqualFold(k, "Set-Cookie") || strings.EqualFold(k, "Authorization") || strings.EqualFold(k, "Proxy-Authorization") {
 			value = "[redacted]"
 		}
 		if len(value) > 4096 {
@@ -223,7 +242,7 @@ func diagnosticURL(raw string) (*url.URL, error) {
 	}
 	u, err := url.Parse(raw)
 	if err != nil {
-		return nil, fmt.Errorf("invalid URL: %w", err)
+		return nil, errors.New("invalid URL")
 	}
 	if u.Scheme != "http" && u.Scheme != "https" {
 		return nil, errors.New("only http:// and https:// URLs are supported")
@@ -282,7 +301,7 @@ func httpCheck(ctx context.Context, req model.Request, emit model.Emit) (model.R
 	finalProtocol := ""
 	seen := map[string]bool{}
 	result := func() model.Result {
-		return model.Result{Summary: fmt.Sprintf("HTTP %d, %d request(s), %.1f ms total", finalStatus, len(hops), ms(time.Since(started))), Data: map[string]any{"target": req.Target, "finalURL": finalURL, "method": method, "statusCode": finalStatus, "protocol": finalProtocol, "headers": headers, "redirects": hops, "tls": tlsData, "contentLength": contentLength, "bodyBytesRead": sampledBytes, "bodyTruncated": bodyTruncated, "elapsedMs": ms(time.Since(started)), "proxy": "Direct connection; system and environment proxies are not used", "note": "Timings include the direct request path. Response bodies are discarded after at most 64 KiB per response. Cookies are not retained and Set-Cookie headers are redacted."}}
+		return model.Result{Summary: fmt.Sprintf("HTTP %d, %d request(s), %.1f ms total", finalStatus, len(hops), ms(time.Since(started))), Data: map[string]any{"target": ReportURL(req.Target), "finalURL": ReportURL(finalURL), "method": method, "statusCode": finalStatus, "protocol": finalProtocol, "headers": headers, "redirects": hops, "tls": tlsData, "contentLength": contentLength, "bodyBytesRead": sampledBytes, "bodyTruncated": bodyTruncated, "elapsedMs": ms(time.Since(started)), "proxy": "Direct connection; system and environment proxies are not used", "note": "Timings include the direct request path. Response bodies are discarded after at most 64 KiB per response. Cookies are not retained and Set-Cookie headers are redacted."}}
 	}
 	for redirect := 0; redirect <= 10; redirect++ {
 		if err = ctx.Err(); err != nil {
@@ -293,7 +312,7 @@ func httpCheck(ctx context.Context, req model.Request, emit model.Emit) (model.R
 			return result(), errors.New("redirect loop detected")
 		}
 		seen[finalURL] = true
-		hop := HTTPHop{URL: finalURL, Method: method}
+		hop := HTTPHop{URL: ReportURL(finalURL), Method: method}
 		hopStart := time.Now()
 		var mu sync.Mutex
 		var dnsStart, tcpStart, tlsStart time.Time
@@ -318,7 +337,7 @@ func httpCheck(ctx context.Context, req model.Request, emit model.Emit) (model.R
 		}
 		r, requestErr := http.NewRequestWithContext(httptrace.WithClientTrace(ctx, trace), method, finalURL, nil)
 		if requestErr != nil {
-			return result(), requestErr
+			return result(), errors.New("invalid HTTP request")
 		}
 		r.Header.Set("User-Agent", "NetworkToolkit/"+model.Version)
 		r.Header.Set("Accept", "*/*")
@@ -343,6 +362,13 @@ func httpCheck(ctx context.Context, req model.Request, emit model.Emit) (model.R
 			mu.Lock()
 			hop.Time = measurementTime()
 			hop.TotalMs = ms(time.Since(hopStart))
+			var urlError *url.Error
+			if errors.As(requestErr, &urlError) {
+				requestErr = urlError.Err
+			}
+			if requestErr == nil || strings.ContainsAny(requestErr.Error(), "?@#") || strings.Contains(requestErr.Error(), "Location") {
+				requestErr = errors.New("HTTP request failed or returned an invalid redirect")
+			}
 			hop.Error = requestErr.Error()
 			hops = append(hops, hop)
 			snapshot := hop
@@ -354,7 +380,8 @@ func httpCheck(ctx context.Context, req model.Request, emit model.Emit) (model.R
 		hop.StatusCode = resp.StatusCode
 		hop.Status = resp.Status
 		hop.Protocol = resp.Proto
-		hop.Location = resp.Header.Get("Location")
+		rawLocation := resp.Header.Get("Location")
+		hop.Location = ReportURL(rawLocation)
 		mu.Unlock()
 		contentLength = resp.ContentLength
 		headers = cleanHeaders(resp.Header)
@@ -388,7 +415,7 @@ func httpCheck(ctx context.Context, req model.Request, emit model.Emit) (model.R
 		if resp.StatusCode >= 400 {
 			level = "warning"
 		}
-		event(emit, "http", level, fmt.Sprintf("%s %s: %s", method, finalURL, resp.Status), snapshot)
+		event(emit, "http", level, fmt.Sprintf("%s %s: %s", method, snapshot.URL, resp.Status), snapshot)
 		if readErr != nil {
 			return result(), fmt.Errorf("read response body: %w", readErr)
 		}
@@ -399,9 +426,9 @@ func httpCheck(ctx context.Context, req model.Request, emit model.Emit) (model.R
 		if redirect == 10 {
 			return result(), errors.New("stopped after 10 redirects")
 		}
-		location, locationErr := url.Parse(hop.Location)
+		location, locationErr := url.Parse(rawLocation)
 		if locationErr != nil {
-			return result(), fmt.Errorf("invalid redirect URL: %w", locationErr)
+			return result(), errors.New("invalid redirect URL")
 		}
 		next := u.ResolveReference(location)
 		if _, err = diagnosticURL(next.String()); err != nil {

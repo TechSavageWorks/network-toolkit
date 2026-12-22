@@ -174,6 +174,77 @@ func updateRestartArgs(args []string) []string {
 	}
 	return out
 }
+func checkUpdateStage(dir, exeDir string) error {
+	root, err := updatePrivateRoot(exeDir)
+	if err != nil {
+		return err
+	}
+	if !updateNamingSamePath(filepath.Dir(dir), root) || !strings.HasPrefix(filepath.Base(dir), ".network-toolkit-update-") {
+		return errors.New("Update files must be in the private update folder. Download the update again.")
+	}
+	return fullInstallCheckPrivateDir(dir)
+}
+
+// Pin the file identity through CreateProcess. On Windows the verified
+// handle denies both writing and deletion, including renaming.
+type heldUpdateFile struct {
+	*os.File
+	releaseParents func()
+}
+
+func (f *heldUpdateFile) Close() error {
+	err := f.File.Close()
+	f.releaseParents()
+	return err
+}
+
+func holdUpdateFile(path, digest string, limit int64) (*heldUpdateFile, error) {
+	release, err := holdUpdateParents(path)
+	if err != nil {
+		return nil, err
+	}
+	f, err := fullInstallOpenHeld(path)
+	if err != nil {
+		release()
+		return nil, err
+	}
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil || int64(len(data)) > limit || updateHash(data) != digest {
+		f.Close()
+		release()
+		return nil, errors.New("Update file changed before launch. Download the update again.")
+	}
+	return &heldUpdateFile{f, release}, nil
+}
+
+func holdSignedUpdate(path, digest string) (*heldUpdateFile, error) {
+	file, err := holdUpdateFile(path, digest, updateMaxEXE)
+	if err != nil {
+		return nil, err
+	}
+	if err = verifyUpdatePublisher(file.File); err != nil {
+		file.Close()
+		return nil, fmt.Errorf("Could not verify the publisher of %s. Download a signed release from the official project. %w", filepath.Base(path), err)
+	}
+	return file, nil
+}
+
+// Run this check both before draining open work and in the isolated installer.
+func verifyUpdateCandidates(dir string, p updatePlan) error {
+	files := map[string]string{"candidate.exe": p.CandidateSHA256}
+	for _, c := range p.Companions {
+		files["candidate-"+c.Target] = c.CandidateSHA256
+	}
+	for name, digest := range files {
+		f, err := holdSignedUpdate(filepath.Join(dir, name), digest)
+		if err != nil {
+			return err
+		}
+		f.Close()
+	}
+	return nil
+}
+
 func startUpdateInstaller(s *stagedUpdate, beforeLaunch func() error) error {
 	if !updateInstallSupported() {
 		return errors.New("Installing updates is supported on Windows only.")
@@ -186,7 +257,7 @@ func startUpdateInstaller(s *stagedUpdate, beforeLaunch func() error) error {
 	if e != nil {
 		return e
 	}
-	if e = updateNamingCheckDirectory(s.dir); e != nil {
+	if e = checkUpdateStage(s.dir, filepath.Dir(exe)); e != nil {
 		return e
 	}
 	if e = updateNamingCheckDirectory(filepath.Dir(exe)); e != nil {
@@ -228,11 +299,23 @@ func startUpdateInstaller(s *stagedUpdate, beforeLaunch func() error) error {
 			return errors.New("The new version filename already exists; it was not overwritten")
 		}
 	}
+	if e = verifyUpdateCandidates(s.dir, p); e != nil {
+		_ = os.Remove(helper)
+		return e
+	}
 	encoded, _ := json.Marshal(p)
 	if e = updateWriteExclusive(filepath.Join(s.dir, "plan.json"), encoded, 0600); e != nil {
 		os.Remove(helper)
 		return e
 	}
+	// Close verification handles before cleaning up a failed launch.
+	handedOff := false
+	defer func() {
+		if !handedOff {
+			_ = updateRemoveVerified(helper, p.OriginalSHA256)
+			_ = updateRemoveVerified(filepath.Join(s.dir, "plan.json"), updateHash(encoded))
+		}
+	}()
 	// Stop work only after the exact staged files and install plan have been
 	// checked. A rejected drain removes only the helper files we just made.
 	if beforeLaunch != nil {
@@ -242,7 +325,21 @@ func startUpdateInstaller(s *stagedUpdate, beforeLaunch func() error) error {
 			return e
 		}
 	}
-	cmd := exec.Command(helper, "--apply-update", s.dir)
+	if e = checkUpdateStage(s.dir, p.TargetDir); e != nil {
+		return e
+	}
+	helperFile, e := holdSignedUpdate(helper, p.OriginalSHA256)
+	if e != nil {
+		return e
+	}
+	defer helperFile.Close()
+	planDigest := updateHash(encoded)
+	planFile, e := holdUpdateFile(filepath.Join(s.dir, "plan.json"), planDigest, 64<<10)
+	if e != nil {
+		return e
+	}
+	defer planFile.Close()
+	cmd := exec.Command(helper, "--apply-update", s.dir, planDigest)
 	configureUpdateHelperProcess(cmd)
 	if e = cmd.Start(); e != nil {
 		os.Remove(helper)
@@ -250,9 +347,10 @@ func startUpdateInstaller(s *stagedUpdate, beforeLaunch func() error) error {
 		return e
 	}
 	// Do not stop the original until the helper has opened its process handle.
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(45 * time.Second)
 	for time.Now().Before(deadline) {
 		if _, err := os.Stat(filepath.Join(s.dir, "helper-ready")); err == nil {
+			handedOff = true
 			_ = cmd.Process.Release()
 			return nil
 		}
@@ -294,12 +392,12 @@ func runUpdateHelperIfRequested() bool {
 	if len(os.Args) < 2 || os.Args[1] != "--apply-update" {
 		return false
 	}
-	if len(os.Args) != 3 || !updateInstallSupported() {
+	if len(os.Args) != 4 || !updateInstallSupported() {
 		platform.NotifyFatal("Invalid update helper request.")
 		return true
 	}
-	if e := applyUpdatePlan(os.Args[2]); e != nil {
-		platform.NotifyFatal("Network Toolkit update failed.\n\n" + e.Error() + "\n\nYour saved settings have not been changed. Inspect the update folder in the app settings location for previous.exe and update-result.txt.")
+	if e := applyUpdatePlan(os.Args[2], os.Args[3]); e != nil {
+		platform.NotifyFatal("Network Toolkit update failed.\n\n" + e.Error() + "\n\nYour saved settings have not been changed. Inspect the NetworkToolkit-Setup updates folder in local app data for previous.exe and update-result.txt.")
 	}
 	return true
 }
@@ -365,7 +463,23 @@ func checkUpdateProgramWithin(path, version string, limit time.Duration) error {
 	return nil
 }
 
-func applyUpdatePlan(dir string) error {
+func applyUpdatePlan(dir, digest string) error {
+	// The parent passes its digest directly. The trust decision cannot come from plan.json.
+	f, err := holdUpdateFile(filepath.Join(dir, "plan.json"), digest, 64<<10)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	plan, err := updateReadPlan(dir)
+	if err != nil {
+		return err
+	}
+	if err = checkUpdateStage(dir, plan.TargetDir); err != nil {
+		return err
+	}
+	if err = verifyUpdateCandidates(dir, plan); err != nil {
+		return err
+	}
 	return applyUpdatePlanWithOperations(dir, updateInstallOperations{os.Executable, waitUpdateParent, replaceUpdateExecutable, restoreMissingUpdateTarget, 90 * time.Second, nil, nil})
 }
 
@@ -411,6 +525,16 @@ func applyUpdatePlanWithOperations(dir string, ops updateInstallOperations) (res
 	}
 	progress.Set("Verifying the application and update files...")
 	updateLog(dir, "Original application exited; verifying files.")
+	// The parent may have needed time to close. Recheck the stage and every
+	// image before starting the Windows replacement transaction.
+	if updateInstallSupported() {
+		if err := checkUpdateStage(dir, p.TargetDir); err != nil {
+			return err
+		}
+		if err := verifyUpdateCandidates(dir, p); err != nil {
+			return err
+		}
+	}
 	oldHash, e := updateFileHash(target)
 	if e != nil || oldHash != p.OriginalSHA256 {
 		return errors.New("Installed executable changed; update was not applied.")
@@ -486,7 +610,13 @@ func applyUpdatePlanWithOperations(dir string, ops updateInstallOperations) (res
 		}
 		for _, c := range p.Companions {
 			progress.Set("Checking " + c.Target + "...")
-			if err := check(filepath.Join(p.TargetDir, c.Target), p.Version); err != nil {
+			path := filepath.Join(p.TargetDir, c.Target)
+			file, err := holdUpdateProgram(path, c.CandidateSHA256)
+			if err == nil {
+				err = check(path, p.Version)
+				file.Close()
+			}
+			if err != nil {
 				startErr = fmt.Errorf("The updated separate program does not start: %w", err)
 				break
 			}
@@ -506,7 +636,7 @@ func applyUpdatePlanWithOperations(dir string, ops updateInstallOperations) (res
 	cmd := updateRestartCommand(target, p, dir)
 	configureUpdateAppProcess(cmd)
 	if startErr == nil {
-		startErr = cmd.Start()
+		startErr = launchCheckedUpdate(cmd, p.CandidateSHA256)
 	}
 	if startErr == nil {
 		done := make(chan error, 1)
@@ -576,7 +706,7 @@ func applyUpdatePlanWithOperations(dir string, ops updateInstallOperations) (res
 	}
 	restore := updateRestartCommand(target, p, "")
 	configureUpdateAppProcess(restore)
-	if e = restore.Start(); e != nil {
+	if e = launchCheckedUpdate(restore, p.OriginalSHA256); e != nil {
 		return fmt.Errorf("%v The previous executable was restored, but restart failed: %w", startErr, e)
 	}
 	updateLog(dir, "Previous executable restored; recovery process started (PID %d).", restore.Process.Pid)
@@ -670,6 +800,23 @@ func keepUpdateCompanionBackups(dir string, p updatePlan) {
 		}
 		_ = updateRemoveVerified(swap, c.OriginalSHA256)
 	}
+}
+
+func holdUpdateProgram(path, digest string) (*heldUpdateFile, error) {
+	if updateInstallSupported() {
+		return holdSignedUpdate(path, digest)
+	}
+	// Non-Windows builds only run the portable transaction tests.
+	return holdUpdateFile(path, digest, updateMaxEXE)
+}
+
+func launchCheckedUpdate(cmd *exec.Cmd, digest string) error {
+	file, err := holdUpdateProgram(cmd.Path, digest)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	return cmd.Start()
 }
 
 // Keep the launch directory as well as arguments: relative --data-dir values

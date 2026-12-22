@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/subtle"
 	"net/http"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -10,17 +11,8 @@ import (
 
 // browserLaunchGate protects the HTML documents that carry the session token
 // when the interface runs in an ordinary browser window (the Linux edition).
-// On Windows the token reaches WebView2 through an in-memory host bootstrap and
-// is never served by the loopback server. A browser cannot receive it that way,
-// so the app opens a one-time launch link instead:
-//
-//	GET /launch?ticket=<single-use, short-lived>  ->  Set-Cookie (HttpOnly,
-//	SameSite=Strict, Path=/) and a redirect to the page.
-//
-// Only a request carrying that cookie receives a page with the token. Any other
-// local process, or another user on the same PC, that reads the loopback port
-// gets a refusal page and no token. API requests still need the token in the
-// X-Session-Token header, so the cookie alone cannot call the API.
+// The launch URL is public. A one-time code reaches the operator separately
+// from the browser command line. Exchange it only in a same-origin POST.
 type browserLaunchGate struct {
 	mu      sync.Mutex
 	cookie  string
@@ -39,7 +31,7 @@ func newBrowserLaunchGate() *browserLaunchGate {
 	return &browserLaunchGate{cookie: randomHex(32), tickets: map[string]time.Time{}, now: time.Now}
 }
 
-// Ticket returns a new single-use launch path ("/launch?ticket=...").
+// Ticket returns a short-lived window pairing code. Do not log it.
 func (g *browserLaunchGate) Ticket() string {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -58,13 +50,13 @@ func (g *browserLaunchGate) Ticket() string {
 		}
 		delete(g.tickets, oldest)
 	}
-	ticket := randomHex(32)
+	ticket := randomHex(8)
 	g.tickets[ticket] = now.Add(browserLaunchLifetime)
-	return browserLaunchPath + "?ticket=" + ticket
+	return ticket
 }
 
 func (g *browserLaunchGate) consume(ticket string) bool {
-	if len(ticket) != 64 {
+	if len(ticket) != 16 {
 		return false
 	}
 	g.mu.Lock()
@@ -92,12 +84,26 @@ func (g *browserLaunchGate) HandleLaunch(w http.ResponseWriter, r *http.Request)
 	if g == nil || r.URL.Path != browserLaunchPath {
 		return false
 	}
-	if r.Method != http.MethodGet {
-		methodError(w)
+	if r.Method == http.MethodGet && r.URL.RawQuery == "" {
+		if g.Allowed(r) {
+			http.Redirect(w, r, "/", http.StatusSeeOther)
+			return true
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+		_, _ = w.Write([]byte(`<!doctype html><html lang="en"><meta charset="utf-8"><title>Open Network Toolkit</title>
+<style>body{font:17px system-ui;max-width:28rem;margin:12vh auto;padding:2rem;color:#132b40}input,button{padding:.75rem;font:inherit;border:1px solid #8597a4;border-radius:6px}button{background:#075e74;color:white}</style>
+<h1>Open Network Toolkit</h1><p>Enter the one-time code shown by Network Toolkit on this computer. The code expires in two minutes.</p>
+<form method="post" action="/launch"><label for="code">Window code</label><p><input id="code" type="text" name="code" autofocus maxlength="16" autocomplete="off" required> <button>Open</button></p></form></html>`))
 		return true
 	}
-	if !g.consume(r.URL.Query().Get("ticket")) {
-		writeBrowserLaunchRefusal(w, "This launch link has already been used or has expired.")
+	if r.Method != http.MethodPost || r.URL.RawQuery != "" || r.Header.Get("Origin") != "http://"+r.Host {
+		writeBrowserLaunchRefusal(w, "Open the window from Network Toolkit.")
+		return true
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 256)
+	if r.ParseForm() != nil || !g.consume(strings.ToLower(strings.TrimSpace(r.PostForm.Get("code")))) {
+		writeBrowserLaunchRefusal(w, "This code is invalid or expired. Go back and try again, or restart Network Toolkit for a new code.")
 		return true
 	}
 	http.SetCookie(w, &http.Cookie{Name: browserLaunchCookie, Value: g.cookie, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})

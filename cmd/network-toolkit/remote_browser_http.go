@@ -56,12 +56,13 @@ type remoteBrowserRequest struct {
 	Encoding               string `json:"encoding,omitempty"`
 	Permissions            string `json:"permissions,omitempty"`
 
+	downloadLimit              int64
 	sshNoticePreferencePresent bool
 }
 
 func (r remoteBrowserRequest) opts() map[string]any {
 	return map[string]any{
-		"port": r.Port, "username": r.Username, "password": r.Password, "keyPath": r.KeyPath, "privateKey": r.PrivateKey, "passphrase": r.Passphrase, "authMode": r.AuthMode, "fingerprint": r.Fingerprint, "sshCompatibility": r.SSHCompatibility, "security": r.Security, "operation": r.Action, "remotePath": r.Path, "newPath": r.NewPath, "localPath": r.LocalPath, "confirmDelete": r.Confirm, "overwrite": r.Overwrite, "stagedUpload": r.StagedUpload, "safeExport": r.SafeExport, "exportSize": int(r.ExportSize), "permissions": r.Permissions, "timeoutMs": 15000,
+		"port": r.Port, "username": r.Username, "password": r.Password, "keyPath": r.KeyPath, "privateKey": r.PrivateKey, "passphrase": r.Passphrase, "authMode": r.AuthMode, "fingerprint": r.Fingerprint, "sshCompatibility": r.SSHCompatibility, "security": r.Security, "operation": r.Action, "remotePath": r.Path, "newPath": r.NewPath, "localPath": r.LocalPath, "confirmDelete": r.Confirm, "overwrite": r.Overwrite, "stagedUpload": r.StagedUpload, "downloadLimit": r.downloadLimit, "safeExport": r.SafeExport, "exportSize": int(r.ExportSize), "permissions": r.Permissions, "timeoutMs": 15000,
 	}
 }
 func (r remoteBrowserRequest) request() model.Request {
@@ -392,6 +393,7 @@ func (a *application) handleRemoteBrowser(w http.ResponseWriter, request *http.R
 		}
 		defer os.RemoveAll(tmp)
 		probe.Action = "download"
+		probe.downloadLimit = 128 << 10
 		probe.LocalPath = filepath.Join(tmp, "preview.txt")
 		probe.Overwrite = false
 		_, e = a.runRemoteBrowserOperation(ctx, probe)

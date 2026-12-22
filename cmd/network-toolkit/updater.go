@@ -567,7 +567,7 @@ func (a *application) updateStagePackage(pkg updatePackage) error {
 	if e != nil {
 		return e
 	}
-	root, e := updateStorageRoot(filepath.Dir(a.dataPath), filepath.Dir(exe))
+	root, e := updatePrivateRoot(filepath.Dir(exe))
 	if e != nil {
 		return e
 	}
@@ -578,9 +578,10 @@ func (a *application) updateStagePackage(pkg updatePackage) error {
 			}
 		}
 	}
-	dir, e := os.MkdirTemp(root, ".network-toolkit-update-")
+	dir := filepath.Join(root, ".network-toolkit-update-"+randomHex(16))
+	e = fullInstallMakePrivateDir(dir)
 	if e != nil {
-		return errors.New("The settings update folder is not writable. Check the app settings location and try again.")
+		return errors.New("The private update folder is not writable. Check your local app data permissions and try again.")
 	}
 	staged := &stagedUpdate{Version: version, SHA256: updateHash(binary), Size: len(binary), dir: dir}
 	if e = updateWriteExclusive(filepath.Join(dir, "candidate.exe"), binary, 0700); e != nil {

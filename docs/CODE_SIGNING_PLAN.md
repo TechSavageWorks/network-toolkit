@@ -1,10 +1,19 @@
 # Code signing plan (Azure Artifact Signing)
 
-Status: implemented on this branch, not yet active. The Release workflow signs
-the Windows binaries with Azure Artifact Signing, gated on three repository
-secrets that are not yet set. Nothing is signed until the secrets exist and a
-signed beta is published and tested. This file records the Azure/GitHub setup
-and how the signing works.
+The Windows release is signed. The following setup notes are historical.
+The current workflow pins the actions by commit. It verifies the full
+Python, NSIS and signing client packages against reviewed SHA-256 values
+before extraction. Refresh those pins in scripts/release-tools.ps1 only
+after independently checking the NuGet signatures and comparing NSIS
+tools against the matching upstream ZIP.
+
+The build records a digest of three Windows program images and two
+Linux executables. Signing checks its input against that digest. A clean
+Windows job validates the Authenticode signatures, timestamp and signing
+profile on the programs and installer. It compares the packaged programs
+to the original build, allowing the PE signing fields to change. Publication
+requires the manifest approved by this independent job. A change of signing
+profile or trust root also needs an updater compatibility plan before use.
 
 Known configuration (not secret), already in `.github/workflows/release.yml`:
 

@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
+	"time"
 
 	"networktoolkit/internal/model"
 )
@@ -42,7 +44,44 @@ func diskFTPConnection(details *remoteBrowserRequest) (remoteBrowserRequest, edi
 	return r, endpoint, nil
 }
 
+// Large editor files have no fixed size ceiling. Use the size from a fresh
+// stat as the streaming budget. A negative budget represents an empty file.
+func reportedDownloadLimit(result model.Result) (int64, error) {
+	data, _ := result.Data.(map[string]any)
+	raw, err := json.Marshal(data["sizeBytes"])
+	var size int64
+	if err != nil || string(raw) == "null" || json.Unmarshal(raw, &size) != nil || size < 0 {
+		return 0, errors.New("the server did not provide a valid file size")
+	}
+	if size == 0 {
+		return -1, nil
+	}
+	return size, nil
+}
+
 func (m *editorViewRegistry) diskRemoteOperation(ctx context.Context, g *editorDocumentGrant, d *editorDiskDocument, details *remoteBrowserRequest, operation remoteBrowserRequest) (model.Result, error) {
+	if operation.Action == "download" {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 2*time.Hour)
+		defer cancel()
+		// Disk-backed SFTP downloads have their own stat and streaming checks.
+		// Mark them as temporary without imposing a fixed document size limit.
+		if d.ftp == nil {
+			operation.downloadLimit = 1<<63 - 1
+		} else {
+			probe := operation
+			probe.Action = "stat"
+			probe.LocalPath = ""
+			info, err := m.diskRemoteOperation(ctx, g, d, details, probe)
+			if err != nil {
+				return model.Result{}, err
+			}
+			operation.downloadLimit, err = reportedDownloadLimit(info)
+			if err != nil {
+				return model.Result{}, err
+			}
+		}
+	}
 	if d.ftp == nil {
 		if g.valid == nil || !g.valid() {
 			return model.Result{}, errEditorLease
@@ -58,5 +97,6 @@ func (m *editorViewRegistry) diskRemoteOperation(ctx context.Context, g *editorD
 	}
 	r.Action, r.Path, r.LocalPath = operation.Action, operation.Path, operation.LocalPath
 	r.Overwrite, r.StagedUpload = operation.Overwrite, false
+	r.downloadLimit = operation.downloadLimit
 	return m.app.runRemoteBrowserOperation(ctx, r)
 }

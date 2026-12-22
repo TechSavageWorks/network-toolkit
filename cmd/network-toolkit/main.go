@@ -64,7 +64,7 @@ type Job struct {
 }
 
 type application struct {
-	launchGate                   *browserLaunchGate // Linux browser window: one-time launch link; nil elsewhere
+	launchGate                   *browserLaunchGate // Linux browser window: one-time window code; nil elsewhere
 	activity                     activityOperations
 	explorerTransfers            explorerTransferManager
 	ctx                          context.Context
@@ -172,7 +172,7 @@ func main() {
 	port := flag.Int("port", 0, "Local port, 0 chooses an available port")
 	noBrowser := flag.Bool("no-browser", false, "Run the local diagnostic engine without opening its interface")
 	dataDir := flag.String("data-dir", "", "Override the configured app-data folder")
-	previewHost := flag.String("preview-host", "", "Additional development proxy host")
+	previewHost := flag.String("preview-host", "", "Static preview only, without access to app actions")
 	printVersion := flag.Bool("version", false, "Print version")
 	terminalOnly := flag.Bool("terminal", false, "Open the independent Terminal application window")
 	terminalPreset := flag.String("terminal-preset", "", "Encoded nonsecret settings for a Terminal connection form")
@@ -543,11 +543,7 @@ func main() {
 		a.finishInactiveExplorerCopies() // editor children can survive for Save Copy
 	}()
 	listenHost := "127.0.0.1"
-	// Only the Unix development binary supports the supervised preview proxy.
-	// The Windows deliverable always binds to loopback, including with flags.
-	if runtime.GOOS != "windows" && *previewHost != "" && *noBrowser {
-		listenHost = "0.0.0.0"
-	}
+	// Never expose the app server through the development preview.
 	ln, err := net.Listen("tcp4", fmt.Sprintf("%s:%d", listenHost, *port))
 	if err != nil {
 		platform.NotifyFatal("Unable to start Network Toolkit: " + err.Error())
@@ -704,6 +700,10 @@ func (a *application) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("X-Frame-Options", "DENY")
 	w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+	if a.extraHost != "" && (r.Method != "GET" || (r.URL.Path != "/" && !strings.HasPrefix(r.URL.Path, "/assets/"))) {
+		http.Error(w, "Only static files are available in preview mode.", http.StatusForbidden)
+		return
+	}
 	if r.Host != a.host && (a.extraHost == "" || r.Host != a.extraHost) {
 		jsonError(w, http.StatusForbidden, "This host is not allowed.")
 		return
@@ -726,13 +726,17 @@ func (a *application) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		html := strings.ReplaceAll(string(b), "__SESSION_TOKEN__", httpBootstrapToken(a.token))
+		bootstrap := httpBootstrapToken(a.token)
+		if a.extraHost != "" {
+			bootstrap = ""
+		}
+		html := strings.ReplaceAll(string(b), "__SESSION_TOKEN__", bootstrap)
 		html = strings.ReplaceAll(html, "__WINDOW_MODE__", a.windowMode)
 		html = strings.ReplaceAll(html, "__TERMINAL_VIEW__", "null")
 		html = strings.ReplaceAll(html, "__EDITOR_VIEW__", "null")
 		html = embeddedAssetPaths(html)
 		if a.updateFinalizing.Load() {
-			html = updateFinalizingHTML(html, httpBootstrapToken(a.token))
+			html = updateFinalizingHTML(html, bootstrap)
 		}
 		_, _ = io.WriteString(w, html)
 		return
@@ -1066,7 +1070,11 @@ func (a *application) createJob(w http.ResponseWriter, r *http.Request) {
 			safeOptions[key] = value
 		}
 	}
-	j := &Job{ID: randomHex(12), Tool: req.Tool, Target: req.Target, Options: safeOptions, Status: "running", Started: time.Now().UTC().Format(time.RFC3339Nano), Events: []model.Event{}, cancel: cancel, activityContext: ctx}
+	target := req.Target
+	if req.Tool == "http" {
+		target = diag.ReportURL(target)
+	}
+	j := &Job{ID: randomHex(12), Tool: req.Tool, Target: target, Options: safeOptions, Status: "running", Started: time.Now().UTC().Format(time.RFC3339Nano), Events: []model.Event{}, cancel: cancel, activityContext: ctx}
 	a.jobs[j.ID] = j
 	b, _ := json.Marshal(j)
 	a.mu.Unlock()

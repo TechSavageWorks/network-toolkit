@@ -165,13 +165,16 @@ func (c *wireSFTP) recv() (byte, []byte, error) {
 	}
 	return p[0], p[1:], nil
 }
+
 // The underlying SSH transport belongs to the interactive terminal when
 // conn is nil. Bound each SFTP response separately so a stalled server does
 // not hold file browsing indefinitely, without imposing a total transfer
 // time limit or changing deadlines on the shared SSH connection.
 func (c *wireSFTP) exchange(send func() error) (byte, []byte, error) {
 	if c.conn != nil || c.timeout <= 0 || c.abort == nil {
-		if err := send(); err != nil { return 0, nil, err }
+		if err := send(); err != nil {
+			return 0, nil, err
+		}
 		return c.recv()
 	}
 	var expired atomic.Bool
@@ -190,11 +193,15 @@ func (c *wireSFTP) exchange(send func() error) (byte, []byte, error) {
 		timer.Stop()
 	}()
 	if err := send(); err != nil {
-		if expired.Load() { return 0, nil, context.DeadlineExceeded }
+		if expired.Load() {
+			return 0, nil, context.DeadlineExceeded
+		}
 		return 0, nil, err
 	}
 	kind, reply, err := c.recv()
-	if expired.Load() { return 0, nil, context.DeadlineExceeded }
+	if expired.Load() {
+		return 0, nil, context.DeadlineExceeded
+	}
 	return kind, reply, err
 }
 func (c *wireSFTP) init() error {
@@ -358,6 +365,7 @@ func (c *wireSFTP) listing(dir string) ([]sftpFileInfo, error) {
 	}
 	defer c.closeHandle(h)
 	list := []sftpFileInfo{}
+	remaining, entries := listingBudget, 0
 	for {
 		kind, data, e := c.request(fxReaddir, sfBytes(h))
 		if e != nil {
@@ -370,17 +378,25 @@ func (c *wireSFTP) listing(dir string) ([]sftpFileInfo, error) {
 		if kind != fxName {
 			return nil, errors.New("invalid SFTP directory listing")
 		}
+		remaining -= len(data)
+		if remaining < 0 {
+			return nil, errListingLimit
+		}
 		n, e := sfGetU32(&data)
 		if e != nil {
 			return nil, e
 		}
-		if n > 5000 || len(list)+int(n) > 10000 {
+		entries += int(n)
+		if n == 0 || n > 5000 || entries > 10000 {
 			return nil, errors.New("directory listing exceeds 10,000 entries")
 		}
 		for i := uint32(0); i < n; i++ {
 			name, e := sfGetString(&data)
 			if e != nil {
 				return nil, e
+			}
+			if len(name) > 4096 {
+				return nil, errListingLimit
 			}
 			if _, e = sfGetString(&data); e != nil {
 				return nil, e
@@ -474,6 +490,9 @@ func (c *wireSFTP) download(ctx context.Context, remote, local string, overwrite
 	if e != nil {
 		return 0, e
 	}
+	if !attrs.sizeKnown {
+		return 0, errors.New("the server did not report the file size. Refresh the listing and retry")
+	}
 	bounded := len(safeExport) > 0 && safeExport[0] != -1
 	if bounded && (!attrs.modeKnown || attrs.mode&0170000 != 0100000 || attrs.size > 2<<30 || attrs.size != uint64(safeExport[0])) {
 		return 0, errors.New("prepared export requires a known regular file no larger than 2 GiB")
@@ -501,6 +520,22 @@ func (c *wireSFTP) download(ctx context.Context, remote, local string, overwrite
 	}
 	defer os.Remove(temp.Name())
 	defer temp.Close()
+	var dst io.Writer = temp
+	if bounded || len(safeExport) > 1 && safeExport[1] != 0 {
+		limit := int64(attrs.size)
+		if limit < 0 {
+			return 0, errors.New("the remote file is too large")
+		}
+		if len(safeExport) > 1 && safeExport[1] != 0 && (safeExport[1] < 0 && limit > 0 || safeExport[1] > 0 && limit > safeExport[1]) {
+			return 0, errors.New("file exceeds the download limit")
+		}
+		budget, err := beginTemporaryDownload(dir, temp, limit)
+		if err != nil {
+			return 0, err
+		}
+		defer budget.release()
+		dst = budget
+	}
 	var total uint64
 	for {
 		if e = ctx.Err(); e != nil {
@@ -524,17 +559,17 @@ func (c *wireSFTP) download(ctx context.Context, remote, local string, overwrite
 		if len(chunk) == 0 {
 			break
 		}
-		if bounded && (total+uint64(len(chunk)) > attrs.size || total+uint64(len(chunk)) > 2<<30) {
-			return total, errors.New("remote file changed size or exceeds the prepared-copy limit")
+		if total+uint64(len(chunk)) > attrs.size {
+			return total, errors.New("the remote file grew during download. Check its size and retry")
 		}
-		if _, er = temp.Write(chunk); er != nil {
+		if _, er = dst.Write(chunk); er != nil {
 			return total, er
 		}
 		total += uint64(len(chunk))
 		report(total, attrs.size)
 	}
-	if bounded && total != attrs.size {
-		return total, errors.New("remote file changed size during prepared copy")
+	if total != attrs.size {
+		return total, errors.New("remote file changed size during download")
 	}
 	if e = temp.Sync(); e != nil {
 		return total, e
@@ -1008,7 +1043,7 @@ func runSFTPChannel(ctx context.Context, req model.Request, emit model.Emit, cli
 				return -2
 			}
 			return int64(n)
-		}())
+		}(), downloadLimit(req.Options))
 		data["bytesTransferred"] = n
 		summary = "SFTP download completed"
 	case "upload":

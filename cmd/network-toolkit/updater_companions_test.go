@@ -235,6 +235,9 @@ func withRunningProgram(t *testing.T, data []byte) string {
 }
 
 func TestUpdateStageKeepsTheThreeProgramsTogether(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("LOCALAPPDATA", base)
+	t.Setenv("XDG_CACHE_HOME", base)
 	dir := withRunningProgram(t, updateTestProgramPE(model.Version, "Network_Toolkit.exe"))
 	a := testApplication(t)
 	next := updateTestPrograms("99.0.0")

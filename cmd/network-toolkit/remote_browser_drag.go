@@ -232,6 +232,7 @@ func (a *application) handleRemoteDragDownload(w http.ResponseWriter, r *http.Re
 		}
 		defer os.RemoveAll(dir)
 		req.Action = "download"
+		req.downloadLimit = 1 << 30
 		req.LocalPath = filepath.Join(dir, "export.bin")
 		req.Overwrite = false
 		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Minute)

@@ -1,3 +1,13 @@
+## Security fixes in review · December 21, 2026
+
+Ten Daybreak findings have local changes based on 91886bfb. The release workflow now locks dependencies, checks build inputs before signing and verifies the signed payloads on a separate Windows machine before publication. See [the signing notes](CODE_SIGNING_PLAN.md) for the trust checks. The updater uses a private local staging folder independent of the selected settings folder. Existing settings and older backup folders stay in place.
+
+Linux opens a public loopback page and asks for a one-time code shown separately on the computer. The static development preview no longer starts the backend. The first use of a saved SSH password without a pinned host key requires confirming and saving the fingerprint. HTTP results omit sensitive URL details before storage or export.
+
+Transfer listeners limit simultaneous requests before starting workers. FTP server file operations stay relative to the open root. FTP and SFTP directory listings, previews, edits and drag exports enforce limits while receiving data. Disk-backed editing can still process large files given sufficient free space.
+
+Local Windows checks include synthetic transfers, the window and preview gates, and the published 1.21.179 update archive. The full JavaScript suite passed. The release verification checks used already signed files. Run the protected signing workflow, clean Windows install and rollback tests, and an interactive Linux window check before shipping. No version or release marker changed.
+
 ## Ready for release: Text Editor holds more than 12 documents (1.21.179, PR #406)
 
 Owner report 2026-12-18: the Text Editor stopped taking new documents after a certain number were open; new tabs opened but would not take pasted text or drops. Cause: the engine allowed each editor window (caller) at most 12 owned documents (`owned >= 12` in editor_disk.go, editor_disk_promote.go, editor_views_http.go, editor_views.go). The native editor still added a 13th tab whose buffer open was refused with 409, so the tab was dead, and `FileDropInterest` refused drops at 12 tabs. Now `editorWindowDocumentLimit` (1,000) and `editorDocumentCountLimit` (2,000, all windows) in editor_views.go, `windowDocumentLimit` in internal/nativeui/editor/file_drop.go and `WINDOW_DOCUMENTS` in web/assets/file-editor.js must stay equal; a drop opens up to 100 files; `editorSessionTabLimit` follows the window limit (session index limit 16 MiB). The peer hand-over keeps 12 tabs per request (cross-version protocol). Test: `TestEditorWindowOpensManyNewDocuments` (40 drafts in one window). Not checked on a real machine with hundreds of tabs.

@@ -146,10 +146,7 @@ func startTFTPServer(ctx context.Context, s *transferHost) (*net.UDPConn, error)
 			if binary.BigEndian.Uint16(packet[:2]) != tftpRRQ && binary.BigEndian.Uint16(packet[:2]) != tftpWRQ {
 				continue
 			}
-			s.mu.Lock()
-			active := s.active
-			s.mu.Unlock()
-			if active >= 16 {
+			if !s.reserve(peer, binary.BigEndian.Uint16(packet[:2]) == tftpWRQ) {
 				_, _ = conn.WriteToUDP(tfErrPacket(0, "Server is busy"), peer)
 				continue
 			}
@@ -159,8 +156,7 @@ func startTFTPServer(ctx context.Context, s *transferHost) (*net.UDPConn, error)
 	return conn, nil
 }
 func handleTFTPRequest(ctx context.Context, s *transferHost, peer *net.UDPAddr, packet []byte, bindIP net.IP) {
-	s.activity(1)
-	defer s.activity(-1)
+	defer s.release(peer, binary.BigEndian.Uint16(packet[:2]) == tftpWRQ)
 	op, filename, opts, err := parseTFTPRequest(packet)
 	if err != nil {
 		sendInitialTFTPError(bindIP, peer, 4, err.Error())

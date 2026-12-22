@@ -7,7 +7,7 @@ import (
 )
 
 // A browser window shows the interface in the Linux edition. The page is
-// opened through a one-time launch link (browserLaunchGate), so only that
+// paired using a one-time window code (browserLaunchGate), so only that
 // window receives the token. Windows always opens the native interface
 // (internal/nativeui); Classic and its Edge/Chrome fallback are gone (owner,
 // 2026-12-08).
@@ -17,12 +17,9 @@ var appLaunchGate *browserLaunchGate
 
 func setAppLaunchGate(g *browserLaunchGate) { appLaunchGate = g }
 
-// appLaunchURL turns the app's address into a fresh one-time launch link.
+// This public URL may appear in process arguments. It conveys no authority.
 func appLaunchURL(base string) string {
-	if appLaunchGate == nil {
-		return base
-	}
-	return strings.TrimSuffix(base, "/") + appLaunchGate.Ticket()
+	return strings.TrimSuffix(base, "/") + browserLaunchPath
 }
 
 // The page polls the engine about every 2 seconds while open. After the

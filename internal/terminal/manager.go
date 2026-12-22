@@ -459,6 +459,7 @@ func (m *Manager) reconnect(ctx context.Context, id string, size *[2]int) (Sessi
 		// The resolver supplies the current authenticated vault binding, including
 		// a pin that may have been explicitly renewed since the previous session.
 		req.ExpectedHostFingerprint = resolved.ExpectedHostFingerprint
+		req.SaveHostFingerprint = resolved.SaveHostFingerprint
 		resolved.Password, resolved.PrivateKey, resolved.Passphrase = "", "", ""
 		if req.AuthMethod != "password" && req.AuthMethod != "key" || req.AuthMethod == "password" && req.Password == "" {
 			return SessionInfo{}, ErrCredentialUnavailable

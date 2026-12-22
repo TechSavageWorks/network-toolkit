@@ -118,7 +118,7 @@ func (a *application) launchReopen(launch func(string, []string, string) (syscal
 	if !filepath.IsAbs(executable) {
 		return "", errors.New("The application executable path is not absolute.")
 	}
-	root, err := updateStorageRoot(filepath.Dir(a.dataPath), filepath.Dir(executable))
+	root, err := updatePrivateRoot(filepath.Dir(executable))
 	if err != nil {
 		return "", err
 	}

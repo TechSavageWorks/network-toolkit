@@ -147,8 +147,7 @@ func (a *application) hydrateCredentialBindings(ctx context.Context, before, aft
 		// Saving a credential never contacts the server (owner request,
 		// v1.21.102: "save a credential for a device before ever even
 		// connecting"). Without a known host key the destination stays
-		// unpinned: the first connection verifies the host key through known
-		// hosts and the trust prompt before the saved secret is sent.
+		// unpinned. The first connection requires explicit fingerprint approval.
 		var err error
 		out[i], err = normalizeCredentialBinding(b)
 		if err != nil {
@@ -176,7 +175,7 @@ func (a *application) approveCredentialBindings(ctx context.Context, name string
 		if hasCredentialBinding(before, candidate) {
 			continue
 		}
-		if !a.credentialDestinationNeedsApproval(candidate.Protocol) {
+		if !(candidate.Protocol == "ssh" && candidate.Fingerprint != "") && !a.credentialDestinationNeedsApproval(candidate.Protocol) {
 			// The user turned this approval off in Password manager (itself
 			// behind a native confirmation).
 			continue
@@ -227,8 +226,7 @@ func (a *application) resolveCredential(ctx context.Context, id string, binding 
 	for _, approved := range item.Bindings {
 		if sameCredentialTarget(approved, wanted) {
 			// An SSH destination without a pin was saved before its server was
-			// reached; the connection verifies the host key through known hosts
-			// and its trust prompt before any secret is sent.
+			// reached. Terminal requires a separate verified vault pin before sign-in.
 			item.Bindings = []credentialBinding{approved}
 			return item, nil
 		}
@@ -268,6 +266,12 @@ func (a *application) resolveTerminalCredential(ctx context.Context, request ter
 		return request, err
 	}
 	request.ExpectedHostFingerprint = item.Bindings[0].Fingerprint
+	if request.ExpectedHostFingerprint == "" {
+		id, binding, updated := item.ID, item.Bindings[0], item.UpdatedAt
+		request.SaveHostFingerprint = func(fp string) error {
+			return a.credentials.pinVerifiedSSH(id, binding, updated, fp)
+		}
+	}
 	switch item.Kind {
 	case "password":
 		request.AuthMethod, request.Password = "password", item.Secret
@@ -304,8 +308,26 @@ func (a *application) resolveRemoteCredential(ctx context.Context, r remoteBrows
 			}
 			r.Fingerprint = request.ExpectedHostFingerprint
 		}
-		// Without a pin (saved before the server was reached) the browser's own
-		// fingerprint, which the user verified before connecting, is used.
+		// An unpinned browser credential also needs independent native approval.
+		if request.ExpectedHostFingerprint == "" {
+			if r.Fingerprint == "" || a.confirmCredentialDestination == nil {
+				return r, errors.New("verify the server fingerprint before signing in")
+			}
+			item, ok := a.credentials.get(r.CredentialID)
+			if !ok {
+				return r, errors.New("saved credential is unavailable")
+			}
+			approved, err := a.confirmCredentialDestination(ctx, desktop.CredentialDestinationConfirmation{Action: "allow", CredentialName: item.Name, Protocol: "ssh", Host: r.Host, Port: r.Port, Username: r.Username, Fingerprint: r.Fingerprint})
+			if err != nil {
+				return r, err
+			}
+			if !approved || ctx.Err() != nil {
+				return r, errors.New("server fingerprint was not confirmed")
+			}
+			if err = request.SaveHostFingerprint(r.Fingerprint); err != nil {
+				return r, err
+			}
+		}
 		r.AuthMode, r.Password, r.PrivateKey, r.Passphrase = request.AuthMethod, request.Password, request.PrivateKey, request.Passphrase
 		return r, nil
 	}

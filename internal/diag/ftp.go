@@ -48,7 +48,8 @@ func (f *ftpClient) reply() (int, string, error) {
 	if f.conn != nil {
 		_ = f.conn.SetDeadline(time.Now().Add(f.timeout))
 	}
-	line, e := f.rd.ReadString('\n')
+	raw, e := f.rd.ReadSlice('\n')
+	line := string(raw)
 	if e != nil {
 		return 0, "", e
 	}
@@ -63,7 +64,8 @@ func (f *ftpClient) reply() (int, string, error) {
 	if len(line) > 3 && line[3] == '-' {
 		lines := []string{line}
 		for i := 0; i < 100; i++ {
-			next, x := f.rd.ReadString('\n')
+			part, x := f.rd.ReadSlice('\n')
+			next := string(part)
 			if x != nil {
 				return 0, "", x
 			}
@@ -308,7 +310,10 @@ func (f *ftpClient) dataCommand(cmd string, writer io.Writer, reader io.Reader) 
 		if strings.HasPrefix(cmd, "RETR ") {
 			n, e = io.Copy(writer, stream)
 		} else {
-			n, e = io.Copy(writer, io.LimitReader(data, 64<<30))
+			n, e = io.Copy(writer, io.LimitReader(stream, listingBudget+1))
+			if n > listingBudget {
+				e = errListingLimit
+			}
 		}
 	} else if reader != nil {
 		n, e = io.Copy(stream, reader)
@@ -345,14 +350,53 @@ func (s ftpDataStream) Write(p []byte) (int, error) {
 	}
 	return s.Conn.Write(p)
 }
+
+const listingBudget = 8 << 20
+
+var errListingLimit = errors.New("directory listing exceeds the size limit")
+
+// Reject an oversized entry before handing it to a parser that splits fields.
+type listingSink struct {
+	strings.Builder
+	lines, size int
+}
+
+func (b *listingSink) Write(chunk []byte) (int, error) {
+	if b.Len()+len(chunk) > listingBudget {
+		return 0, errListingLimit
+	}
+	for _, v := range chunk {
+		if v == '\n' {
+			b.size = 0
+			b.lines++
+			if b.lines > 10000 {
+				return 0, errListingLimit
+			}
+		} else {
+			b.size++
+			if b.size > 16384 || b.lines >= 10000 {
+				return 0, errListingLimit
+			}
+		}
+	}
+	return b.Builder.Write(chunk)
+}
+
+func downloadLimit(options map[string]any) int64 {
+	limit, _ := options["downloadLimit"].(int64)
+	return limit
+}
 func (f *ftpClient) listing(dir string) ([]ftpFileInfo, error) {
 	if dir == "" {
 		dir = "."
 	}
-	var b strings.Builder
+	var b listingSink
 	_, e := f.dataCommand("MLSD "+dir, &b, nil)
+	if errors.Is(e, errListingLimit) {
+		return nil, e
+	}
 	if e != nil {
-		b.Reset()
+		b = listingSink{}
 		_, e = f.dataCommand("LIST "+dir, &b, nil)
 		if e != nil {
 			return nil, e
@@ -482,7 +526,11 @@ func ftpTest(ctx context.Context, req model.Request, emit model.Emit) (model.Res
 		m, e = f.must(213, "SIZE %s", remote)
 		if e == nil {
 			raw := strings.TrimSpace(strings.TrimPrefix(m, "213"))
-			data["sizeBytes"], _ = strconv.ParseInt(raw, 10, 64)
+			size, parseErr := strconv.ParseInt(raw, 10, 64)
+			if parseErr != nil || size < 0 {
+				return model.Result{}, errors.New("server returned an invalid file size")
+			}
+			data["sizeBytes"] = size
 			summary = "FTP file details"
 			if _, mt, x := f.command("MDTM %s", remote); x == nil {
 				data["modified"] = strings.TrimSpace(strings.TrimPrefix(mt, "213"))
@@ -518,7 +566,17 @@ func ftpTest(ctx context.Context, req model.Request, emit model.Emit) (model.Res
 		}
 		defer os.Remove(file.Name())
 		var n int64
-		n, e = f.dataCommand("RETR "+remote, file, nil)
+		var dest io.Writer = file
+		if limit := downloadLimit(opt); limit != 0 {
+			budget, err := beginTemporaryDownload(filepath.Dir(local), file, limit)
+			if err != nil {
+				file.Close()
+				return model.Result{}, err
+			}
+			defer budget.release()
+			dest = budget
+		}
+		n, e = f.dataCommand("RETR "+remote, dest, nil)
 		if closeErr := file.Close(); e == nil {
 			e = closeErr
 		}
