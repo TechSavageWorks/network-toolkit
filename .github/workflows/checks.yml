@@ -685,6 +685,13 @@ jobs:
           if ! PLAYWRIGHT_MODULE="$RUNNER_TEMP/ntk-result-export/node_modules/playwright" node -e 'require(process.env.PLAYWRIGHT_MODULE).chromium.launch({headless:true}).then(browser=>browser.close()).catch(error=>{console.error(error.message);process.exitCode=1})'; then
             node "$RUNNER_TEMP/ntk-result-export/node_modules/playwright/cli.js" install --with-deps chromium --only-shell
           fi
+      - name: Check Linux window pairing and editor split limits before merge
+        if: github.event_name == 'pull_request'
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ntk-result-export/node_modules/playwright
+        run: |
+          TOOLKIT_TEST_OUTPUT="$RUNNER_TEMP/ntk-result-export-results/pairing" node scripts/linux-window.browser.cjs
+          TOOLKIT_TEST_OUTPUT="$RUNNER_TEMP/ntk-result-export-results/editor" node scripts/editor-views112.browser.cjs
       - name: Verify offline interactive HTML result reports
         env:
           NTK_RESULT_EXPORT_BROWSER: '1'
@@ -1141,7 +1148,7 @@ jobs:
         run: |
           CGO_ENABLED=0 go build -mod=vendor -o "$NTK_APP_EXECUTABLE" ./cmd/network-toolkit
           node scripts/value-copy-live.cjs
-      - name: Check the Linux edition window, private launch link, menu entry and Quit
+      - name: Check the Linux edition window, private window code, menu entry and Quit
         if: success() || failure()
         env:
           GOTOOLCHAIN: local

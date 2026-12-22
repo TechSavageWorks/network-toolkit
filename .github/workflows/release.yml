@@ -38,7 +38,6 @@ env:
   SIGN_ENDPOINT: https://eus.codesigning.azure.net
   SIGN_ACCOUNT: networktoolkit-signing
   SIGN_PROFILE: jpaull-codesign
-  SIGN_TOOL_VERSION: '0.9.1-beta.25278.1'
 
 jobs:
   hosted-overflow:
@@ -52,6 +51,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     outputs:
+      inputs: ${{ steps.provenance.outputs.inputs }}
       publish: ${{ steps.release.outputs.publish }}
       tag: ${{ steps.release.outputs.tag }}
       version: ${{ steps.release.outputs.version }}
@@ -64,11 +64,11 @@ jobs:
     env:
       GOTOOLCHAIN: local
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.13'
       - name: Test release publication guards
@@ -91,12 +91,12 @@ jobs:
           else
             python3 scripts/github_release.py prepare --tag "$RELEASE_TAG" --default-branch "$DEFAULT_BRANCH"
           fi
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         if: steps.release.outputs.publish == 'true'
         with:
           go-version-file: go.mod
           cache: false
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         if: steps.release.outputs.publish == 'true'
         with:
           node-version: '24'
@@ -113,9 +113,13 @@ jobs:
       - name: Build Windows x64 GUI application and Linux x86_64/aarch64 programs
         if: steps.release.outputs.publish == 'true'
         run: sh ./build.sh
+      - name: Record the five inputs independently of signing
+        id: provenance
+        if: steps.release.outputs.publish == 'true'
+        run: python3 scripts/release_provenance.py record build
       - name: Upload the built, unsigned programs for signing and packaging
         if: steps.release.outputs.publish == 'true'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-binaries
           path: |
@@ -133,11 +137,8 @@ jobs:
   # windows, server2025 (owner request, 2026-12-05: "Route releases there
   # too"), for push and workflow_dispatch runs of this repository only. That
   # runner keeps state between runs, so this job installs nothing system-wide
-  # there: NSIS, the .NET SDK and the Azure CLI come from the server, Python
-  # from setup-python's tool cache, the signing client goes into the job's
-  # temporary folder, and the Azure sign-in lives in that folder too, which
-  # the runner empties after every job. windows-setup
-  # stays on GitHub's runner, because it installs and uninstalls Setup and
+  # there. The .NET SDK and Azure CLI are preinstalled. All other tools
+  # are digest-checked and unpacked under RUNNER_TEMP. windows-setup
   # needs a clean machine.
   sign-package:
     needs: [build, hosted-overflow]
@@ -163,66 +164,23 @@ jobs:
       # files byte for byte and the icon manifest pins exact bytes.
       - name: Check out with LF line endings
         run: git config --global core.autocrlf false
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ needs.build.outputs.commit }}
           fetch-depth: 0
           persist-credentials: false
-      # setup-python installs Python with Windows' installer, which needs an
-      # administrator, so on the self-hosted server (low-privilege service) it
-      # fails as soon as a new 3.13 patch is out and its tool cache is empty.
-      # There the job unpacks Python's NuGet package into RUNNER_TEMP instead:
-      # plain files, nothing installed, gone when the runner empties the folder.
-      - uses: actions/setup-python@v7
-        if: runner.environment == 'github-hosted'
-        with:
-          python-version: '3.13'
-      - name: Unpack Python into the job's temporary folder
-        if: runner.environment != 'github-hosted'
+      - name: Verify the locked tools before extracting them
         shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $versions = (Invoke-RestMethod 'https://api.nuget.org/v3-flatcontainer/python/index.json').versions |
-            Where-Object { $_ -match '^3\.13\.\d+$' } |
-            Sort-Object { [version]$_ }
-          $version = $versions[-1]
-          if (-not $version) { throw 'No Python 3.13 package found on nuget.org' }
-          $package = Join-Path $env:RUNNER_TEMP "python.$version.zip"
-          Invoke-WebRequest "https://api.nuget.org/v3-flatcontainer/python/$version/python.$version.nupkg" -OutFile $package
-          $root = Join-Path $env:RUNNER_TEMP "python-$version"
-          Expand-Archive -LiteralPath $package -DestinationPath $root -Force
-          $tools = Join-Path $root 'tools'
-          & (Join-Path $tools 'python.exe') --version
-          if ($LASTEXITCODE -ne 0) { throw "Python $version from nuget.org does not start" }
-          $tools | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-      - name: Install the Windows setup compiler
-        shell: pwsh
-        run: |
-          $nsis = "${env:ProgramFiles(x86)}\NSIS"
-          if ($env:RUNNER_ENVIRONMENT -eq 'self-hosted') {
-            # Never install onto the owner's server: NSIS is installed there.
-            if (-not (Test-Path -LiteralPath "$nsis\makensis.exe")) { throw "NSIS is not installed at $nsis on this self-hosted runner." }
-          } else {
-            choco install nsis --no-progress --yes
-            if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          }
-          # Chocolatey does not put makensis on PATH.
-          $nsis | Out-File -FilePath $env:GITHUB_PATH -Append
-          & "$nsis\makensis.exe" /VERSION
-      # Installed into the job's temporary folder rather than globally, so a
-      # self-hosted runner keeps no copy between runs and a second run never
-      # finds it already installed.
-      - name: Install the Azure Artifact Signing client
-        shell: pwsh
-        run: |
-          $tools = Join-Path $env:RUNNER_TEMP 'sign-tool'
-          dotnet tool install --tool-path $tools sign --version "$env:SIGN_TOOL_VERSION"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $tools | Out-File -FilePath $env:GITHUB_PATH -Append
-      - uses: actions/download-artifact@v8
+        run: ./scripts/release-tools.ps1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: release-binaries
           path: build
+      - name: Check the handoff from the build job
+        shell: pwsh
+        env:
+          BUILD_DIGEST: ${{ needs.build.outputs.inputs }}
+        run: '& $env:NTK_PYTHON scripts/release_provenance.py before-sign build'
       # The Azure CLI keeps its sign-in in AZURE_CONFIG_DIR: the job's
       # temporary folder, emptied after the job, never the runner account's
       # profile.
@@ -233,7 +191,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path $dir | Out-Null
           "AZURE_CONFIG_DIR=$dir" | Out-File -FilePath $env:GITHUB_ENV -Append
       - name: Sign in to Azure with OIDC (no stored password)
-        uses: azure/login@v2
+        uses: azure/login@514eba5804f0f7e4d1ff10eb33856fe14bc5f3f2 # v2
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
@@ -248,15 +206,16 @@ jobs:
           DOTNET_ROLL_FORWARD: Major
         shell: pwsh
         run: |
-          $sign = "sign code trusted-signing --trusted-signing-endpoint $env:SIGN_ENDPOINT --trusted-signing-account $env:SIGN_ACCOUNT --trusted-signing-certificate-profile $env:SIGN_PROFILE"
-          python scripts/github_release.py package --tag "$env:RELEASE_TAG" `
+          $sign = 'dotnet "' + ($env:NTK_SIGN -replace '\\','/') + '" ' + "code trusted-signing --trusted-signing-endpoint $env:SIGN_ENDPOINT --trusted-signing-account $env:SIGN_ACCOUNT --trusted-signing-certificate-profile $env:SIGN_PROFILE"
+          & $env:NTK_PYTHON scripts/github_release.py package --tag "$env:RELEASE_TAG" `
             --exe "build/Network_Toolkit.exe" --editor-exe "build/Network_Toolkit_TextEditor.exe" --terminal-exe "build/Network_Toolkit_Terminal.exe" `
             --linux-x86-64 "build/linux-amd64/network-toolkit" --linux-aarch64 "build/linux-arm64/network-toolkit" `
             --sign "$sign"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           if (Test-Path "dist/Network_Toolkit_${env:RELEASE_VERSION}_Windows_x64_Setup.exe") {
             "windows_setup=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           }
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-assets
           path: dist/*
@@ -265,41 +224,57 @@ jobs:
 
   windows-setup:
     needs: [build, sign-package]
-    if: needs.build.outputs.publish == 'true' && needs.sign-package.outputs.windows_setup == 'true'
+    if: needs.build.outputs.publish == 'true'
+    outputs:
+      verified: ${{ steps.verified.outputs.verified }}
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - name: Preserve the same file bytes used in the release packages
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ needs.build.outputs.commit }}
           persist-credentials: false
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: release-assets
           path: ${{ runner.temp }}/ntk-setup-release
+      - name: Verify all four signatures and compare payloads with the build
+        id: verified
+        env:
+          PYTHONUTF8: '1'
+          BUILD_DIGEST: ${{ needs.build.outputs.inputs }}
+          RELEASE_TAG: ${{ needs.build.outputs.tag }}
+        run: python scripts/release_provenance.py signed "${{ runner.temp }}/ntk-setup-release"
       - name: Test the exact signed Windows installer that will be published
         run: ./scripts/installer/verify-windows.ps1 -ArtifactDirectory "${{ runner.temp }}/ntk-setup-release"
 
   publish:
     needs: [build, sign-package, windows-setup]
-    if: ${{ !cancelled() && needs.build.result == 'success' && needs.sign-package.result == 'success' && needs.build.outputs.publish == 'true' && (needs.windows-setup.result == 'success' || (needs.sign-package.outputs.windows_setup != 'true' && needs.windows-setup.result == 'skipped')) }}
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.sign-package.result == 'success' && needs.build.outputs.publish == 'true' && needs.windows-setup.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ needs.build.outputs.commit }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.13'
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: release-assets
           path: dist
+      - name: Only publish the manifest approved by the independent Windows job
+        env:
+          VERIFIED_MANIFEST: ${{ needs.windows-setup.outputs.verified }}
+          RELEASE_TAG: ${{ needs.build.outputs.tag }}
+        run: python3 scripts/release_provenance.py publish dist
       - name: Back up and verify the explicitly selected original release
         if: needs.build.outputs.revision == 'true'
         env:
@@ -311,7 +286,7 @@ jobs:
           EXPECTED_NEW_COMMIT: ${{ needs.build.outputs.new_commit }}
           EXPECTED_REQUEST_COMMIT: ${{ needs.build.outputs.request_commit }}
         run: python3 scripts/revise_release.py backup --tag "$RELEASE_TAG" --repo "$RELEASE_REPOSITORY" --expected-old-commit "$EXPECTED_OLD_COMMIT" --expected-old-manifest "$EXPECTED_OLD_MANIFEST" --expected-new-commit "$EXPECTED_NEW_COMMIT"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: needs.build.outputs.revision == 'true'
         with:
           name: original-release-before-revision

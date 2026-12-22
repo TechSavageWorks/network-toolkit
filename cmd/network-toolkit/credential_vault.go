@@ -170,6 +170,39 @@ func (v *credentialVault) put(record credentialRecord) (credentialMetadata, erro
 	return saved, nil
 }
 
+// pinVerifiedSSH commits only the destination approved in this handshake.
+// Never replace an existing pin or a record edited during the prompt.
+func (v *credentialVault) pinVerifiedSSH(id string, binding credentialBinding, updated, fp string) error {
+	if binding.Protocol != "ssh" || binding.Fingerprint != "" || fp == "" {
+		return errors.New("invalid first-use SSH approval")
+	}
+	verified := binding
+	verified.Fingerprint = fp
+	normalized, err := normalizeCredentialBinding(verified)
+	if err != nil {
+		return err
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.changeLocked(func() (func(), error) {
+		old, ok := v.entries[id]
+		if ok && old.UpdatedAt == updated {
+			for i, b := range old.Bindings {
+				if b != binding {
+					continue
+				}
+				next := old
+				next.Bindings = append([]credentialBinding(nil), old.Bindings...)
+				next.Bindings[i] = normalized
+				next.UpdatedAt = time.Now().UTC().Format(time.RFC3339Nano)
+				v.entries[id] = next
+				return func() { v.entries[id] = old }, nil
+			}
+		}
+		return nil, errors.New("the credential changed during confirmation. Reconnect and verify the server again")
+	})
+}
+
 func (v *credentialVault) delete(id string) error {
 	v.mu.Lock()
 	defer v.mu.Unlock()

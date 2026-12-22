@@ -43,6 +43,8 @@ type transferHost struct {
 	authUser, authPassword             string
 	security                           string
 	active                             int
+	peers                              map[string]int
+	uploads                            int
 	total                              uint64
 	history                            []transferLog
 	mu                                 sync.Mutex
@@ -156,7 +158,42 @@ func (s *transferHost) log(peer, op, file string, n uint64, err error) {
 		s.history = s.history[:150]
 	}
 }
-func (s *transferHost) activity(delta int) { s.mu.Lock(); s.active += delta; s.mu.Unlock() }
+
+// Reserve before starting a worker, including authentication and TFTP setup.
+// Limit a single source to half the server, and limit concurrent TFTP writes.
+func (s *transferHost) reserve(addr net.Addr, upload bool) bool {
+	host, _, err := net.SplitHostPort(addr.String())
+	if err != nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.active >= 16 || s.peers[host] >= 8 || upload && s.uploads >= 4 {
+		return false
+	}
+	if s.peers == nil {
+		s.peers = map[string]int{}
+	}
+	s.peers[host]++
+	if upload {
+		s.uploads++
+	}
+	s.active++
+	return true
+}
+func (s *transferHost) release(addr net.Addr, upload bool) {
+	host, _, _ := net.SplitHostPort(addr.String())
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.active--
+	s.peers[host]--
+	if s.peers[host] == 0 {
+		delete(s.peers, host)
+	}
+	if upload {
+		s.uploads--
+	}
+}
 
 // A retained manager entry is not proof that its socket is still listening.
 // Listener loops signal exit without taking the manager lock. The watcher below

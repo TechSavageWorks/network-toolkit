@@ -13,6 +13,16 @@ import (
 	"time"
 )
 
+// The settings directory may be on a share or writable by other accounts.
+// Keep runnable files and control state in the same owner-only base as Setup.
+func updatePrivateRoot(exeDir string) (string, error) {
+	base, err := fullInstallDefaultRoot()
+	if err != nil {
+		return "", err
+	}
+	return updateStorageRoot(base, exeDir)
+}
+
 // Each installation has its own rollback slot, even when several portable
 // copies use one settings directory. Never claim an existing unrelated folder.
 func updateStorageRoot(settingsDir, exeDir string) (string, error) {
@@ -36,10 +46,10 @@ func updateStorageRoot(settingsDir, exeDir string) (string, error) {
 	}
 	root := filepath.Join(settingsDir, "updates", updateHash([]byte(key)))
 	for _, dir := range []string{filepath.Dir(root), root} {
-		if err = os.Mkdir(dir, 0700); err != nil && !os.IsExist(err) {
+		if err = fullInstallMakePrivateDir(dir); err != nil && !errors.Is(err, os.ErrExist) {
 			return "", err
 		}
-		if err = updateNamingCheckDirectory(dir); err != nil {
+		if err = fullInstallCheckPrivateDir(dir); err != nil {
 			return "", err
 		}
 	}
@@ -308,7 +318,7 @@ func (a *application) updateRetentionAfterHealthyStartup() error {
 	if err != nil {
 		return err
 	}
-	root, err := updateStorageRoot(filepath.Dir(a.dataPath), filepath.Dir(exe))
+	root, err := updatePrivateRoot(filepath.Dir(exe))
 	if err != nil {
 		return err
 	}

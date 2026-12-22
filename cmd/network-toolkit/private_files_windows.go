@@ -313,3 +313,48 @@ func fullInstallStartSetup(ctx context.Context, path string) error {
 	}
 	return syscall.CloseHandle(process)
 }
+
+// Pin every directory between the drive and the image while walking the
+// path. A lock on the image alone does not prevent a parent from moving.
+func holdUpdateParents(file string) (func(), error) {
+	dir, err := filepath.Abs(filepath.Dir(file))
+	if err != nil {
+		return nil, err
+	}
+	volume := filepath.VolumeName(dir)
+	if len(volume) != 2 || volume[1] != ':' || strings.Contains(dir[2:], ":") {
+		return nil, errors.New("Update files require a local drive.")
+	}
+	current := volume + string(os.PathSeparator)
+	var handles []syscall.Handle
+	release := func() {
+		for i := len(handles) - 1; i >= 0; i-- {
+			syscall.CloseHandle(handles[i])
+		}
+	}
+	for _, part := range strings.Split(strings.TrimPrefix(dir, current), string(os.PathSeparator)) {
+		if part == "" {
+			continue
+		}
+		current = filepath.Join(current, part)
+		name, err := syscall.UTF16PtrFromString(current)
+		if err != nil {
+			release()
+			return nil, err
+		}
+		const readAttributes = 0x80
+		const openReparsePoint = 0x00200000
+		h, err := syscall.CreateFile(name, readAttributes, syscall.FILE_SHARE_READ|syscall.FILE_SHARE_WRITE, nil, syscall.OPEN_EXISTING, syscall.FILE_FLAG_BACKUP_SEMANTICS|openReparsePoint, 0)
+		if err != nil {
+			release()
+			return nil, err
+		}
+		handles = append(handles, h)
+		var info syscall.ByHandleFileInformation
+		if err = syscall.GetFileInformationByHandle(h, &info); err != nil || info.FileAttributes&(syscall.FILE_ATTRIBUTE_DIRECTORY|syscall.FILE_ATTRIBUTE_REPARSE_POINT) != syscall.FILE_ATTRIBUTE_DIRECTORY {
+			release()
+			return nil, errors.New("Update folders must be plain directories without links.")
+		}
+	}
+	return release, nil
+}

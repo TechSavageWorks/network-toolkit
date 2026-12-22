@@ -354,6 +354,7 @@ func (a *application) handleRemoteTextEditorWithOperation(w http.ResponseWriter,
 			}
 		}
 		probe.Action = "download"
+		probe.downloadLimit = textEditorLimit
 		probe.LocalPath = tempPath
 		probe.Overwrite = false
 		if _, e = run(ctx, probe); e != nil {
@@ -541,6 +542,11 @@ func (a *application) handleRemoteCopy(w http.ResponseWriter, r *http.Request, r
 	}
 	download := req
 	download.Action = "download"
+	download.downloadLimit, e = reportedDownloadLimit(res)
+	if e != nil {
+		jsonError(w, 400, e.Error())
+		return
+	}
 	download.LocalPath = stage
 	download.Overwrite = false
 	if _, e = a.runRemoteBrowserOperation(ctx, download); e != nil {

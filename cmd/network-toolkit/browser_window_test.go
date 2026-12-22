@@ -8,13 +8,13 @@ import (
 	"time"
 )
 
-func TestAppLaunchURLUsesOneTimeTickets(t *testing.T) {
+func TestAppLaunchURLDoesNotCarryCredentials(t *testing.T) {
 	old := appLaunchGate
 	t.Cleanup(func() { appLaunchGate = old })
 	appLaunchGate = newBrowserLaunchGate()
 	a, b := appLaunchURL("http://127.0.0.1:4000/"), appLaunchURL("http://127.0.0.1:4000/")
-	if !strings.HasPrefix(a, "http://127.0.0.1:4000/launch?ticket=") || a == b {
-		t.Fatalf("launch links are not fresh one-time tickets: %q %q", a, b)
+	if a != "http://127.0.0.1:4000/launch" || a != b || len(appLaunchGate.tickets) != 0 {
+		t.Fatalf("public launch address contains authorization data: %q %q", a, b)
 	}
 }
 
@@ -32,9 +32,9 @@ func TestWindowCloseIsToldApartFromAHandedOffWindow(t *testing.T) {
 }
 
 func TestAppBrowserPolicyKeepsClipboardDialogsAndSecurity(t *testing.T) {
-	args := appBrowserArgs("http://127.0.0.1:4000/launch?ticket=x", "/private/app profile")
+	args := appBrowserArgs("http://127.0.0.1:4000/launch", "/private/app profile")
 	for _, want := range []string{
-		"--app=http://127.0.0.1:4000/launch?ticket=x", "--user-data-dir=/private/app profile",
+		"--app=http://127.0.0.1:4000/launch", "--user-data-dir=/private/app profile",
 		"--no-first-run", "--no-default-browser-check", "--disable-sync",
 		"--disable-extensions", "--disable-component-extensions-with-background-pages",
 		"--disable-default-apps", "--disable-background-mode", "--disable-notifications",

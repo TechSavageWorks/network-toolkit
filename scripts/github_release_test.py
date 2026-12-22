@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import shlex
 import tempfile
 import unittest
 from unittest import mock
@@ -283,7 +284,7 @@ class ReleaseSigning(unittest.TestCase):
     def stub_signer(self):
         # Append a marker, as Authenticode appends an attribute-certificate
         # overlay; the headers and version resource the checks read are untouched.
-        command = f'{sys.executable} -c ' + repr(
+        command = f'{shlex.quote(sys.executable)} -c ' + shlex.quote(
             'import sys; p=sys.argv[1]; open(p,"ab").write(b"SIGNED:"+p.replace("\\\\","/").rsplit("/",1)[-1].encode())')
         return release.signer_from_command(command)
 
@@ -295,7 +296,7 @@ class ReleaseSigning(unittest.TestCase):
         self.assertEqual(path.read_bytes(), b'bodySIGNED:thing.bin')
 
     def test_signer_failure_stops_the_release(self):
-        failing = release.signer_from_command(f'{sys.executable} -c ' + repr('import sys; sys.exit(3)'))
+        failing = release.signer_from_command(f'{shlex.quote(sys.executable)} -c ' + shlex.quote('import sys; sys.exit(3)'))
         path = self.root / 'thing.bin'
         path.write_bytes(b'body')
         with self.assertRaises(subprocess.CalledProcessError):

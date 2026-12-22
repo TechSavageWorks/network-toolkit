@@ -78,7 +78,38 @@ let watchdog;
   await page.locator('[data-editor-files-close]').click();await waitIdle();const savedLayout=await page.evaluate(()=>NetworkToolkitFileEditor.windowAdapter.checkpoint().layout);await page.locator('[data-ed=split]').click();await page.evaluate(layout=>NetworkToolkitFileEditor.windowAdapter.restoreLayout(layout),savedLayout);assert.equal(await pane('right').locator('[data-ed-open]').count(),2);check(mode+' layout checkpoint restores independent tab groups');
   await page.locator('[data-ed=split]').click();await page.locator('[data-ed=compare]').click();await page.waitForFunction(()=>!!NetworkToolkitFileEditor.comparison?.result);assert.equal(await pane('right').locator('[data-ed-open]').count(),1);const replacement=await pane('left').locator('[data-ed-open]').first().getAttribute('data-ed-open');await page.selectOption('[data-compare-select=right]',replacement);await page.waitForFunction(id=>NetworkToolkitFileEditor.comparison.selection.right===id,replacement);assert.equal(await pane('right').locator('[data-ed-open]').count(),1);await page.locator('[data-ed="compare"][aria-pressed="true"]').click();check(mode+' replacing a comparison document returns the prior comparison-only tab to the left');
   await page.locator('[data-ed=split]').click();await waitIdle();await page.evaluate(()=>{for(const g of NetworkToolkitFileEditor.viewGroups.groups.filter(g=>g.side==='right'))NetworkToolkitFileEditor.moveDocumentToView(g.uid,'left');});await page.locator('[data-compare-text=right]').fill('First text in an empty view');await page.waitForFunction(()=>NetworkToolkitFileEditor.active.content==='First text in an empty view');assert.equal(await pane('right').locator('[data-ed-open]').count(),1);assert.equal(await page.locator('[data-compare-text=right]').inputValue(),'First text in an empty view');check(mode+' typing into an empty split creates one real unsaved tab in that view');
-  await page.evaluate(async()=>{const editor=NetworkToolkitFileEditor;while(editor.documents.size<12)await editor.newDocument();for(const g of editor.viewGroups.groups.filter(g=>g.side==='right'))editor.moveDocumentToView(g.uid,'left');});await page.waitForFunction(()=>document.querySelector('[data-compare-text=right]').disabled);assert.equal(await pane('right').locator('[data-ed-open]').count(),0);assert.equal(await page.evaluate(()=>NetworkToolkitFileEditor.documents.size),12);check(mode+' empty view respects the tab limit without editing another document');
+  // The editor now accepts up to 1,000 documents. Exercise the old boundary
+  // through the real input and populate the remaining slots in one batch.
+  await page.evaluate(async()=>{
+   const editor=NetworkToolkitFileEditor;
+   while(editor.documents.size<12)await editor.newDocument();
+   for(const g of editor.viewGroups.groups.filter(g=>g.side==='right'))editor.moveDocumentToView(g.uid,'left');
+  });
+  const emptyRight=page.locator('[data-compare-text=right]');
+  assert(await emptyRight.isEnabled(),'a thirteenth tab is allowed');
+  await emptyRight.fill('Tab thirteen');
+  await page.waitForFunction(()=>NetworkToolkitFileEditor.documents.size===13&&NetworkToolkitFileEditor.active.content==='Tab thirteen');
+  await waitIdle();
+  await page.evaluate(()=>{
+   const editor=NetworkToolkitFileEditor,docs=editor.documents,source=editor.active;
+   const right=editor.viewGroups.groups.find(g=>g.side==='right');
+   if(!right)throw Error('Missing right tab');
+   // Reserve the remaining slots as staged documents. They count toward
+   // split capacity but do not claim ownership or generate activity for
+   // fictitious files. The 13 ordinary tabs still report their metadata.
+   const activeCount=editor.windowAdapter.activityDocuments().length;
+   if(activeCount!==13)throw Error('Expected 13 ordinary tabs');
+   for(let i=docs.size;i<1000;i++){
+    const id='fixture-limit-'+i;
+    docs.set(id,{...source,id,uid:crypto.randomUUID(),name:id,path:id,content:'',dirty:false,staged:true});
+   }
+   if(editor.windowAdapter.activityDocuments().length!==activeCount)throw Error('Staged slots entered normal editor activity');
+   if(!editor.moveDocumentToView(right.uid,'left'))throw Error('Could not empty the right split');
+  });
+  await page.waitForFunction(()=>document.querySelector('[data-compare-text=right]').disabled);
+  assert.equal(await pane('right').locator('[data-ed-open]').count(),0);
+  assert.equal(await page.evaluate(()=>NetworkToolkitFileEditor.documents.size),1000);
+  check(mode+' empty split accepts tab 13 and stops when all 1,000 slots are occupied');
   // Remove pending fixture routes before closing a page with dirty-document guards.
   await within(mode+' remove fixture routes',()=>f.context.unrouteAll({behavior:'ignoreErrors'}));await within(mode+' close fixture page',()=>page.close({runBeforeUnload:false}));await within(mode+' close fixture context',()=>f.context.close());check(mode+' isolated fixture closed');
  }

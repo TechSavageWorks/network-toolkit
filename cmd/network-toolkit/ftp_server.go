@@ -80,6 +80,7 @@ func ftpCertificate(dataDir string) (tls.Certificate, string, error) {
 
 type ftpServerSession struct {
 	server        *transferHost
+	root          *os.Root
 	conn          net.Conn
 	reader        *bufio.Reader
 	tlsConf       *tls.Config
@@ -120,7 +121,11 @@ func (f *ftpServerSession) realPath(arg string, rootOK bool) (string, string, er
 	// Parent navigation is naturally clamped at FTP's virtual root.
 	candidate := strings.TrimPrefix(virtual, "/")
 	full, e := transferPath(f.server.root, candidate, rootOK)
-	return full, virtual, e
+	if e != nil {
+		return "", "", e
+	}
+	relative, e := filepath.Rel(f.server.root, full)
+	return relative, virtual, e
 }
 func (f *ftpServerSession) dataListener() (net.Conn, error) {
 	if f.passive != nil {
@@ -212,13 +217,13 @@ func (f *ftpServerSession) fileListing(arg, cmd string) (string, error) {
 	if e != nil {
 		return "", e
 	}
-	st, e := os.Stat(full)
+	st, e := f.root.Stat(full)
 	if e != nil {
 		return "", e
 	}
 	var entries []os.FileInfo
 	if st.IsDir() {
-		entries, e = readFTPEntries(full)
+		entries, e = f.readFTPEntries(full)
 	} else {
 		entries = []os.FileInfo{st}
 	}
@@ -251,8 +256,16 @@ func (f *ftpServerSession) fileListing(arg, cmd string) (string, error) {
 	_ = virtual
 	return b.String(), nil
 }
-func readFTPEntries(p string) ([]os.FileInfo, error) {
-	raw, e := os.ReadDir(p)
+func (f *ftpServerSession) readFTPEntries(p string) ([]os.FileInfo, error) {
+	handle, e := f.root.Open(p)
+	if e != nil {
+		return nil, e
+	}
+	defer handle.Close()
+	raw, e := handle.ReadDir(10001)
+	if e == io.EOF {
+		e = nil
+	}
 	if e != nil {
 		return nil, e
 	}
@@ -261,7 +274,7 @@ func readFTPEntries(p string) ([]os.FileInfo, error) {
 	}
 	entries := make([]os.FileInfo, 0, len(raw))
 	for _, item := range raw {
-		info, e := item.Info()
+		info, e := f.root.Lstat(filepath.Join(p, item.Name()))
 		if e != nil || item.Type()&os.ModeSymlink != 0 || (!info.Mode().IsRegular() && !info.IsDir()) {
 			continue
 		}
@@ -283,13 +296,13 @@ func (f *ftpServerSession) transfer(op, arg string) {
 	}
 	if isWrite {
 		if !f.server.overwrite {
-			if _, e = os.Stat(full); e == nil {
+			if _, e = f.root.Stat(full); e == nil {
 				_ = f.response(553, "File exists; overwrite disabled")
 				return
 			}
 		}
 	} else {
-		info, x := os.Stat(full)
+		info, x := f.root.Stat(full)
 		if x != nil || !info.Mode().IsRegular() {
 			_ = f.response(550, "File does not exist")
 			return
@@ -306,13 +319,22 @@ func (f *ftpServerSession) transfer(op, arg string) {
 		return
 	}
 	defer data.Close()
-	f.server.activity(1)
-	defer f.server.activity(-1)
+
 	var n int64
 	if isWrite {
-		temp, e := os.CreateTemp(filepath.Dir(full), ".ntk-ftp-*")
+		// Keep the directory open throughout the upload and commit. Do not
+		// resolve an absolute path again after waiting for data.
+		parent, openErr := f.root.OpenRoot(filepath.Dir(full))
+		if openErr != nil {
+			_ = f.response(451, "Cannot open the destination folder")
+			return
+		}
+		defer parent.Close()
+		tempName := ".ntk-ftp-" + randomHex(16)
+		temp, openErr := parent.OpenFile(tempName, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		e = openErr
 		if e == nil {
-			defer os.Remove(temp.Name())
+			defer parent.Remove(tempName)
 			n, e = io.Copy(temp, io.LimitReader(data, (64<<30)+1))
 			if n > 64<<30 && e == nil {
 				e = errors.New("FTP upload exceeds 64 GiB limit")
@@ -321,20 +343,17 @@ func (f *ftpServerSession) transfer(op, arg string) {
 				e = closeErr
 			}
 			if e == nil {
-				// Atomic publishing of a completed upload.
-				if !f.server.overwrite {
-					if _, x := os.Stat(full); x == nil {
-						e = errors.New("destination already exists")
-					}
-				}
-				if e == nil {
-					e = os.Rename(temp.Name(), full)
+				if f.server.overwrite {
+					e = parent.Rename(tempName, filepath.Base(full))
+				} else {
+					// Link publishes atomically without replacing a concurrently created file.
+					e = parent.Link(tempName, filepath.Base(full))
 				}
 			}
 		}
 	} else {
 		var file *os.File
-		file, e = os.Open(full)
+		file, e = f.root.Open(full)
 		if e == nil {
 			if f.restOffset > 0 {
 				_, e = file.Seek(f.restOffset, io.SeekStart)
@@ -488,7 +507,7 @@ func (f *ftpServerSession) handleCommand(cmd, arg string) bool {
 		full, virtual, e := f.realPath(arg, true)
 		if e == nil {
 			var st os.FileInfo
-			st, e = os.Stat(full)
+			st, e = f.root.Stat(full)
 			if e == nil && !st.IsDir() {
 				e = errors.New("not a directory")
 			}
@@ -575,7 +594,7 @@ func (f *ftpServerSession) handleCommand(cmd, arg string) bool {
 			_ = f.response(550, "Invalid pathname")
 			break
 		}
-		stat, e := os.Stat(full)
+		stat, e := f.root.Stat(full)
 		if e != nil || !stat.Mode().IsRegular() {
 			_ = f.response(550, "File not found")
 			break
@@ -596,9 +615,9 @@ func (f *ftpServerSession) handleCommand(cmd, arg string) bool {
 			break
 		}
 		if cmd == "MKD" || cmd == "XMKD" {
-			e = os.Mkdir(full, 0700)
+			e = f.root.Mkdir(full, 0700)
 		} else {
-			e = os.Remove(full)
+			e = f.root.Remove(full)
 		}
 		f.server.log(f.conn.RemoteAddr().String(), cmd, virtual, 0, e)
 		if e != nil {
@@ -618,7 +637,7 @@ func (f *ftpServerSession) handleCommand(cmd, arg string) bool {
 			_ = f.response(550, e.Error())
 			break
 		}
-		if _, e = os.Stat(full); e != nil {
+		if _, e = f.root.Stat(full); e != nil {
 			_ = f.response(550, "Source not found")
 			break
 		}
@@ -633,12 +652,12 @@ func (f *ftpServerSession) handleCommand(cmd, arg string) bool {
 		f.renameFrom = ""
 		to, virtual, e := f.realPath(arg, false)
 		if e == nil {
-			if _, x := os.Stat(to); x == nil {
+			if _, x := f.root.Stat(to); x == nil {
 				e = errors.New("destination already exists")
 			}
 		}
 		if e == nil {
-			e = os.Rename(from, to)
+			e = f.root.Rename(from, to)
 		}
 		f.server.log(f.conn.RemoteAddr().String(), "RENAME", virtual, 0, e)
 		if e != nil {
@@ -655,11 +674,12 @@ func (f *ftpServerSession) serverUser() string { return f.server.authUser }
 func (f *ftpServerSession) comparePassword(p string) bool {
 	return subtle.ConstantTimeCompare([]byte(f.server.authPassword), []byte(p)) == 1
 }
-func handleFTPSession(ctx context.Context, s *transferHost, c net.Conn, cert *tls.Config, requireTLS bool) {
+func handleFTPSession(ctx context.Context, s *transferHost, c net.Conn, cert *tls.Config, requireTLS bool, root *os.Root) {
+	defer root.Close()
 	defer c.Close()
-	s.activity(1)
-	defer s.activity(-1)
-	f := &ftpServerSession{server: s, conn: c, reader: bufio.NewReader(c), tlsConf: cert, needsTLS: requireTLS, cwd: "/"}
+	defer s.release(c.RemoteAddr(), false)
+	_ = c.SetDeadline(time.Now().Add(20 * time.Second))
+	f := &ftpServerSession{root: root, server: s, conn: c, reader: bufio.NewReaderSize(c, 8192), tlsConf: cert, needsTLS: requireTLS, cwd: "/"}
 	stop := context.AfterFunc(ctx, func() { _ = c.Close() })
 	defer stop()
 	s.log(c.RemoteAddr().String(), "CONNECT", "", 0, nil)
@@ -667,9 +687,15 @@ func handleFTPSession(ctx context.Context, s *transferHost, c net.Conn, cert *tl
 	if f.welcome() != nil {
 		return
 	}
+	authBy := time.Now().Add(20 * time.Second)
 	for {
-		_ = f.conn.SetDeadline(time.Now().Add(4 * time.Minute))
-		line, e := f.reader.ReadString('\n')
+		deadline := authBy
+		if f.authenticated {
+			deadline = time.Now().Add(4 * time.Minute)
+		}
+		_ = f.conn.SetDeadline(deadline)
+		raw, e := f.reader.ReadSlice('\n')
+		line := string(raw)
 		if e != nil {
 			return
 		}
@@ -707,18 +733,34 @@ func startFTPServer(ctx context.Context, s *transferHost, base, username, passwo
 	if e != nil {
 		return nil, e
 	}
+	root, e := os.OpenRoot(s.root)
+	if e != nil {
+		l.Close()
+		return nil, e
+	}
 	s.authUser = username
 	s.authPassword = password
 	go func() { <-ctx.Done(); _ = l.Close() }()
 	go func() {
 		defer s.servingStopped()
 		defer l.Close()
+		defer root.Close()
 		for {
 			conn, e := l.Accept()
 			if e != nil {
 				return
 			}
-			go handleFTPSession(ctx, s, conn, tlsConf, security == "explicit")
+			if !s.reserve(conn.RemoteAddr(), false) {
+				_ = conn.Close()
+				continue
+			}
+			sessionRoot, err := root.OpenRoot(".")
+			if err != nil {
+				s.release(conn.RemoteAddr(), false)
+				conn.Close()
+				continue
+			}
+			go handleFTPSession(ctx, s, conn, tlsConf, security == "explicit", sessionRoot)
 		}
 	}()
 	return l, nil

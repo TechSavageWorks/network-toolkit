@@ -1,0 +1,11 @@
+Network Toolkit 1.21.180
+
+What's New
+- Updates check who signed the program before installing it.
+- The first time you use a saved SSH password for an unverified server, confirm its fingerprint. On Linux, enter the one-time code shown on your computer to open the window.
+- HTTP reports hide sensitive information in links. File previews and transfers stop before an oversized response fills temporary storage.
+
+Additional details
+- Update files stay in a protected local folder even when you keep settings elsewhere.
+- FTP file operations stay inside the shared folder. Transfer servers limit simultaneous connections and incoming writes.
+- The development preview serves static files only.

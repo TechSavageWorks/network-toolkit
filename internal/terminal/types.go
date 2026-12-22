@@ -44,6 +44,8 @@ type ConnectRequest struct {
 	// ExpectedHostFingerprint is an authenticated backend trust decision, never
 	// a client-supplied pin. Saved credentials use it before user authentication.
 	ExpectedHostFingerprint string `json:"-"`
+	// Set only by the backend for an explicitly approved first-use SSH key.
+	SaveHostFingerprint func(string) error `json:"-"`
 }
 
 type SessionInfo struct {

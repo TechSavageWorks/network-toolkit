@@ -36,21 +36,24 @@ func TestUpdateFinalizingMutationGate(t *testing.T) {
 	}
 }
 
-func TestUpdateStageUsesResolvedSettingsAndSelectiveCleanup(t *testing.T) {
+func TestUpdateStageUsesPrivateRootAndSelectiveCleanup(t *testing.T) {
 	updateNamingState.Lock()
 	prior := updateNamingState.status
 	updateNamingState.status = updateExecutableNamingStatus{}
 	updateNamingState.Unlock()
 	defer func() { updateNamingState.Lock(); updateNamingState.status = prior; updateNamingState.Unlock() }()
 	a := testApplication(t)
+	base := t.TempDir()
+	t.Setenv("LOCALAPPDATA", base)
+	t.Setenv("XDG_CACHE_HOME", base)
 	binary := []byte("candidate owned by session")
 	if err := a.updateStageBinary("1.17.99", binary); err != nil {
 		t.Fatal(err)
 	}
 	dir := a.updater.staged.dir
-	rel, err := filepath.Rel(filepath.Dir(a.dataPath), dir)
+	rel, err := filepath.Rel(filepath.Join(base, "NetworkToolkit-Setup"), dir)
 	if err != nil || strings.HasPrefix(rel, "..") || !strings.HasPrefix(rel, "updates"+string(filepath.Separator)) {
-		t.Fatalf("not settings based: %s", dir)
+		t.Fatalf("outside private update directory: %s", dir)
 	}
 	foreign := filepath.Join(dir, "my-file.txt")
 	os.WriteFile(foreign, []byte("preserve"), 0600)

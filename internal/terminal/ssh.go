@@ -266,6 +266,25 @@ func openSSHConnection(parent context.Context, req ConnectRequest, cb transportC
 			if subtle.ConstantTimeCompare([]byte(pin), []byte(observed)) != 1 {
 				return fmt.Errorf("SSH host key mismatch: expected %s, presented %s", pin, observed)
 			}
+		} else if req.CredentialID != "" {
+			// A writable known-hosts cache is never a decision to release a saved secret.
+			fp := ssh.FingerprintSHA256(key)
+			if req.SaveHostFingerprint == nil {
+				return errors.New("verify the server fingerprint in Password manager before signing in")
+			}
+			response, err := ask(lifetime, Prompt{Kind: "host-key", Title: "Verify this saved credential's server", Host: req.Host, Port: req.Port, Algorithm: key.Type(), Fingerprint: fp, Message: "Compare the fingerprint with a trusted source. Save it to authorize this server for the saved credential.", Actions: []string{"reject", "save"}})
+			if err != nil {
+				return err
+			}
+			if response.Action != "save" {
+				return errors.New("saved credential requires a verified SSH server fingerprint")
+			}
+			if err := lifetime.Err(); err != nil {
+				return err
+			}
+			if err = req.SaveHostFingerprint(fp); err != nil {
+				return err
+			}
 		} else if err := known.verify(lifetime, endpoint, key, ask); err != nil {
 			return err
 		}

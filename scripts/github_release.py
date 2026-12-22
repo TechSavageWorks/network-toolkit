@@ -288,7 +288,7 @@ def package_windows_setup(exe, current, output, programs=None, sign=None):
     programs = programs or {}
     require(set(programs) == set(SEPARATE_PROGRAMS), 'Windows setup needs the separate Text Editor and Terminal programs')
     try:
-        subprocess.run(['makensis', option + 'WX', f'{option}DAPP_VERSION={current}', f'{option}DAPP_EXE={exe.resolve()}',
+        subprocess.run([os.environ.get('NTK_MAKENSIS', 'makensis'), option + 'WX', f'{option}DAPP_VERSION={current}', f'{option}DAPP_EXE={exe.resolve()}',
                         f'{option}DEDITOR_EXE={programs[EDITOR_EXE].resolve()}', f'{option}DTERMINAL_EXE={programs[TERMINAL_EXE].resolve()}',
                         f'{option}DSETUP_EXE={temporary.resolve()}', f'{option}DAPP_ICON={ROOT / "assets/Network_Toolkit_Icon.ico"}',
                         str(ROOT / 'scripts/installer/windows.nsi')], check=True, cwd=ROOT)

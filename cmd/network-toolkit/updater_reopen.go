@@ -67,7 +67,7 @@ func (a *application) reopenPromotedUpdate() error {
 	if updateNamingSamePath(original, current) {
 		return nil
 	}
-	root, err := updateStorageRoot(filepath.Dir(a.dataPath), filepath.Dir(current))
+	root, err := updatePrivateRoot(filepath.Dir(current))
 	if err != nil {
 		return err
 	}
@@ -84,7 +84,10 @@ func (a *application) reopenPromotedUpdate() error {
 	}
 	cmd.Dir = cwd
 	configureUpdateAppProcess(cmd)
-	if err = cmd.Start(); err != nil {
+	updateNamingState.RLock()
+	digest := updateNamingState.status.SHA256
+	updateNamingState.RUnlock()
+	if err = launchCheckedUpdate(cmd, digest); err != nil {
 		return err
 	}
 	deadline := time.Now().Add(10 * time.Second)

@@ -138,6 +138,7 @@ func runLifecycle(ctx context.Context, url, sessionToken string, stop context.Ca
 		runBrowserTab(ctx, url, stop, activate, onReady)
 		return
 	}
+	go showWindowCode(ctx, url)
 	setAppUIHost("linux-window")
 	if onReady != nil {
 		onReady()
@@ -179,6 +180,7 @@ func runLifecycle(ctx context.Context, url, sessionToken string, stop context.Ca
 
 func runBrowserTab(ctx context.Context, url string, stop context.CancelFunc, activate <-chan struct{}, onReady func()) {
 	setAppUIHost("browser-tab")
+	go showWindowCode(ctx, url)
 	launch := appLaunchURL(url)
 	if err := platform.OpenBrowser(launch); err != nil {
 		platform.NotifyFatal("No browser could be opened. Open this address in a browser on this PC within two minutes: " + launch)
@@ -196,9 +198,33 @@ func waitBrowserTab(ctx context.Context, url string, activate <-chan struct{}) {
 		case <-ctx.Done():
 			return
 		case <-activate:
+			go showWindowCode(ctx, url)
 			_ = platform.OpenBrowser(appLaunchURL(url))
 		}
 	}
 }
 
 func replaceSettingsFile(source, target string) error { return os.Rename(source, target) }
+
+// Pair via a private stdin pipe, never via argv, environment, URLs or logs.
+func showWindowCode(ctx context.Context, base string) {
+	if appLaunchGate == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, browserLaunchLifetime)
+	defer cancel()
+	msg := "Network Toolkit window code\n\n" + appLaunchGate.Ticket() + "\n\nEnter this code only in the window at " + appLaunchURL(base) + ". It expires in two minutes.\n"
+	for _, args := range [][]string{{"zenity", "--text-info", "--title=Network Toolkit", "--width=500", "--height=260"}, {"xmessage", "-center", "-title", "Network Toolkit", "-file", "-"}} {
+		cmd := exec.CommandContext(ctx, args[0], args[1:]...)
+		cmd.Stdin = strings.NewReader(msg)
+		if err := cmd.Run(); err == nil || ctx.Err() != nil {
+			return
+		}
+	}
+	if tty, err := os.OpenFile("/dev/tty", os.O_WRONLY, 0); err == nil {
+		defer tty.Close()
+		_, _ = tty.WriteString(msg)
+		return
+	}
+	platform.NotifyFatal("Open Network Toolkit from a terminal, or install Zenity or xmessage to show a private window code.")
+}

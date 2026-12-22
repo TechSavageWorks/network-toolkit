@@ -802,10 +802,7 @@ func startSFTPServer(ctx context.Context, s *transferHost, base, username, passw
 			if err != nil {
 				return
 			}
-			s.mu.Lock()
-			active := s.active
-			s.mu.Unlock()
-			if active >= 16 {
+			if !s.reserve(connection.RemoteAddr(), false) {
 				_ = connection.Close()
 				continue
 			}
@@ -815,9 +812,8 @@ func startSFTPServer(ctx context.Context, s *transferHost, base, username, passw
 	return ln, nil
 }
 func serveSFTPConnection(ctx context.Context, s *transferHost, conn net.Conn, config *ssh.ServerConfig) {
-	s.activity(1)
 	s.log(conn.RemoteAddr().String(), "CONNECT", "", 0, nil)
-	defer s.activity(-1)
+	defer s.release(conn.RemoteAddr(), false)
 	defer s.log(conn.RemoteAddr().String(), "DISCONNECT", "", 0, nil)
 	defer conn.Close()
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })

@@ -27,7 +27,8 @@ test('native bootstrap is not a generic host bridge or URL capability',()=>{
  const windows=fs.readFileSync(path.join(__dirname,'../internal/desktop/native_bootstrap_windows.go'),'utf8');
  assert(windows.includes('comCall(w.core, 27'));assert(windows.includes('w.cfg.Post(func()'));assert(windows.includes('w.bootstrapScriptID = id'));
  const main=fs.readFileSync(path.join(__dirname,'../cmd/network-toolkit/main.go'),'utf8');
- assert(main.includes('"__SESSION_TOKEN__", httpBootstrapToken(a.token)'));
+ assert.match(main,/bootstrap := httpBootstrapToken\(a\.token\)\s+if a\.extraHost != "" \{\s+bootstrap = ""\s+\}\s+html := strings\.ReplaceAll\(string\(b\), "__SESSION_TOKEN__", bootstrap\)/);
+ assert(main.includes('updateFinalizingHTML(html, bootstrap)'));
  const detached=fs.readFileSync(path.join(__dirname,'../cmd/network-toolkit/terminal_views_http.go'),'utf8');
  assert(detached.includes('"__SESSION_TOKEN__", httpBootstrapToken(token)'));
  const activation=fs.readFileSync(path.join(__dirname,'../cmd/network-toolkit/terminal_window.go'),'utf8');

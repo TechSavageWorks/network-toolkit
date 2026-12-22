@@ -38,10 +38,9 @@ func TestCredentialSavedBeforeTheServerWasReached(t *testing.T) {
 	}
 	id := entries[0].ID
 
-	// The terminal gets the secret with no pin, so the host key goes through
-	// known hosts (and its trust prompt) as for a typed password.
+	// First use requires an explicit vault approval callback in the SSH handshake.
 	resolved, err := a.resolveTerminalCredential(context.Background(), terminal.ConnectRequest{Type: "ssh", Host: "switch.example", Port: 22, Username: "operator", CredentialID: id})
-	if err != nil || resolved.Password != "fixture-only-private-secret" || resolved.ExpectedHostFingerprint != "" {
+	if err != nil || resolved.Password != "fixture-only-private-secret" || resolved.ExpectedHostFingerprint != "" || resolved.SaveHostFingerprint == nil {
 		t.Fatalf("unpinned destination did not resolve for its first connection: %v %q", err, resolved.ExpectedHostFingerprint)
 	}
 	// Still bound to the exact destination and user.
@@ -55,21 +54,27 @@ func TestCredentialSavedBeforeTheServerWasReached(t *testing.T) {
 		}
 	}
 
-	// The file browser keeps the fingerprint the user verified there, and
-	// without one the connection refuses to start.
+	// An approved first use pins the verified fingerprint in the vault.
 	browse := remoteBrowserRequest{Protocol: "sftp", Host: "switch.example", Port: 22, Username: "operator", CredentialID: id, Action: "connect", Fingerprint: "SHA256:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"}
+	first := browse
+	first.Fingerprint = ""
+	if got, err := a.resolveRemoteCredential(context.Background(), first); err == nil || got.Password != "" {
+		t.Fatal("unverified destination received a saved credential")
+	}
 	got, err := a.resolveRemoteCredential(context.Background(), browse)
 	if err != nil || got.Fingerprint != browse.Fingerprint || got.Password != "fixture-only-private-secret" {
-		t.Fatalf("file browser lost its verified fingerprint: %v %q", err, got.Fingerprint)
+		t.Fatal("first-use approval failed", err)
 	}
-	browse.Fingerprint = ""
-	if got, err = a.resolveRemoteCredential(context.Background(), browse); err != nil || got.Fingerprint != "" {
-		t.Fatalf("file browser invented a fingerprint: %v %q", err, got.Fingerprint)
+	if len(shown) != 2 || shown[1].Fingerprint != browse.Fingerprint {
+		t.Fatal("expected explicit first-use confirmation")
 	}
-	if _, err := terminal.OpenFileConnection(context.Background(), terminal.ConnectRequest{Host: "switch.example", Port: 22, Username: "operator", AuthMethod: "password", Password: "x"}, got.Fingerprint); err == nil || !strings.Contains(err.Error(), "fingerprint") {
-		t.Fatalf("file connection started without a verified fingerprint: %v", err)
+	got, err = a.resolveRemoteCredential(context.Background(), first)
+	if err != nil || got.Fingerprint != browse.Fingerprint {
+		t.Fatal("lost the vault pin", err)
 	}
-
+	if err := resolved.SaveHostFingerprint(fixtureBinding().Fingerprint); err == nil {
+		t.Fatal("stale approval replaced a verified pin")
+	}
 	// A declined approval saves nothing, also for an unpinned destination.
 	a.confirmCredentialDestination = func(context.Context, desktop.CredentialDestinationConfirmation) (bool, error) { return false, nil }
 	declined := `{"name":"Edge","username":"operator","kind":"password","secret":"other-fixture-secret","bindings":[{"protocol":"ssh","host":"edge.example","port":22,"username":"operator"}]}`
