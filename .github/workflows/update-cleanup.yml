@@ -1,6 +1,11 @@
 name: Update cleanup recovery
 on:
   workflow_dispatch:
+    inputs:
+      signed_restart:
+        description: Verify signed Windows helper compatibility, native restart and rollback for 1.21.179 and 1.21.180
+        type: boolean
+        default: false
   push:
     paths:
       - .github/workflows/update-cleanup.yml
@@ -17,7 +22,7 @@ concurrency:
 jobs:
   cleanup-recovery:
     runs-on: windows-latest
-    timeout-minutes: 10
+    timeout-minutes: ${{ inputs.signed_restart && 24 || 10 }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -54,6 +59,10 @@ jobs:
           npm install --prefix "$env:RUNNER_TEMP/cleanup-browser" --no-audit --no-fund playwright@1.62.1
           $env:PLAYWRIGHT_MODULE = "$env:RUNNER_TEMP/cleanup-browser/node_modules/playwright"
           node scripts/update-cleanup.browser.cjs
+      - name: Verify published Windows programs on a disposable machine
+        if: github.event_name == 'workflow_dispatch' && inputs.signed_restart
+        shell: pwsh
+        run: ./scripts/test-signed-restart.ps1
       - uses: actions/upload-artifact@v7
         if: always()
         with:
