@@ -492,7 +492,7 @@ func main() {
 		a.uiHost = "native"
 	}
 	if runtime.GOOS == "linux" && !*noBrowser {
-		// Browser window: the page is opened through a one-time launch link and
+		// The browser pairs with a code displayed separately by the application and
 		// only that window receives the session token (browser_launch_gate.go).
 		nativeHostBootstrap = false
 		a.launchGate = newBrowserLaunchGate()
