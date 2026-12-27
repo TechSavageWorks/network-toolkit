@@ -20,6 +20,7 @@ Give a new rule the next free number (rule 1 if `rules/` does not exist yet), pu
 ## Numbered rules
 
 - [Rule 1](rules/001-010.md#rule-1): pointers passed to Windows calls are converted inside the call, and `...uintptr` wrappers carry `//go:uintptrescapes`.
+- [Rule 2](rules/001-010.md#rule-2): Troubleshoot collects facts through `troubleProbes` and concludes in `troubleshoot_verdict.go`; it never changes anything, and silence to ping alone is no fault.
 
 ## Moved sections
 

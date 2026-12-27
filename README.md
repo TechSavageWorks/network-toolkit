@@ -40,6 +40,7 @@ Network Toolkit is for network and systems administrators who want their everyda
 
 ### Diagnose
 
+- **Troubleshoot (Windows):** one button checks the adapter, address, router, Internet, DNS, web access and connection quality, then names the likely cause and what to try. Enter a site, server or device to find out why that one does not work. It changes nothing. See the [diagnostics guide](docs/guide/diagnostics.md#troubleshoot-a-connection).
 - **Test a target:** enter a host once and run a device check, Ping, Trace route, DNS lookup, TCP port checks, a continuous monitor or device details from one page. Drag the tabs into your preferred order.
 - **Test a website:** HTTP and TLS certificate checks for one address; SMTP tests for mail servers.
 - **Discover network devices** and inspect connection details.

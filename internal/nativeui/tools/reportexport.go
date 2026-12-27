@@ -20,6 +20,7 @@ var exportToolNames = map[string]string{
 	"discover": "Network discovery", "monitor": "Monitor", "identify": "Device details",
 	"routes": "Routes", "arp": "ARP / neighbors", "connections": "Connections",
 	"wifi": "Wi-Fi", "ipconfig": "IP configuration", "wol": "Wake-on-LAN",
+	"troubleshoot": "Troubleshoot",
 }
 
 var exportLabels = map[string]string{

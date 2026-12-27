@@ -12,7 +12,7 @@
     tcp: 'TCP ports', http: 'HTTP check', tls: 'TLS certificate',
     discover: 'Network discovery', monitor: 'Monitor', identify: 'Device details',
     routes: 'Routes', arp: 'ARP / neighbors', connections: 'Connections',
-    wifi: 'Wi-Fi', ipconfig: 'IP configuration', wol: 'Wake-on-LAN'
+    wifi: 'Wi-Fi', ipconfig: 'IP configuration', wol: 'Wake-on-LAN', troubleshoot: 'Troubleshoot'
   });
   const labels = Object.freeze({
     time: 'Recorded time (local)', timestamp: 'Recorded time (local)', captured: 'Snapshot recorded (local)', address: 'IP address', hostname: 'Hostname', hostnames: 'Hostname aliases',

@@ -8,6 +8,9 @@ import (
 	"networktoolkit/internal/nativeui"
 )
 
+// windowsOnly are the entries the Linux edition's web page does not have.
+var windowsOnly = map[string]bool{"troubleshoot": true}
+
 // The sidebar must list the same groups and entries as the web page.
 func TestNavigationMatchesThePage(t *testing.T) {
 	b, err := os.ReadFile("../../../web/index.html")
@@ -20,7 +23,7 @@ func TestNavigationMatchesThePage(t *testing.T) {
 			t.Errorf("group %s is not in renderNavigation", g.Label)
 		}
 		for _, it := range g.Items {
-			if !strings.Contains(src, "'"+it.Name+"','"+it.Icon+"']") {
+			if !windowsOnly[it.ID] && !strings.Contains(src, "'"+it.Name+"','"+it.Icon+"']") {
 				t.Errorf("%s (%s) is not in renderNavigation", it.Name, it.Icon)
 			}
 		}

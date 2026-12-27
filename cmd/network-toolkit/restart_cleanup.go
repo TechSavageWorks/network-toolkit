@@ -18,7 +18,7 @@ type restartCleanupPlan struct {
 
 func restartCanCancelJob(tool string) bool {
 	switch tool {
-	case "quick", "ping", "trace", "dns", "tcp", "monitor", "identify", "discover", "routes", "arp", "connections", "ipconfig":
+	case "quick", "troubleshoot", "ping", "trace", "dns", "tcp", "monitor", "identify", "discover", "routes", "arp", "connections", "ipconfig":
 		return true
 	default:
 		return false
