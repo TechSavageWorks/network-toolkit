@@ -1,3 +1,7 @@
+## Ready for release: Troubleshoot page (1.21.181)
+
+Owner request 2026-12-27: "I want the network Toolkit to be able to troubleshoot network connectivity issuies automatically", in the Diagnose section or Local network. New first entry under Diagnose on Windows, backed by the job tool `troubleshoot` (see rule 2 in docs/agents). Simulated faults cover the adapter, DHCP, duplicate address, gateway, provider, DNS, sign-in page, proxy, clock, packet loss and destination cases. The Linux edition's web page has no Troubleshoot entry (`windowsOnly` in shell_test.go). Not checked on a real Windows computer yet; no README screenshot yet.
+
 ## Takeover brief · December 22, 2026
 
 [Windows Setup 1.21.180](https://github.com/TechSavageWorks/network-toolkit/releases/download/v1.21.180/Network_Toolkit_1.21.180_Windows_x64_Setup.exe) is published on Stable. [PR #408](https://github.com/TechSavageWorks/network-toolkit/pull/408) is in the tagged source at `244452b1284f`. All seven downloads and both Stable feed addresses were verified. See the [signed installation, upgrade and recovery checks](releases/1.21.180.md) for the exact files, runs and testing limits.

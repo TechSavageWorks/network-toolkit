@@ -23,7 +23,7 @@ type activitySnapshot struct {
 
 func activityPage(tool string) string {
 	switch tool {
-	case "quick", "ping", "trace", "dns", "smtp", "tcp", "http", "tls", "identify", "discover", "monitor", "wol", "terminal", "sftp", "tftp", "capture", "hosts", "speedtest":
+	case "quick", "troubleshoot", "ping", "trace", "dns", "smtp", "tcp", "http", "tls", "identify", "discover", "monitor", "wol", "terminal", "sftp", "tftp", "capture", "hosts", "speedtest":
 		return tool
 	case "ftp", "ftps", "ssh":
 		return "sftp"

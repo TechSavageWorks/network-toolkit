@@ -2,6 +2,16 @@
 
 Use Network Toolkit to test reachability, routes, name resolution and TCP connectivity.
 
+## Troubleshoot a connection
+On Windows, open **Troubleshoot** in the Diagnose group and select **Start troubleshooting**. It takes about 15 seconds and checks this computer's connection in order: network adapter, IP address, router, Internet, name lookup (DNS), web access, the proxy when one is set, and connection quality. The result names the most likely cause and lists what to try, with a button for the tool that helps.
+
+To find out why one thing does not work, enter it first: a website, a computer name or an IP address. Add a port to check one service, such as `192.0.2.10:3389`. The result then says whether the name, the path, the device or the service is at fault. Only the host and port of a pasted web address are used.
+
+- **It changes nothing.** To renew an address, clear the DNS cache or restart an adapter, use the reviewed actions under **Local network** → **IP configuration**.
+- **What it contacts:** your router and DNS servers, Cloudflare (1.1.1.1), Google (8.8.8.8), Microsoft's connection test page (`www.msftconnecttest.com`), your proxy when one is set, and the destination you enter. When a DNS check fails it also looks up `example.com`, and may ask Cloudflare's DNS server.
+- **How sure it is:** a firewall or device can ignore a test on purpose, so read the cause as the most likely one. Without a port, only 443, 80, 22, 3389 and 445 are tried.
+- Each run is kept in **Reports** for the session. **Copy result** and **Export** include the conclusion and every check.
+
 ## Test a host
 Open **Test a target** in the Diagnose group and enter the hostname or IP address once. The tabs at the top switch between tests; the target stays the same:
 1. **Device check:** name lookup, ping and selected TCP ports in one run.
@@ -127,7 +137,7 @@ The test moves real data, about 250 MB at 100 Mbps with the default settings and
 **Copy result** copies the completed test's result fields as a text table. **Export** opens the [shared result selector](#copy-and-export-results) for row, column and format choices. The history has the same column copy, row copy and filtered export controls. It lists tests from this session only and is not saved.
 
 ## Other diagnostics
-Network discovery, SMTP test, Packet capture and Speed test have their own entries. Adapters, routes, ARP, connections, Wi-Fi and the Hosts file are tabs in **Local network**. Network tests operate only on networks and equipment you are authorized to inspect.
+Troubleshoot (Windows), Network discovery, SMTP test, Packet capture and Speed test have their own entries. Adapters, routes, ARP, connections, Wi-Fi and the Hosts file are tabs in **Local network**. Network tests operate only on networks and equipment you are authorized to inspect.
 
 ## Safety
 Review the chosen target, scope and options before starting any scans. A timeout or an unanswered probe does not by itself prove the device is down. See [Network configuration](network-config.md) for protected system changes.

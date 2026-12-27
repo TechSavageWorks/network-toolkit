@@ -15,7 +15,7 @@ import (
 var paletteGroups = map[string]string{"overview": "Home", "profiles": "Home", "reports": "Home",
 	"quick": "Diagnose", "ping": "Diagnose", "trace": "Diagnose", "dns": "Diagnose", "smtp": "Diagnose",
 	"tcp": "Diagnose", "http": "Diagnose", "tls": "Diagnose", "identify": "Diagnose", "discover": "Diagnose",
-	"monitor": "Diagnose", "capture": "Diagnose", "speedtest": "Diagnose", "terminal": "Connect", "wol": "Connect",
+	"monitor": "Diagnose", "capture": "Diagnose", "speedtest": "Diagnose", "troubleshoot": "Diagnose", "terminal": "Connect", "wol": "Connect",
 	"sftp": "Transfer", "ftp": "Transfer", "tftp": "Transfer",
 	"local": "Configure", "hosts": "Configure", "subnet": "Configure", "editor": "Configure"}
 
@@ -87,6 +87,8 @@ func (e *env) paletteCatalog() []app.Command {
 				kw = "test a target device check ping trace route traceroute dns lookup tcp ports connection monitor device details"
 			case paletteNavGroup(id) == "web":
 				kw = "test a website http check tls certificate https ssl"
+			case id == "troubleshoot":
+				kw = "troubleshoot connectivity connection problem network internet not working fix diagnose automatic no internet"
 			case id == "local":
 				kw = "local network adapters ipconfig routes arp connections wifi hosts file"
 			}

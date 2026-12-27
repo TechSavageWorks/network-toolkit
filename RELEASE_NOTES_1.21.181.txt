@@ -1,0 +1,11 @@
+Network Toolkit 1.21.181
+
+What's New
+- New Troubleshoot page under Diagnose: one button finds why a connection does not work and tells you what to try.
+- Enter a website, server or device to find out why that one cannot be reached.
+
+Additional details
+- It checks the adapter, IP address, router, Internet, DNS, web access, proxy and connection quality, and changes nothing on the computer.
+- Results can be copied, exported and found in Reports.
+- The checks contact your router and DNS servers, Cloudflare, Google and Microsoft's connection test page.
+- Troubleshoot is in the Windows edition only for now.

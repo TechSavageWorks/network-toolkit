@@ -1,3 +1,9 @@
+## 1.21.181 - Troubleshoot finds why a connection fails
+
+- New Troubleshoot page under Diagnose on Windows: one button checks the adapter, address, router, Internet, DNS, web access, proxy and connection quality, then names the likely cause and what to try.
+- Enter a site, server or device, with an optional port, to find out why that one does not work.
+- The checks change nothing on the computer. Results can be copied, exported and found in Reports.
+
 ## 1.21.180 - Verified updates and safer connections
 
 - Updates check the publisher and keep installation files separate from settings.

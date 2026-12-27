@@ -42,7 +42,7 @@ const maxRetained = 100
 const maxEvents = 2200
 const maxLiveHosts = 1024
 
-var allowedTools = map[string]bool{"quick": true, "ping": true, "trace": true, "dns": true, "smtp": true, "sftp": true, "tftp": true, "ftp": true, "tcp": true, "http": true, "tls": true, "discover": true, "identify": true, "monitor": true, "wol": true, "routes": true, "arp": true, "connections": true, "wifi": true, "ipconfig": true}
+var allowedTools = map[string]bool{"quick": true, "troubleshoot": true, "ping": true, "trace": true, "dns": true, "smtp": true, "sftp": true, "tftp": true, "ftp": true, "tcp": true, "http": true, "tls": true, "discover": true, "identify": true, "monitor": true, "wol": true, "routes": true, "arp": true, "connections": true, "wifi": true, "ipconfig": true}
 
 type Job struct {
 	ID               string              `json:"id"`

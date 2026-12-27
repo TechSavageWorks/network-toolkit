@@ -47,6 +47,8 @@ func runDiagnostic(ctx context.Context, req model.Request, emit model.Emit) (mod
 	switch req.Tool {
 	case "quick":
 		return quick(ctx, req, emit)
+	case "troubleshoot":
+		return troubleshoot(ctx, req, emit)
 	case "ping":
 		return ping(ctx, req, emit, false)
 	case "monitor":
