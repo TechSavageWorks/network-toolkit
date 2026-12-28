@@ -504,7 +504,7 @@
 
 ## 1.21.88 Beta 1 - Full subnet masks
 
-- Owner request on v1.21.87 (screenshot of Local network > IP configuration): show the subnet mask in full instead of only the prefix (`192.168.120.11/23`).
+- Owner request on v1.21.87 (screenshot of Local network > IP configuration): show the subnet mask in full instead of only the prefix (`10.50.20.11/23`).
 - Current configuration splits IPv4 address and **Subnet mask** (`255.255.254.0 (/23)`), the review dialog does the same, and the edit field starts with the dotted mask (`initialIPDraft`). The field still accepts a mask, `23` or `/23`; `ipConfigurationDirty` compares the subnet by prefix (`ipPrefixOr`), so typing `23` for `255.255.254.0` is no change, and DHCP requests read the original prefix from either form.
 - Overview: adapter cards and the adapters list show `address mask 255.255.254.0 (/23)` for IPv4 (`addressMaskHTML`), the card's copy button copies `address mask` (`addressCopyValue`), and the Local IPv4 card puts the mask under the address. IPv6 is unchanged.
 - Checks: `scripts/local-network-actions124.test.cjs` (mask helpers, initial draft, no false change), `ux-phase6` and `ui-consistency` browser checks updated for the mask.
